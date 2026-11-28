@@ -1,6 +1,6 @@
 import { rest, getSetting, TOKEN } from '../_shared/tg.ts';
 import { telegramUser } from './auth.ts';
-const origin = 'https://skap1fscrew-web-rukanapupse-09ae.twc1.net';
+const origin = Deno.env.get('APP_ORIGIN') || 'https://skap1fscrew-web-rukanapupse-09ae.twc1.net';
 const headers = { 'Content-Type':'application/json', 'Access-Control-Allow-Origin':origin, 'Access-Control-Allow-Headers':'content-type', 'Access-Control-Allow-Methods':'POST, OPTIONS', 'Vary':'Origin' };
 const json = (body: unknown, status=200) => new Response(JSON.stringify(body), { status, headers });
 const formats=['','инста пост','инста сторис','рилс','тг пост','тикток'];

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { supabase } from "./lib/supabase";
+import { supabase, isTimeweb } from "./lib/supabase";
 import AssortmentTable from "./AssortmentTable";
 
 export default function App() {
@@ -18,6 +18,7 @@ export default function App() {
     const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
     return () => sub.subscription.unsubscribe();
   }, []);
+  if (isTimeweb && new URLSearchParams(window.location.search).has("reset")) return <PasswordReset />;
   if (session === undefined) return <div className="flex min-h-screen items-center justify-center text-neutral-400">Загрузка…</div>;
   if (!session) return <Login />;
   return <AssortmentTable key={project} initialTab={projectTab} project={project} onProjectChange={changeProject} userEmail={session.user.email} onSignOut={() => supabase.auth.signOut()} />;
@@ -112,4 +113,16 @@ function Login() {
       </div>
     </div>
   );
+}
+
+function PasswordReset() {
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function save(event) {
+    event.preventDefault(); setBusy(true); setError("");
+    try { await supabase.confirmReset(new URLSearchParams(window.location.search).get("reset"), password); window.location.replace(window.location.pathname); }
+    catch (e) { setError(e.message); } finally { setBusy(false); }
+  }
+  return <div className="flex min-h-screen items-center justify-center bg-neutral-100 p-4"><form onSubmit={save} className="w-full max-w-sm rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm"><h1 className="text-lg font-semibold">Новый пароль</h1><input aria-label="Новый пароль" type="password" autoComplete="new-password" minLength={10} required value={password} onChange={e=>setPassword(e.target.value)} placeholder="Не менее 10 символов" className="mt-4 w-full rounded-lg border border-neutral-200 px-3 py-2" />{error && <p className="mt-2 text-sm text-red-600">{error}</p>}<button disabled={busy} className="mt-3 w-full rounded-lg bg-neutral-900 px-3 py-2 text-white disabled:opacity-60">{busy ? "Сохраняем…" : "Сохранить пароль"}</button></form></div>;
 }

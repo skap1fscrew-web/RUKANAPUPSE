@@ -1,0 +1,64 @@
+import {ApiError,runQuery,changes} from './data.mjs';
+import {login,session,logout,sessionCookie,requireCsrf,requestReset,resetPassword,sameSecret,rateLimit,sha} from './auth.mjs';
+import {legacyRest} from './legacy-rest.mjs';
+const integrations=new Set(['wb-stocks','wb-adv','wb-funnel','wb-orders','wb-sales','wb-orders-sum','wb-rating','oz-sum','oz-adv','ms-stock']);
+const telegram=new Set(['tg-blogger','tg-webhook','tg-tick']);
+export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,telegramEnabled=false,sendMail,loadFunction,logger=console}) {
+ if(!origin||!serviceKey||serviceKey.length<32)throw new Error('Нужны APP_ORIGIN и INTERNAL_SERVICE_KEY (от 32 символов)');
+ const json=(value,status=200,headers={})=>Response.json(value,{status,headers:{'Cache-Control':'no-store',...headers}});
+ return async(request,{ip='unknown'}={})=>{
+  try {
+   const url=new URL(request.url),path=url.pathname;
+   if(path==='/healthz') {await pool.query('select 1');return json({ok:true});}
+   const source=request.headers.get('origin');
+   if(source&&source!==origin)throw new ApiError(403,'Недопустимый источник запроса');
+   if(path.startsWith('/rest/v1/')) {
+    if(!sameSecret(request.headers.get('authorization'),'Bearer '+serviceKey))throw new ApiError(401,'Нет доступа');
+    if(readOnly&&request.method!=='GET')throw new ApiError(503,'Сервис временно доступен только для чтения');
+    return await legacyRest(pool,request);
+   }
+   if(path.startsWith('/functions/v1/')) {
+    const name=path.slice('/functions/v1/'.length);
+    if(!integrations.has(name)&&!telegram.has(name))throw new ApiError(404,'Обработчик не найден');
+    if(telegram.has(name)) {
+     if(!telegramEnabled||readOnly)throw new ApiError(503,'Telegram в этом окружении отключён');
+    }else{
+     const user=await session(pool,request);if(!user)throw new ApiError(401,'Войдите в сервис');
+     if(request.method!=='POST')throw new ApiError(405,'Метод недоступен');
+     requireCsrf(request,user);await rateLimit(pool,'integration:'+sha(user.id),60,1);
+    }
+    return await (await loadFunction(name))(request);
+   }
+   if(!path.startsWith('/api/'))throw new ApiError(404,'Не найдено');
+   if(request.method!=='GET'&&!request.headers.get('content-type')?.startsWith('application/json'))throw new ApiError(415,'Нужен JSON');
+   if(path==='/api/auth/login'&&request.method==='POST') {
+    const signed=await login(pool,await request.json(),ip);return json({user:signed.user,csrf:signed.csrf},200,{'Set-Cookie':sessionCookie(signed.token,secure)});
+   }
+   if(path==='/api/auth/reset'&&request.method==='POST') {
+    if(!sendMail)throw new ApiError(503,'Отправка писем пока не настроена');
+    await requestReset(pool,await request.json(),ip,sendMail,origin);return json({ok:true});
+   }
+   if(path==='/api/auth/reset/confirm'&&request.method==='POST') {await resetPassword(pool,await request.json(),ip);return json({ok:true});}
+   const user=await session(pool,request);
+   if(path==='/api/auth/session'&&request.method==='GET')return json(user?{user:{id:user.id,email:user.email},csrf:user.csrf}:{user:null});
+   if(!user)throw new ApiError(401,'Войдите в сервис');
+   if(request.method!=='GET')requireCsrf(request,user);
+   if(path==='/api/auth/logout'&&request.method==='POST') {await logout(pool,request);return json({ok:true},200,{'Set-Cookie':sessionCookie('',secure,0)});}
+   if(path==='/api/data/query'&&request.method==='POST') {
+    const input=await request.json();
+    if(readOnly&&input.operation&&input.operation!=='select')throw new ApiError(503,'Сервис временно доступен только для чтения');
+    return json({data:await runQuery(pool,input,user.email)});
+   }
+   if(path==='/api/events'&&request.method==='GET') {
+    const cursor=url.searchParams.get('since');
+    if(cursor===null)return json({cursor:(await pool.query('select coalesce(max(seq),0)::text as cursor from app_private.events')).rows[0].cursor,events:[]});
+    return json(await changes(pool,cursor));
+   }
+   throw new ApiError(404,'Не найдено');
+  }catch(error){
+   const code=error.status || (error.code==='23505'?409:error.code==='22P02'?400:500);
+   if(code>=500)logger.error('api_error',{path:new URL(request.url).pathname,code:error.code||'internal'});
+   return json({error:code===500?'Ошибка сервера. Повторите позже.':code===409?'Запись уже существует':code===400&&!(error instanceof ApiError)?'Некорректные данные':error.message},code);
+  }
+ };
+}

@@ -8,7 +8,7 @@ export const SB_URL = Deno.env.get("SUPABASE_URL") || "";
 const SB_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 
 export const rest = (path: string, init: RequestInit = {}) =>
-  fetch(`${SB_URL}/rest/v1/${path}`, {
+  fetch(`${Deno.env.get("INTERNAL_API_URL") || SB_URL}/rest/v1/${path}`, {
     ...init,
     headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, "Content-Type": "application/json", ...((init.headers as Record<string, string>) || {}) },
   });

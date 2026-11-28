@@ -1,3 +1,4 @@
+import { invokeFunction } from "./lib/supabase";
 import { useEffect, useRef, useState } from 'react';
 import './TelegramBloggerForm.css';
 const today = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow'}).format(new Date());
@@ -8,9 +9,7 @@ export default function TelegramBloggerForm() {
   const requestId=useRef(crypto.randomUUID()), initData=useRef(''), saving=useRef(false);
   const set=(k,v)=>setForm(f=>({...f,[k]:v}));
   const api=async body=>{
-    const base=import.meta.env.VITE_SUPABASE_URL;
-    if(!base) throw new Error('Не настроено подключение сервиса');
-    const r=await fetch(`${base}/functions/v1/tg-blogger`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,initData:initData.current})});
+    const r=await invokeFunction("tg-blogger",{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,initData:initData.current})});
     const data=await r.json(); if(!r.ok) throw new Error(data.error||'Ошибка сервиса'); return data;
   };
   const load=async()=>{

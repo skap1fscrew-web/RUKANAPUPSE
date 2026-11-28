@@ -1,3 +1,4 @@
+import { invokeFunction } from "./lib/supabase";
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, memo, Fragment } from "react";
 import ReconciliationBoard from "./ReconciliationBoard";
 import { createProjectCloud } from "./lib/cloud";
@@ -1211,7 +1212,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     ratingTriedRef.current[nm] = Date.now();
     (async () => {
       try {
-        const resp = await fetch("https://ubfqwbdvrynbmydmcysp.supabase.co/functions/v1/wb-rating", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nmIds: [nm] }) });
+        const resp = await invokeFunction("wb-rating", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nmIds: [nm] }) });
         const d = await resp.json().catch(() => null);
         if (!resp.ok || !d || !d.items || !d.items[nm]) return;
         const it = d.items[nm];
@@ -1236,7 +1237,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     if (!key) { setWayMsg("Нет API-ключа WB (Настройки → API ВБ)"); return; }
     setWayLoading(true); setWayMsg("");
     try {
-      const resp = await fetch("https://ubfqwbdvrynbmydmcysp.supabase.co/functions/v1/wb-stocks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey: key }) });
+      const resp = await invokeFunction("wb-stocks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey: key }) });
       if (resp.status === 429) { setWayMsg("WB ограничил частоту запросов — повторите через минуту"); return; }
       const data = await resp.json().catch(() => null);
       if (!resp.ok) throw new Error((data && data.error) || ("wb-stocks " + resp.status));
@@ -1263,7 +1264,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     if (!c.clientId || !c.apiKey) { setOzMsg("Нет ключей Озона (Настройки → Озон)"); return; }
     setOzLoading(true); setOzMsg("");
     try {
-      const resp = await fetch("https://ubfqwbdvrynbmydmcysp.supabase.co/functions/v1/oz-sum", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId: c.clientId, apiKey: c.apiKey, days: 30 }) });
+      const resp = await invokeFunction("oz-sum", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId: c.clientId, apiKey: c.apiKey, days: 30 }) });
       const data = await resp.json().catch(() => null);
       if (!resp.ok) throw new Error((data && data.error) || ("oz-sum " + resp.status));
       if (!data || !data.orders) throw new Error("пустой ответ");
@@ -1273,7 +1274,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     } catch (e) { setOzMsg("Озон: " + (e.message || e)); }
     if (c.perfId && c.perfSecret) {
       try {
-        const resp = await fetch("https://ubfqwbdvrynbmydmcysp.supabase.co/functions/v1/oz-adv", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId: c.perfId, clientSecret: c.perfSecret, days: 30 }) });
+        const resp = await invokeFunction("oz-adv", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId: c.perfId, clientSecret: c.perfSecret, days: 30 }) });
         const data = await resp.json().catch(() => null);
         if (!resp.ok) throw new Error((data && data.error) || ("oz-adv " + resp.status));
         if (data && data.ad) { setOzAd(data); try { await upsertSetting("ozAd", data); } catch (_) {} }
@@ -1298,7 +1299,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     if (!c.token) { setMsMsg("Нет токена МойСклад"); return; }
     setMsLoading(true); setMsMsg("");
     try {
-      const resp = await fetch("https://ubfqwbdvrynbmydmcysp.supabase.co/functions/v1/ms-stock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: c.token, codes: [...new Set((products || []).map((x) => String(x.code || "").trim()).filter(Boolean))] }) });
+      const resp = await invokeFunction("ms-stock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: c.token, codes: [...new Set((products || []).map((x) => String(x.code || "").trim()).filter(Boolean))] }) });
       const data = await resp.json().catch(() => null);
       if (!resp.ok) throw new Error((data && data.error) || ("ms-stock " + resp.status));
       if (!data || !data.items) throw new Error("пустой ответ");
@@ -2050,7 +2051,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     try {
       let data = null;
       for (let a = 0; a < 2 && !data; a++) {
-        const resp = await fetch("https://ubfqwbdvrynbmydmcysp.supabase.co/functions/v1/wb-sales", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey: key, dateFrom }) });
+        const resp = await invokeFunction("wb-sales", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey: key, dateFrom }) });
         if (resp.status === 429) { await new Promise((r) => setTimeout(r, 62000)); continue; }
         if (!resp.ok) throw new Error("wb-sales " + resp.status);
         data = await resp.json();
@@ -2079,7 +2080,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     try {
       let data = null;
       for (let a = 0; a < 3 && !data; a++) {
-        const resp = await fetch("https://ubfqwbdvrynbmydmcysp.supabase.co/functions/v1/wb-orders-sum", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey: key, dateFrom }) });
+        const resp = await invokeFunction("wb-orders-sum", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey: key, dateFrom }) });
         if (resp.status === 429) { await new Promise((r) => setTimeout(r, 62000)); continue; }
         if (!resp.ok) throw new Error("wb-orders-sum " + resp.status);
         data = await resp.json();
@@ -2095,7 +2096,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             let we = addD(ws, 6); if (we > todayStr) we = todayStr;
             let part = null;
             for (let a = 0; a < 2 && !part; a++) {
-              const fr = await fetch("https://ubfqwbdvrynbmydmcysp.supabase.co/functions/v1/wb-funnel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey: key, nmIds, start: ws, end: we }) });
+              const fr = await invokeFunction("wb-funnel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey: key, nmIds, start: ws, end: we }) });
               if (fr.status === 429) { await new Promise((r) => setTimeout(r, 30000)); continue; }
               if (!fr.ok) throw new Error("wb-funnel " + fr.status);
               part = await fr.json();
@@ -2182,7 +2183,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         let ok = false;
         for (let attempt = 0; attempt < 2 && !ok; attempt++) {
           try {
-            const resp = await fetch("https://ubfqwbdvrynbmydmcysp.supabase.co/functions/v1/wb-orders", {
+            const resp = await invokeFunction("wb-orders", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ apiKey: wbApiKey, day, nmIds: nmIdList }),
@@ -2246,11 +2247,11 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     const todo = allDays.filter((day) => !(wbAdMeta[day] && wbAdMeta[day] >= addD(day, 3)));
     if (!todo.length) { setWbAdMsg("Всё актуально"); return; }
     setWbAdLoading(true); setWbAdMsg("Загружаю…");
-    const FN = "https://ubfqwbdvrynbmydmcysp.supabase.co/functions/v1/wb-adv";
+    const FN = "wb-adv";
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const call = async (body) => {
       for (let a = 0; a < 4; a++) {
-        const resp = await fetch(FN, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey: wbAdKey, ...body }) });
+        const resp = await invokeFunction(FN, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey: wbAdKey, ...body }) });
         if (resp.status === 429) { await sleep(25000); continue; }
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) throw new Error(data.error || ("Ошибка " + resp.status));

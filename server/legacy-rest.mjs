@@ -1,0 +1,28 @@
+import {runQuery,tableMeta,ApiError} from './data.mjs';
+// Узкий внутренний адаптер для уже проверенных обработчиков Telegram.
+export async function legacyRest(pool,request) {
+ const url=new URL(request.url),name=decodeURIComponent(url.pathname.slice('/rest/v1/'.length));
+ if(name==='rpc/save_telegram_blogger') {
+  if(request.method!=='POST')throw new ApiError(405,'Метод недоступен');
+  const b=await request.json();const c=await pool.connect();
+  try {await c.query('begin');await c.query("select set_config('app.actor',$1,true)",['telegram:'+String(b.p_actor)]);const {rows}=await c.query('select public.save_telegram_blogger($1,$2,$3,$4,$5,$6) as result',[b.p_actor,b.p_request,b.p_product,b.p_date,JSON.stringify(b.p_entry),JSON.stringify(b.p_blogger)]);await c.query('commit');return Response.json(rows[0].result);}
+  catch(e){await c.query('rollback');throw e;}finally{c.release();}
+ }
+ tableMeta(name,true);
+ const input={table:name,operation:request.method==='GET'?'select':request.method==='PATCH'?'update':request.method==='POST'?(request.headers.get('prefer')?.includes('merge-duplicates')?'upsert':'insert'):null,filters:[],limit:Number(url.searchParams.get('limit')||1000),offset:Number(url.searchParams.get('offset')||0)};
+ if(!input.operation)throw new ApiError(405,'Метод недоступен');
+ for(const [column,raw] of url.searchParams) {
+  if(['select','order','limit','offset','on_conflict'].includes(column))continue;
+  const i=raw.indexOf('.');input.filters.push({column,operator:raw.slice(0,i),value:raw.slice(i+1)});
+ }
+ const select=url.searchParams.get('select');
+ const projections=select?.includes('->')?select.split(','):null;
+ if(projections) {
+  for(const p of projections)if(!/^(id|[a-zA-Z]+:data->[a-zA-Z]+)$/.test(p))throw new ApiError(400,'Недопустимая проекция');
+  input.select='id,data';
+ }else if(select)input.select=select;
+ if(request.method!=='GET')input.row=await request.json();
+ let rows=await runQuery(pool,input,'telegram',true);
+ if(projections)rows=rows.map(r=>Object.fromEntries(projections.map(p=>{const [alias,path]=p.split(':');return [alias,path?r.data?.[path.slice(6)]??null:r[alias]];})));
+ return Response.json(rows);
+}

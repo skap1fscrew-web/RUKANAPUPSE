@@ -117,7 +117,7 @@ serve(async (req) => {
     if (/^\/blogger(?:@\w+)?(?:\s|$)/i.test(text)) {
       if (msg.chat.type !== "private") { await say("Откройте личный чат с ботом и отправьте /blogger."); return json({ ok: true }); }
       await tg("setMyCommands", { commands });
-      await say("Добавьте интеграцию блогера в РНП проекта «Мелори».", { reply_markup: { inline_keyboard: [[{ text: "Добавить блогера", web_app: { url: "https://skap1fscrew-web-rukanapupse-09ae.twc1.net/?miniapp=blogger" } }]] } });
+      await say("Добавьте интеграцию блогера в РНП проекта «Мелори».", { reply_markup: { inline_keyboard: [[{ text: "Добавить блогера", web_app: { url: (Deno.env.get("APP_ORIGIN") || "https://skap1fscrew-web-rukanapupse-09ae.twc1.net") + "/?miniapp=blogger" } }]] } });
       return json({ ok: true });
     }
 
