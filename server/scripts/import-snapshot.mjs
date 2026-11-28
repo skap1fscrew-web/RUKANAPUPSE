@@ -2,8 +2,13 @@ import pg from 'pg';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {TABLES} from '../data.mjs';
-import {stableJson} from '../../src/lib/stableJson.js';
 export const EXPORT_TABLES=[...Object.keys(TABLES),'allowed_emails','telegram_blogger_requests'];
+// Keep the importer self-contained: the production image ships server code and
+// built assets, but deliberately omits the frontend source tree.
+const stableJson=value=>JSON.stringify(value,(_key,item)=>{
+ if(!item||typeof item!=='object'||Array.isArray(item))return item;
+ return Object.keys(item).sort().reduce((sorted,key)=>{sorted[key]=item[key];return sorted;},Object.create(null));
+});
 export const digest=value=>createHash('sha256').update(stableJson(value)).digest('hex');
 export async function importSnapshot(pool,snapshot,{expectedSource='ubfqwbdvrynbmydmcysp'}={}) {
  if(snapshot.format!==1||snapshot.source!==expectedSource||!snapshot.tables||!Array.isArray(snapshot.users))throw new Error('Некорректный снимок основной базы AllPlugs');
