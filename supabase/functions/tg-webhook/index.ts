@@ -61,7 +61,7 @@ serve(async (req) => {
   // разовая настройка вебхука
   if (req.method === "GET") {
     if (!SECRET || url.searchParams.get("setup") !== SECRET) return json({ error: "forbidden" }, 403);
-    const hook = `${SB_URL}/functions/v1/tg-webhook`;
+    const hook = Deno.env.get("TG_WEBHOOK_URL") || `${SB_URL}/functions/v1/tg-webhook`;
     const a = await tg("setWebhook", { url: hook, secret_token: SECRET, allowed_updates: ["message", "callback_query"] });
     const b = await tg("setMyCommands", { commands });
     const me = await tg("getMe", {});
