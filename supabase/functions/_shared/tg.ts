@@ -26,8 +26,10 @@ export async function setSetting(key: string, value: unknown) {
   });
 }
 export async function tg(method: string, body: Record<string, unknown>) {
-  const r = await fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  const relay = Deno.env.get("TG_API_RELAY_URL") || "";
+  const endpoint = relay ? `${relay.replace(/\/$/, "")}/${method}` : `https://api.telegram.org/bot${TOKEN}/${method}`;
+  const r = await fetch(endpoint, {
+    method: "POST", headers: { "Content-Type": "application/json", ...(relay ? { "x-bot-token": TOKEN } : {}) }, body: JSON.stringify(body),
   });
   return await r.json();
 }
