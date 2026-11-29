@@ -2559,8 +2559,8 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         {/* Шапка */}
         <div className="mb-3 flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-3">
-            {/* Убираем прозрачные поля PNG: видимый знак заполняет квадрат 42×42, равный высоте меню. */}
-            <span role="img" aria-label="AllPlugs" className="h-[42px] w-[42px] shrink-0 bg-[#1E2023]" style={{ maskImage: `url(${allplugsLogo})`, WebkitMaskImage: `url(${allplugsLogo})`, maskSize: "106.6225% 105.9603%", WebkitMaskSize: "106.6225% 105.9603%", maskPosition: "50% 44.4444%", WebkitMaskPosition: "50% 44.4444%", maskRepeat: "no-repeat", WebkitMaskRepeat: "no-repeat" }} />
+            {/* Логотип равен по высоте выбранной кнопке меню. */}
+            <span role="img" aria-label="AllPlugs" className="h-[32px] w-[32px] shrink-0 bg-[#1E2023]" style={{ maskImage: `url(${allplugsLogo})`, WebkitMaskImage: `url(${allplugsLogo})`, maskSize: "106.6225% 105.9603%", WebkitMaskSize: "106.6225% 105.9603%", maskPosition: "50% 44.4444%", WebkitMaskPosition: "50% 44.4444%", maskRepeat: "no-repeat", WebkitMaskRepeat: "no-repeat" }} />
             <div className="rounded-xl inline-flex border border-neutral-200 bg-white p-1">
               {navShown.map((t) => {
                 const on = activeTab === t.id;
@@ -2569,7 +2569,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                     key={t.id}
                     onClick={() => setActiveTab(t.id)}
                     className="rounded-lg px-4 py-1.5 text-sm font-semibold transition"
-                    style={on ? { background: "#1E2023", color: "#fff" } : { color: "#737373" }}
+                    style={on ? { background: "#1E2023", color: "#fff" } : { color: "#636877" }}
                   >
                     {t.label}
                   </button>
