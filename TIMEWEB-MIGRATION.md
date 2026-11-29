@@ -8,6 +8,17 @@
 
 На 28 ноября 2026 года основная БД занимает 85 МБ, зарегистрировано 5 пользователей. Это не те 11 ГБ трафика из уведомления Supabase.
 
+## Текущее состояние после переключения (29 ноября 2026)
+
+- Основной адрес `https://allplugs.ru` обслуживает приложение на Timeweb в Москве. `/healthz` возвращает `{"ok":true}`, `/api/app-config` — `{"readOnly":false}`. Контейнер приложения healthy. Серверные флаги: `APP_ORIGIN=https://allplugs.ru`, `APP_READ_ONLY=false`, `TELEGRAM_ENABLED=true`.
+- Финальный снимок основной Supabase-базы после остановки записей: `allplugs-cutover-20261129.snapshot.json` в закрытом локальном каталоге вне Git, SHA-256 `eafdb34e6ffa3582ef1b9b771a4a1f746182175991babb3945bb39f8074554b2`. Восемь таблиц и пять пользователей сверены с Timeweb; после транзакционного применения дельты из 10 строк `settings` контрольные суммы совпали. Таблицы: `jobs` 366, `products` 292, `settings` 49, `droprise_jobs` 7, `allowed_emails` 8, `droprise_products` 112, `droprise_settings` 592, `telegram_blogger_requests` 0.
+- Записи в прежние восемь таблиц Supabase заблокированы триггерами на время перехода. Старое задание `tg-tick` отключено; пять заданий пилота Ozon/МойСклад оставлены активными. Старый Telegram webhook снят без сброса ожидающих сообщений. Supabase не удалять и не возвращать старый URL без переноса новых записей обратно.
+- У Cloudflare Worker `allplugs-telegram-relay` обновлён секрет `TG_BOT_TOKEN` (версия `44372fcc`). Настоящий Node-клиент приложения получил успешный `getMe` через Worker; подписанный тестовый webhook через Worker вернул `200 {"ok":true}` от приложения. Боту `meloryallerts_bot` установлен webhook `https://allplugs-telegram-relay.skap1fscrew.workers.dev/webhook` с `allowed_updates=[message,callback_query]` и `drop_pending_updates=false`. Проверка `getWebhookInfo`: URL совпадает, ожидающих сообщений 0, последней ошибки нет. В логах приложения `telegram_commands_registered true`.
+- Отдельная база Zakupki (`crjmkzyzskgbmhkwikjv`) не переносилась и не изменялась.
+- Ещё нужна пользовательская проверка реального сообщения боту, входа и записи в основных разделах после переключения. Автоматические health и webhook-проверки не подтверждают эти сценарии. SMTP для восстановления пароля отдельно не подтверждён.
+
+Ниже сохранена хронология подготовки; упоминания read-only staging и старого webhook описывают состояние **до** этого переключения.
+
 ## Состояние инфраструктуры
 
 - Целевая площадка — Москва, зона `msk-1` (`ru-3`). Приватная сеть `network-ffcea52f881240cabb678510562b58bd` создана; сервер и БД подключены к ней.
