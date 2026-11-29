@@ -1162,12 +1162,15 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const [colOrder, setColOrder] = useState(() => { const s = lsGet("rnp.listOrder", null); const base = DCOL_ORDER.slice(); if (Array.isArray(s) && JSON.stringify(s) !== JSON.stringify(DCOL_ORDER_OLD)) { const r = s.filter((x) => DCOL[x]); base.forEach((x) => { if (!r.includes(x)) r.push(x); }); return r; } return base; });
   const [colW, setColW] = useState(() => lsGet("rnp.listWidths", {}));
   const [colFilters, setColFilters] = useState(() => lsGet("rnp.listFilters", {}));
+  const [hiddenProductCols, setHiddenProductCols] = useState(() => lsGet("rnp.listHidden", {}));
+  const [productSettingsOpen, setProductSettingsOpen] = useState(false);
   const [colMenu, setColMenu] = useState(null); // id колонки с открытым фильтром
   const dragColRef = useRef(null);
   const resizeColRef = useRef(null);
   useEffect(() => lsSet("rnp.listOrder", colOrder), [colOrder]);
   useEffect(() => lsSet("rnp.listWidths", colW), [colW]);
   useEffect(() => lsSet("rnp.listFilters", colFilters), [colFilters]);
+  useEffect(() => lsSet("rnp.listHidden", hiddenProductCols), [hiddenProductCols]);
   useEffect(() => {
     const mv = (e) => { const r = resizeColRef.current; if (!r) return; const nw = Math.max(40, Math.min(640, r.w + (e.clientX - r.x))); setColW((w) => ({ ...w, [r.id]: nw })); };
     const up = () => { if (resizeColRef.current) { resizeColRef.current = null; document.body.style.cursor = ""; } };
@@ -1176,7 +1179,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   }, []);
   const startColResize = (e, id) => { e.preventDefault(); e.stopPropagation(); resizeColRef.current = { id, x: e.clientX, w: colW[id] || DCOL[id].w }; document.body.style.cursor = "col-resize"; };
   const reorderCol = (from, to) => { if (!from || from === to) return; setColOrder((o) => { const a = o.filter((x) => x !== from); const idx = a.indexOf(to); a.splice(idx < 0 ? a.length : idx, 0, from); return a; }); };
-  const resetCols = () => { setColOrder(DCOL_ORDER.slice()); setColW({}); setColFilters({}); setColMenu(null); };
+  const resetCols = () => { setColOrder(DCOL_ORDER.slice()); setColW({}); setColFilters({}); setHiddenProductCols({}); setColMenu(null); };
   const [bloggerDB, setBloggerDB] = useState([]);
   const [razdachDB, setRazdachDB] = useState([]);
   const [dbOpen, setDbOpen] = useState(false);
@@ -2329,7 +2332,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   // есть ли переключаемые группы для выпадашки «Группы столбцов» (гант и календарь показываются всегда)
   const toggleableGroups = tabGroups.filter((g) => g.kind !== "gantt" && g.kind !== "calendar");
 
-  const dataFrozen = colOrder.map((id) => ({ id, label: DCOL[id].label, width: colW[id] || DCOL[id].w }));
+  const dataFrozen = colOrder.filter((id) => !hiddenProductCols[id]).map((id) => ({ id, label: DCOL[id].label, width: colW[id] || DCOL[id].w }));
   const frozenCols = [
     ...(hasExpandable ? [{ id: "expander", label: "", width: 40 }] : []),
     ...dataFrozen,
@@ -2696,23 +2699,26 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           </div>
         )}
 
-        {/* Товары: подшапка — вид (список / плитки), поиск, статусы, «+ Товар» */}
-        {activeTab === "assortment" && (
-          <div className="allplugs-products-toolbar mb-3 flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-lg bg-[#EDF0F4] p-0.5">
-              <button onClick={() => setProductsView("list")} className={"h-7 rounded-md px-3.5 text-xs font-bold transition " + (productsView === "list" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700")}>Список</button>
-              <button onClick={() => setProductsView("tiles")} className={"h-7 rounded-md px-3.5 text-xs font-bold transition " + (productsView === "tiles" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700")}>Плитки</button>
-            </div>
-            {productsView === "tiles" && (
-              <div className="inline-flex rounded-lg bg-[#EDF0F4] p-0.5" title="Размер плиток">
-                {["xs", "s", "m"].map((k) => (
-                  <button key={k} onClick={() => setTileSize(k)} className={"h-7 min-w-[34px] rounded-md px-2.5 text-xs font-bold uppercase transition " + (tileSize === k ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700")}>{k}</button>
-                ))}
+        {/* Таблица товаров — фильтры и настройки собраны в шапке одного блока. */}
+        {activeTab === "assortment" && <section className="allplugs-products-shell">
+          <div className="allplugs-products-toolbar">
+            <div className="allplugs-products-toolbar-start">
+              <h2 className="allplugs-products-title">Товары</h2>
+              <div className="inline-flex rounded-lg bg-[#EDF0F4] p-0.5">
+                <button onClick={() => setProductsView("list")} className={"h-8 rounded-md px-3.5 text-xs font-bold transition " + (productsView === "list" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700")}>Список</button>
+                <button onClick={() => setProductsView("tiles")} className={"h-8 rounded-md px-3.5 text-xs font-bold transition " + (productsView === "tiles" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700")}>Плитки</button>
               </div>
-            )}
-            {activeTab === "assortment" && (
-              (prodSearchOpen || codeFilter) ? (
-                <div className="inline-flex h-8 items-center gap-1.5 rounded-lg border-[0.5px] border-[#CBCFD8] bg-white px-2.5" style={{ width: 230 }}>
+              {productsView === "tiles" && (
+                <div className="inline-flex rounded-lg bg-[#EDF0F4] p-0.5" title="Размер плиток">
+                  {["xs", "s", "m"].map((k) => (
+                    <button key={k} onClick={() => setTileSize(k)} className={"h-8 min-w-[34px] rounded-md px-2.5 text-xs font-bold uppercase transition " + (tileSize === k ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700")}>{k}</button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="allplugs-products-toolbar-actions">
+              {(prodSearchOpen || codeFilter) ? (
+                <div className="inline-flex h-9 items-center gap-1.5 rounded-lg border-[0.5px] border-[#CBCFD8] bg-white px-2.5" style={{ width: 230 }}>
                   <Search size={14} className="shrink-0 text-[#636877]" />
                   <input
                     autoFocus
@@ -2726,14 +2732,12 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                   <button onClick={() => { setCodeFilter(""); setProdSearchOpen(false); }} className="shrink-0 text-neutral-300 hover:text-neutral-600" title="Очистить"><X size={14} /></button>
                 </div>
               ) : (
-                  <button onClick={() => setProdSearchOpen(true)} title="Поиск по коду и названию" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border-[0.5px] border-[#CBCFD8] bg-white text-[#636877] hover:bg-[#F6F7F9]"><Search size={15} /></button>
-              )
-            )}
-            {activeTab === "assortment" && (
+                <button onClick={() => setProdSearchOpen(true)} title="Поиск по коду и названию" className="inline-flex h-9 w-9 items-center justify-center rounded-lg border-[0.5px] border-[#CBCFD8] bg-white text-[#636877] hover:bg-[#F6F7F9]"><Search size={15} /></button>
+              )}
               <div className="relative inline-block">
                 <button
                   onClick={() => setStatusFilterOpen((v) => !v)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border-[0.5px] border-[#CBCFD8] bg-white px-2.5 text-xs font-semibold text-[#636877] hover:bg-[#F6F7F9]"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border-[0.5px] border-[#CBCFD8] bg-white px-3 text-xs font-semibold text-[#636877] hover:bg-[#F6F7F9]"
                   style={statusFilter.length ? { borderColor: "#CBCFD8", color: "#1E2023", background: "#F6F7F9" } : undefined}
                 >
                   {statusFilter.length ? `Статусы: ${statusFilter.length}` : "Все статусы"}
@@ -2770,19 +2774,34 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                   </>
                 )}
               </div>
-            )}
-            <div className="ml-auto flex items-center gap-2">
-              {productsView === "list" && (JSON.stringify(colOrder) !== JSON.stringify(DCOL_ORDER) || Object.keys(colW).length > 0 || Object.values(colFilters).some((v) => (v || "").trim())) && (
-                <button onClick={resetCols} className="inline-flex h-8 items-center rounded-lg border-[0.5px] border-[#CBCFD8] bg-white px-2.5 text-xs font-semibold text-[#636877] hover:bg-[#F6F7F9]">Сбросить колонки</button>
-              )}
-              <button onClick={addProduct} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#1E2023] px-3 text-xs font-bold text-white hover:bg-[#303338]"><Plus size={14} strokeWidth={2.5} /> Товар</button>
+              {productsView === "list" && <div className="relative">
+                <button onClick={() => setProductSettingsOpen((v) => !v)} aria-expanded={productSettingsOpen} className="inline-flex h-9 items-center gap-1.5 rounded-lg border-[0.5px] border-[#CBCFD8] bg-[#F6F7F9] px-3 text-xs font-semibold text-[#1E2023] hover:bg-[#EDF0F4]">
+                  <Settings2 size={15} className="text-[#636877]" /> Настройки
+                </button>
+                {productSettingsOpen && <>
+                  <button className="fixed inset-0 z-40 cursor-default" onClick={() => setProductSettingsOpen(false)} aria-label="Закрыть настройки столбцов" />
+                  <div className="absolute right-0 top-full z-50 mt-1 w-60 rounded-xl border-[0.5px] border-[#CBCFD8] bg-white p-2 shadow-xl">
+                    <div className="px-2 pb-1.5 pt-1 text-xs font-bold text-[#636877]">Столбцы таблицы</div>
+                    {DCOL_ORDER.map((id) => {
+                      const visible = !hiddenProductCols[id];
+                      const lastVisible = visible && dataFrozen.length <= 1;
+                      return <label key={id} className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm text-[#1E2023] hover:bg-[#F6F7F9]">
+                        <input type="checkbox" checked={visible} disabled={lastVisible} onChange={() => setHiddenProductCols((current) => ({ ...current, [id]: visible }))} className="h-3.5 w-3.5 accent-neutral-800" />
+                        <span>{DCOL[id].label}</span>
+                      </label>;
+                    })}
+                    <div className="my-1 border-t border-[#E0E3E9]" />
+                    <button onClick={() => { resetCols(); setProductSettingsOpen(false); }} className="w-full rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-[#636877] hover:bg-[#F6F7F9]">Сбросить вид таблицы</button>
+                  </div>
+                </>}
+              </div>}
+              <button onClick={addProduct} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1E2023] px-3.5 text-xs font-bold text-white hover:bg-[#303338]"><Plus size={14} strokeWidth={2.5} /> Товар</button>
             </div>
           </div>
-        )}
 
         {/* Таблица товаров — вид «Список» */}
         {activeTab === "assortment" && productsView === "list" && (
-        <div ref={scrollRef} className="allplugs-products-list rounded-xl overflow-auto border-[0.5px] border-[#CBCFD8] bg-white">
+        <div ref={scrollRef} className="allplugs-products-list overflow-auto bg-white">
           <SubjectsDatalist subjects={subjects} />
           <table className="allplugs-products-table text-sm" style={{ borderCollapse: "separate", borderSpacing: 0, minWidth: "100%" }}>
             <thead>
@@ -3085,7 +3104,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
 
         {/* Товары — вид «Плитки» (акцент на фото) */}
         {activeTab === "assortment" && productsView === "tiles" && (
-          <div className={"allplugs-product-tiles " + (tileSize === "xs" ? "grid grid-cols-4 gap-1.5 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10" : tileSize === "s" ? "grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8" : "grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6")}>
+          <div className={"allplugs-product-tiles px-3 pb-3 " + (tileSize === "xs" ? "grid grid-cols-4 gap-1.5 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10" : tileSize === "s" ? "grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8" : "grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6")}>
             {filteredProducts.map((p) => {
               const sc = statusColor(p.status);
               const compact = tileSize !== "m";
@@ -3122,6 +3141,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             </button>
           </div>
         )}
+        </section>}
 
         {activeTab === "purchases" && (
           <PurchasesBoard

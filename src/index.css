@@ -24,10 +24,27 @@ body { margin: 0; }
 :where(.allplugs-app) .border-neutral-200 { border-color: #CBCFD8; }
 
 /* Раздел «Товары»: общие поверхности, контуры и цвета элементов. */
+.allplugs-products-shell { overflow: visible; border: 0.5px solid #CBCFD8; border-radius: 16px; background: #fff; }
+.allplugs-products-toolbar {
+  display: flex;
+  min-height: 58px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-bottom: 0.5px solid #CBCFD8;
+  border-radius: 16px 16px 0 0;
+  background: #fff;
+}
+.allplugs-products-toolbar-start,
+.allplugs-products-toolbar-actions { display: flex; min-width: 0; align-items: center; gap: 8px; flex-wrap: wrap; }
+.allplugs-products-toolbar-actions { margin-left: auto; justify-content: flex-end; }
+.allplugs-products-title { margin: 0 8px 0 2px; color: #1E2023; font-size: 18px; font-weight: 700; white-space: nowrap; }
 .allplugs-products-toolbar .bg-white { color: #1E2023; }
 .allplugs-products-toolbar .text-neutral-500,
 .allplugs-products-toolbar .text-neutral-600 { color: #636877; }
-.allplugs-products-list { border-width: 0.5px; border-color: #CBCFD8; box-shadow: none; }
+.allplugs-products-list { border: 0; border-radius: 0 0 16px 16px; box-shadow: none; }
 .allplugs-products-list thead th {
   background-color: #F6F7F9 !important;
   color: #636877 !important;
@@ -43,3 +60,9 @@ body { margin: 0; }
 .allplugs-product-tiles .bg-neutral-50 { background-color: #F6F7F9; }
 .allplugs-product-tiles .text-neutral-500,
 .allplugs-product-tiles .text-neutral-400 { color: #636877; }
+@media (max-width: 760px) {
+  .allplugs-products-toolbar { align-items: flex-start; }
+  .allplugs-products-toolbar-start,
+  .allplugs-products-toolbar-actions { width: 100%; }
+  .allplugs-products-toolbar-actions { margin-left: 0; justify-content: flex-start; }
+}
