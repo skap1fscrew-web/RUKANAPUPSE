@@ -12,6 +12,7 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
    if(path==='/healthz') {await pool.query('select 1');return json({ok:true});}
    const source=request.headers.get('origin');
    if(source&&source!==origin)throw new ApiError(403,'Недопустимый источник запроса');
+   if(path==='/api/app-config'&&request.method==='GET')return json({readOnly});
    if(path.startsWith('/rest/v1/')) {
     if(!sameSecret(request.headers.get('authorization'),'Bearer '+serviceKey))throw new ApiError(401,'Нет доступа');
     if(readOnly&&request.method!=='GET')throw new ApiError(503,'Сервис временно доступен только для чтения');

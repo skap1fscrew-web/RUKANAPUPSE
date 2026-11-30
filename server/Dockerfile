@@ -1,5 +1,7 @@
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
+ARG NODE_OPTIONS=--max-old-space-size=768
+ENV NODE_OPTIONS=$NODE_OPTIONS
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
 COPY server/package.json server/package-lock.json ./server/

@@ -3,6 +3,20 @@ import { supabase, isTimeweb } from "./lib/supabase";
 import AssortmentTable from "./AssortmentTable";
 
 export default function App() {
+  const [serverReadOnly, setServerReadOnly] = useState(isTimeweb ? null : false);
+  useEffect(() => {
+    if (!isTimeweb) return;
+    let active = true;
+    fetch('/api/app-config').then((response) => {
+      if (!response.ok) throw new Error('Не удалось проверить режим сервиса');
+      return response.json();
+    }).then((config) => {
+      if (active) setServerReadOnly(config.readOnly === true);
+    }).catch(() => {
+      if (active) setServerReadOnly(null);
+    });
+    return () => { active = false; };
+  }, []);
   const [project, setProject] = useState(() => {
     try { return localStorage.getItem("allplugs.project") === "droprise" ? "droprise" : "melori"; } catch { return "melori"; }
   });
@@ -21,7 +35,7 @@ export default function App() {
   if (isTimeweb && new URLSearchParams(window.location.search).has("reset")) return <PasswordReset />;
   if (session === undefined) return <div className="flex min-h-screen items-center justify-center text-neutral-400">Загрузка…</div>;
   if (!session) return <Login />;
-  return <AssortmentTable key={project} initialTab={projectTab} project={project} onProjectChange={changeProject} userEmail={session.user.email} onSignOut={() => supabase.auth.signOut()} />;
+  return <AssortmentTable key={project} initialTab={projectTab} project={project} onProjectChange={changeProject} userEmail={session.user.email} onSignOut={() => supabase.auth.signOut()} serverReadOnly={serverReadOnly} />;
 }
 
 function Login() {

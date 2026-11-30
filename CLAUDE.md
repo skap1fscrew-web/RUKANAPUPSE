@@ -1,25 +1,9 @@
-# РНП про — заметки для Claude
+# AllPlugs — рабочий проект
 
-Русскоязычное веб-приложение для селлера WB: ассортимент, закупки, задачи, стратегия, функционал.
+Рабочий сайт https://allplugs.ru/. Сервер, API и PostgreSQL — Timeweb в Москве. Supabase для AllPlugs больше не используем.
 
-## Стек
-React 18 + Vite + Tailwind + Supabase (Auth, Postgres, Realtime). Деплой: Timeweb собирает ветку `main` из GitHub автоматически.
+Рабочая папка /Users/kapitinsergey/Documents/Codex/allplugs-timeweb, ветка codex/timeweb-migration. Не публиковать старую main.
 
-## Структура
-- `src/AssortmentTable.jsx` — почти весь интерфейс (один большой файл)
-- `src/lib/cloud.js` — работа с Supabase (products, settings, jobs, realtime)
-- `src/lib/supabase.js` — клиент (ключи из `.env`: VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY)
-- `src/App.jsx` — вход по почте и шапка
-- `schema.sql`, `supabase/` — база и edge-функция
+После push сервер раз в минуту проверяет ветку, собирает Docker-образ с VITE_DATA_PROVIDER=timeweb и публикует его. При неуспешном healthcheck возвращает предыдущий образ. Настройка — deploy/publish.sh и systemd timer allplugs-publish.
 
-## Данные
-- `products(id, data)`, `settings(key, value)`, `jobs(id, data, updated_at)` — задачи хранятся построчно
-- RLS: доступ только для почт из `allowed_emails` (функция `is_allowed()`)
-- Задачи в корзине — это jobs с полем `deletedAt` (хранятся 30 дней)
-
-## Как работать
-- Запуск: `npm install`, затем `npm run dev` (http://localhost:5173)
-- Проверка сборки: `npm run build`
-- Сначала показываем макет, после согласования собираем
-- После деплоя всем нужен Ctrl+Shift+R
-- Интерфейс и коммиты — на русском
+Секреты только в /opt/allplugs/server/.env и защищённой локальной папке вне Git. Отдельные Закупки не переносим.

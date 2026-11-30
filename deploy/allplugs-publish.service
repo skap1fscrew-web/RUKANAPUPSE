@@ -1,0 +1,7 @@
+[Unit]
+Description=Publish AllPlugs from Git
+After=network-online.target docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/allplugs-publish
+TimeoutStartSec=1800

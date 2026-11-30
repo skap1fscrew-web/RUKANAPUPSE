@@ -1,0 +1,7 @@
+services:
+  app:
+    extra_hosts:
+      - "managed-700005-9714689:10.205.0.4"
+    volumes:
+      - ./certs/timeweb-db.crt:/app/certs/timeweb-db.crt:ro
+      - ./dist:/app/dist:ro

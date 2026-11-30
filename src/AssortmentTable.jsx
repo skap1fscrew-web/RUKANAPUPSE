@@ -1086,7 +1086,7 @@ const SubjectsDatalist = memo(function SubjectsDatalist({ subjects }) {
   );
 });
 
-export default function AssortmentTable({ userEmail = null, onSignOut, project = "melori", onProjectChange, initialTab = null }) {
+export default function AssortmentTable({ userEmail = null, onSignOut, project = "melori", onProjectChange, initialTab = null, serverReadOnly = false }) {
   const { fetchAll, upsertProduct, deleteProductRow, upsertSetting, upsertJobRow, deleteJobRow, subscribe } = useMemo(() => createProjectCloud(project), [project]);
   const [projectLoadError, setProjectLoadError] = useState("");
   const [switchingProject, setSwitchingProject] = useState(false);
@@ -2544,6 +2544,14 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   // Профиль текущего вошедшего пользователя (для личных настроек имени/фото)
   async function switchProject(next) {
     if (next === project || switchingProject) return;
+    if (serverReadOnly === null) {
+      setToast({ text: "Не удалось проверить режим сервиса. Обновите страницу" });
+      return;
+    }
+    if (serverReadOnly) {
+      onProjectChange(next, activeTab);
+      return;
+    }
     if (!loaded || wayLoading || ozLoading || msLoading || wbAdLoading || wbLoading) {
       setToast({ text: "Дождитесь завершения загрузки данных проекта" });
       return;
@@ -2587,8 +2595,8 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         <div className="mb-3 flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-3">
             {/* Убираем прозрачные поля PNG: видимый знак заполняет квадрат 42×42, равный высоте меню. */}
-            <span role="img" aria-label="AllPlugs" className="h-[42px] w-[42px] shrink-0 bg-[#1E2023]" style={{ maskImage: `url(${allplugsLogo})`, WebkitMaskImage: `url(${allplugsLogo})`, maskSize: "106.6225% 105.9603%", WebkitMaskSize: "106.6225% 105.9603%", maskPosition: "50% 44.4444%", WebkitMaskPosition: "50% 44.4444%", maskRepeat: "no-repeat", WebkitMaskRepeat: "no-repeat" }} />
-            <div className="rounded-xl inline-flex border border-neutral-200 bg-white p-1">
+            <span role="img" aria-label="AllPlugs" className="h-[32px] w-[32px] shrink-0 bg-[#1E2023]" style={{ maskImage: `url(${allplugsLogo})`, WebkitMaskImage: `url(${allplugsLogo})`, maskSize: "106.6225% 105.9603%", WebkitMaskSize: "106.6225% 105.9603%", maskPosition: "50% 44.4444%", WebkitMaskPosition: "50% 44.4444%", maskRepeat: "no-repeat", WebkitMaskRepeat: "no-repeat" }} />
+            <div className="rounded-xl inline-flex border-[0.5px] border-neutral-200 bg-white p-1">
               {navShown.map((t) => {
                 const on = activeTab === t.id;
                 return (
@@ -2596,7 +2604,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                     key={t.id}
                     onClick={() => setActiveTab(t.id)}
                     className="rounded-lg px-4 py-1.5 text-sm font-semibold transition"
-                    style={on ? { background: "#1E2023", color: "#fff" } : { color: "#737373" }}
+                    style={on ? { background: "#1E2023", color: "#fff" } : { color: "#636877" }}
                   >
                     {t.label}
                   </button>
@@ -8324,24 +8332,24 @@ function TasksView({ focusLine = "", onFocusLine, jobs, taskLabels, taskTags = [
   const opTypesF = fltAssignee.length ? (opTypes || []).filter((op) => (fltAssignee.includes("__none") && !op.assignee) || fltAssignee.includes(op.assignee || null)) : (opTypes || []);
 
   return (
-    <div className="flex flex-col rounded-xl border border-neutral-200 bg-white p-3 shadow-sm sm:p-4" style={{ maxHeight: `calc(${zvh(100)} - 128px)` }}>
+    <div className="flex flex-col rounded-xl border-[0.5px] border-neutral-200 bg-white p-3 shadow-sm sm:p-4" style={{ maxHeight: `calc(${zvh(100)} - 128px)` }}>
       <div className="mb-3 flex shrink-0 flex-wrap items-center gap-2 pl-1">
         <h2 className="text-base font-semibold text-[#1E2023]">ЗАДАЧИ</h2>
         <div className="ml-3 inline-flex rounded-lg bg-[#EDF0F4] p-0.5" title="Быстрый фильтр по типу задачи">
           {TASK_TYPE_META.map(({ key, label, Icon }) => { const on = fltType === key && !focusMode; return (
-            <button key={key} title={label} onClick={() => { setFocusMode(false); setFltType(key); }} className="flex h-7 w-8 items-center justify-center rounded-md transition" style={on ? { background: "#fff", color: "#1E2023", boxShadow: "0 1px 2px rgba(0,0,0,.08)" } : { color: "#1E2023" }}><Icon size={15} /></button>
+            <button key={key} title={label} onClick={() => { setFocusMode(false); setFltType(key); }} className="flex h-7 w-8 items-center justify-center rounded-md transition" style={on ? { background: "#fff", color: "#1E2023", boxShadow: "0 1px 2px rgba(0,0,0,.08)" } : { color: "#636877" }}><Icon size={15} /></button>
           ); })}
         </div>
         {!focusMode && <div className="inline-flex rounded-lg bg-[#EDF0F4] p-0.5">
           {viewOptions.map(([id, Icon, title]) => (
-              <button key={id} onClick={() => setView(id)} title={title} className={"flex h-7 w-8 items-center justify-center rounded-md transition " + (view === id ? "bg-white text-[#1E2023] shadow-sm" : "text-[#1E2023]")}><Icon size={16} /></button>
+              <button key={id} onClick={() => setView(id)} title={title} className={"flex h-7 w-8 items-center justify-center rounded-md transition " + (view === id ? "bg-white text-[#1E2023] shadow-sm" : "text-[#636877]")}><Icon size={16} /></button>
           ))}
         </div>}
         <div className="inline-flex rounded-lg bg-[#EDF0F4] p-0.5">
-          <button onClick={() => setFocusMode((value) => !value)} title="Фокус — повестка на сегодня" aria-pressed={focusMode} className={"inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm font-semibold transition " + (focusMode ? "bg-white text-[#1E2023] shadow-sm" : "text-[#1E2023]")}><Target size={15}  />Фокус</button>
+          <button onClick={() => setFocusMode((value) => !value)} title="Фокус — повестка на сегодня" aria-pressed={focusMode} className={"inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm font-semibold transition " + (focusMode ? "bg-white text-[#1E2023] shadow-sm" : "text-[#636877]")}><Target size={15}  />Фокус</button>
         </div>
         <div className="inline-flex rounded-lg bg-[#EDF0F4] p-0.5">
-          <button onClick={() => setReportsOpen((value) => !value)} title="Итоги — отчёт по выполненным задачам" aria-label="Итоги" aria-expanded={reportsOpen} className={"inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm font-semibold transition " + (reportsOpen ? "bg-white text-[#1E2023] shadow-sm" : "text-[#1E2023]")}><ClipboardCheck size={15}  />Итоги</button>
+          <button onClick={() => setReportsOpen((value) => !value)} title="Итоги — отчёт по выполненным задачам" aria-label="Итоги" aria-expanded={reportsOpen} className={"inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm font-semibold transition " + (reportsOpen ? "bg-white text-[#1E2023] shadow-sm" : "text-[#636877]")}><ClipboardCheck size={15}  />Итоги</button>
         </div>
         {reportsOpen && <DaySummary jobs={jobs} opTypes={opTypes} opDone={opDone} people={people} products={products} batches={batches} onClose={() => setReportsOpen(false)} />}
         {!focusMode && <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -9108,8 +9116,8 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, tags, ta
   sortedJobs.forEach((j) => { const c = columns.find((c) => c.match(j)); if (c) byCol[c.key].push(j); });
   const moveJob = (id, col) => { const j = jobs.find((x) => x.id === id); if (j && !col.match(j)) onUpdateJob({ ...j, ...col.preset }); };
   const [doneOpen, setDoneOpen] = useState({});
-  const jobCard = (j) => { const prod = prodById[j.productId]; const jtags = (Array.isArray(j.tags) ? j.tags : []).map((id) => tagById[id]).filter(Boolean); const cl = Array.isArray(j.checklist) ? j.checklist : []; const cdone = cl.filter((c) => c.done).length; const open_ = !j.done && stageOf(j) !== "done" && !!j.date; const over = open_ && j.date < todayStr; const tdy = open_ && j.date === todayStr; const bright = over || tdy;  const overDays = over ? Math.round((new Date(todayStr) - new Date(j.date)) / 86400000) : 0; const tone = over ? { bg: "#EA2A5D", bd: "#EA2A5D" } : tdy ? { bg: "#FF6633", bd: "#FF6633" } : j.priority === "high" ? { bg: "#fef2f2", bd: "#fca5a5" } : j.priority === "med" ? { bg: "#fffbeb", bd: "#fcd34d" } : { bg: "#f5f5f5", bd: "#d4d4d8" }; return (
-    <div key={j.id} draggable onDragStart={() => { dragRef.current = j.id; }} onClick={() => onOpen(j)} className="cursor-pointer rounded-xl p-2.5 transition hover:shadow-sm" style={{ background: tone.bg, border: `1px solid ${tone.bd}` }}>
+  const jobCard = (j) => { const prod = prodById[j.productId]; const jtags = (Array.isArray(j.tags) ? j.tags : []).map((id) => tagById[id]).filter(Boolean); const cl = Array.isArray(j.checklist) ? j.checklist : []; const cdone = cl.filter((c) => c.done).length; const open_ = !j.done && stageOf(j) !== "done" && !!j.date; const over = open_ && j.date < todayStr; const tdy = open_ && j.date === todayStr; const bright = over || tdy;  const overDays = over ? Math.round((new Date(todayStr) - new Date(j.date)) / 86400000) : 0; const tone = over ? { bg: "#EA2A5D", bd: "#EA2A5D" } : tdy ? { bg: "#FF6633", bd: "#FF6633" } : j.priority === "high" ? { bg: "#fef2f2", bd: "#fca5a5" } : j.priority === "med" ? { bg: "#fffbeb", bd: "#fcd34d" } : { bg: "#EDF0F4", bd: "#CBCFD8" }; return (
+    <div key={j.id} draggable onDragStart={() => { dragRef.current = j.id; }} onClick={() => onOpen(j)} className="cursor-pointer rounded-xl p-2.5 transition hover:shadow-sm" style={{ background: tone.bg, border: `${!bright && j.priority !== "high" && j.priority !== "med" ? "0.5px" : "1px"} solid ${tone.bd}` }}>
       <div className={"mb-2 text-sm font-semibold leading-snug " + (j.done ? "text-neutral-400 line-through" : bright ? "text-white" : "text-neutral-800")}>{(markIcon(j.mark) ? markIcon(j.mark) + " " : "") + (stripProdSuffix(j.title, prod && prod.name) || "Без названия")}</div>
       <div className={"grid h-[22px] grid-cols-[1fr_auto_1fr] items-center gap-1.5" + (bright ? " [&_svg]:stroke-white [&_svg]:opacity-90" : "")}>
         <div className="flex min-w-0 items-center gap-1.5 justify-self-start">
@@ -9134,7 +9142,7 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, tags, ta
           onDragLeave={() => setOverCol((o) => (o === col.key ? null : o))}
           onDrop={(e) => { e.preventDefault(); moveJob(dragRef.current, col); dragRef.current = null; setOverCol(null); }}
           className={"flex shrink-0 flex-col rounded-2xl border p-2.5 transition " + (collapsed ? "w-auto self-start" : (wideCol ? "w-[30rem]" : "w-72"))}
-          style={{ borderColor: overCol === col.key ? "#fdba74" : "#CBCFD8", background: overCol === col.key ? "#fff7ed" : "#F6F7F9" }}>
+          style={{ border: `0.5px solid ${overCol === col.key ? "#fdba74" : "#CBCFD8"}`, background: overCol === col.key ? "#fff7ed" : "#F6F7F9" }}>
           <div className={"flex items-center gap-2 px-1 " + (collapsed ? "" : "mb-2")}>
             {isDoneCol && <button onClick={() => setColsCollapsed((o) => ({ ...o, [col.key]: !collapsed }))} title={collapsed ? "Раскрыть" : "Свернуть"} className="-ml-0.5 shrink-0 text-neutral-400 transition hover:text-neutral-700"><ChevronRight size={15} className={"transition " + (collapsed ? "" : "rotate-90")} /></button>}
             <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: col.color }} />
@@ -10795,7 +10803,7 @@ function RnpOverview({ products = [], statuses = [], wbOrders = {}, purchaseBatc
   const rub = (n) => Math.round(n).toLocaleString("ru-RU");
   const cellTxt = (t, v) => { if (!v) return ""; if (t.kind === "wbOrders") return rnpWbFmt(t, v.count); if (t.kind === "checkbox" || t.kind === "rangeTask") return t.kind === "checkbox" ? "✓" : ""; return v.cost > 0 ? (v.cost >= 10000 ? (Math.round(v.cost / 100) / 10).toLocaleString("ru-RU") + " т" : rub(v.cost)) : (v.count ? String(v.count) : ""); };
   // итого по дням (по показанным товарам)
-  const W_P = 150, W_F = 80, W_L = 140, W_D = 44;
+  const W_P = 300, W_F = 80, W_L = 140, W_D = 75, HEADER_H = 36;
   const stk = (left, w, bg, z = 3) => ({ position: "sticky", left, width: w, minWidth: w, maxWidth: w, background: bg, zIndex: z });
   const chip = "rounded-full border px-2.5 py-1 text-[11.5px] font-bold transition ";
   return (
@@ -10891,8 +10899,8 @@ function RnpOverview({ products = [], statuses = [], wbOrders = {}, purchaseBatc
             <colgroup><col style={{ width: W_P }} /><col style={{ width: W_F }} /><col style={{ width: W_L }} />{dayList.map((d) => <col key={d.key} style={{ width: W_D }} />)}</colgroup>
             <thead>
               <tr>
-                {[["ТОВАР", 0, W_P], ["ФОНД", W_P, W_F], ["МЕТРИКИ", W_P + W_F, W_L]].map(([label, left, width]) => <th key={label} style={{ ...stk(left, width, "#F6F7F9", 5), top: 0, textAlign: "left", height: 40, padding: "6px 10px", color: "#646C7C", fontSize: 11, fontWeight: 600, borderBottom: "1px solid #CBCFD8" }}>{label}</th>)}
-                {dayList.map((d) => { const dt = new Date(d.key + "T00:00:00"); const tdy = d.key === todayISO; return <th key={d.key} style={{ position: "sticky", top: 0, zIndex: 4, background: tdy ? "#1E2023" : "#F6F7F9", width: W_D, minWidth: W_D, height: 40, padding: "4px 0", borderLeft: tdy ? "1px solid #1E2023" : undefined, borderRight: tdy ? "1px solid #1E2023" : undefined, textAlign: "center", borderBottom: "1px solid #CBCFD8", color: tdy ? "#CBCFD8" : "#959DAD", fontWeight: 600 }}><div style={{ fontSize: 12, fontWeight: 800, color: tdy ? "#fff" : "#1E2023" }}>{dt.getDate()}</div><div style={{ fontSize: 11 }}>{dow[dt.getDay()]}</div></th>; })}
+                {[["ТОВАР", 0, W_P], ["ФОНД", W_P, W_F], ["МЕТРИКИ", W_P + W_F, W_L]].map(([label, left, width]) => <th key={label} style={{ ...stk(left, width, "#F6F7F9", 5), top: 0, textAlign: "left", height: HEADER_H, padding: "4px 10px", color: "#646C7C", fontSize: 11, fontWeight: 600, borderBottom: "1px solid #CBCFD8" }}>{label}</th>)}
+                {dayList.map((d) => { const dt = new Date(d.key + "T00:00:00"); const tdy = d.key === todayISO; return <th key={d.key} style={{ position: "sticky", top: 0, zIndex: 4, background: tdy ? "#1E2023" : "#F6F7F9", width: W_D, minWidth: W_D, height: HEADER_H, padding: "3px 0", borderLeft: tdy ? "1px solid #1E2023" : undefined, borderRight: tdy ? "1px solid #1E2023" : undefined, textAlign: "center", borderBottom: "1px solid #CBCFD8", color: tdy ? "#CBCFD8" : "#959DAD", fontWeight: 600 }}><div style={{ fontSize: 12, fontWeight: 800, color: tdy ? "#fff" : "#1E2023" }}>{dt.getDate()}</div><div style={{ fontSize: 11 }}>{dow[dt.getDay()]}</div></th>; })}
               </tr>
             </thead>
             <tbody>
