@@ -10977,10 +10977,11 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                     {t ? dayList.map((d) => {
                       if (marketplace === "ozon") {
                         const day = ozData?.dailyProducts?.[d.key]?.[p.code];
-                        const value = t.id === "internal" ? ozAd?.dailyProducts?.[d.key]?.[p.code] : t.id === "sales" ? ozData?.buyouts?.[d.key]?.[p.code] : t.id === "priceBefore" ? (day?.orders > 0 && day.orderSum != null ? day.orderSum / day.orders : null) : day?.[t.id];
-                        const connected = ["orders", "orderSum", "priceBefore", "sales", "internal"].includes(t.id);
+                        const advertising = ozAd?.dailyProducts?.[d.key]?.[p.code];
+                        const value = t.id === "drr" ? (day?.orderSum > 0 && advertising != null ? advertising / day.orderSum * 100 : null) : t.id === "internal" ? advertising : t.id === "sales" ? ozData?.buyouts?.[d.key]?.[p.code] : t.id === "priceBefore" ? (day?.orders > 0 && day.orderSum != null ? day.orderSum / day.orders : null) : day?.[t.id];
+                        const connected = ["orders", "orderSum", "priceBefore", "sales", "internal", "drr"].includes(t.id);
                         const today = d.key === todayISO;
-                        return <td key={d.key} title={connected ? t.label + " · Ozon FBO + FBS" : t.label + " · Ozon: API ещё не подключён"} style={{ background: value ? (today ? "#9AF9D2" : "#D9FFF0") : "#fff", color: "#007B55", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderLeft: "1px solid " + (today ? "#1E2023" : "#E0E3EA"), borderRight: today ? "1px solid #1E2023" : undefined, borderBottom: "1px solid #E0E3EA" }}>{connected && value != null ? Number(value).toLocaleString("ru-RU", { maximumFractionDigits: t.id === "priceBefore" ? 2 : 0 }) : ""}</td>;
+                        return <td key={d.key} title={connected ? t.label + " · Ozon FBO + FBS" : t.label + " · Ozon: API ещё не подключён"} style={{ background: value ? (today ? "#9AF9D2" : "#D9FFF0") : "#fff", color: "#007B55", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderLeft: "1px solid " + (today ? "#1E2023" : "#E0E3EA"), borderRight: today ? "1px solid #1E2023" : undefined, borderBottom: "1px solid #E0E3EA" }}>{connected && value != null ? Number(value).toLocaleString("ru-RU", { maximumFractionDigits: ["priceBefore", "drr"].includes(t.id) ? 2 : 0 }) + (t.id === "drr" ? "%" : "") : ""}</td>;
                       }
                       const ozValue = ozData?.dailyProducts?.[d.key]?.[p.code]?.[t.id];
                       const v = marketplace === "ozon" ? (ozValue == null ? null : { count: ozValue }) : rnpDayActivity(t, p, d.key, wbOrders); const fill = (p.rnp.fills || {})[`${t.id}:${d.key}`]; const col = t.id === "drr" ? "#2864A2" : t.id === "bloggers" ? "#7A3B94" : RNP_COLORS[t.id] || "#64748b";
