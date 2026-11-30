@@ -11036,7 +11036,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                       if (t.id === "logistics") {
                         const entry = marketplace === "ozon" && stockHistory.scope === stockScope ? stockHistory.logisticsDays?.[d.key]?.items?.[p.code] : null;
                         const title = entry ? `Логистика по дате начисления: ${(entry.expenseCents / 100).toLocaleString("ru-RU")} ₽ / ${entry.units} шт. Без хранения. FBO + FBS.` : "Нет начислений логистики за этот день";
-                        return <td key={d.key} title={title} style={{background: entry ? "#EDF0F4" : "#fff", color: "#636877", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>{entry?.average == null ? "—" : Number(entry.average).toLocaleString("ru-RU", {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>;
+                        return <td key={d.key} title={title} style={{background: entry ? "#EDF0F4" : "#fff", color: "#636877", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>{entry?.average == null ? "—" : Math.round(Number(entry.average)).toLocaleString("ru-RU")}</td>;
                       }
                       if (t.kind === "stock") {
                         const own = t.id === "ownStock";
