@@ -3220,7 +3220,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         )}
 
         {activeTab === "summary" && <SummaryTab products={products} wbOrders={wbOrders} way={wbWay} wayLoading={wayLoading} wayMsg={wayMsg} onRefreshWay={fetchWbWay} oz={ozData} ozAd={ozAd} ozReady={!!(ozCfg && ozCfg.clientId && ozCfg.apiKey)} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} />}
-        {activeTab === "rnp" && <RnpOverview project={project} products={products} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={(id) => setCardModal(id)} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
+        {activeTab === "rnp" && <RnpOverview ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={(id) => setCardModal(id)} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
 
         {activeTab === "strategy" && blockEl("strategy")}
 
@@ -10781,7 +10781,7 @@ function SummaryTab({ products = [], wbOrders = {}, way = null, wayLoading = fal
   );
 }
 
-function RnpOverview({ project, products = [], statuses = [], wbOrders = {}, purchaseBatches = [], onOpen, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds }) {
+function RnpOverview({ ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, purchaseBatches = [], onOpen, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds }) {
   const [marketplace, setMarketplace] = useState(() => lsGet(project + ":rnp.marketplace", "wb") === "ozon" ? "ozon" : "wb");
   useEffect(() => lsSet(project + ":rnp.marketplace", marketplace), [project, marketplace]);
   const iso = (d) => { const x = new Date(d); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
@@ -10914,7 +10914,10 @@ function RnpOverview({ project, products = [], statuses = [], wbOrders = {}, pur
             </div></>)}
         </div>
       </div>
-      {marketplace === "ozon" ? <div className="border-t border-[#CBCFD8] bg-[#F6F7F9] px-5 py-12 text-center text-sm text-[#636877]">РНП Ozon — площадка выбрана. Данные появятся после подключения API Ozon и настройки показателей.</div> : list.length === 0 ? <div className="py-12 text-center text-sm text-neutral-400">Нет товаров с данными РНП. Выключите «Только с данными», чтобы вносить записи по любым товарам</div> : (
+      {marketplace === "ozon" ? <div className="border-t border-[#CBCFD8]">
+        <div className="flex flex-wrap items-center gap-3 bg-[#F6F7F9] px-4 py-2 text-xs text-[#636877]"><span>Заказы FBO по дате оформления. Отменённые исключены.</span><button disabled={ozLoading} onClick={onRefreshOz} className="rounded-lg bg-[#EDF0F4] px-3 py-1.5 font-semibold">{ozLoading ? "Загрузка…" : "Обновить Ozon"}</button><span>{ozMsg || (ozData?.updatedAt ? "Обновлено " + new Date(ozData.updatedAt).toLocaleString("ru-RU") : "Нажмите обновить для загрузки данных")}</span></div>
+        {ozData?.dailyProducts ? <div className="overflow-auto"><table className="w-full border-collapse text-xs"><thead className="bg-[#F6F7F9] text-[#636877]"><tr><th className="min-w-[260px] p-3 text-left">ТОВАР</th><th className="min-w-[140px] p-3 text-left">МЕТРИКИ</th>{dayList.map((d) => <th key={d.key} className="min-w-[90px] p-3">{d.key.slice(8)}.{d.key.slice(5,7)}</th>)}</tr></thead><tbody>{products.filter((p) => Object.values(ozData.dailyProducts).some((day) => day[p.code])).map((p) => <Fragment key={p.id}>{[["orders", "Заказы, шт."], ["orderSum", "Сумма заказов, ₽"]].map(([metric, label], i) => <tr key={metric}>{i === 0 && <td rowSpan={2} className="border border-[#CBCFD8] p-3"><button className="text-left" onClick={() => onOpen(p.id)}><span className="block text-[#636877]">{p.code}</span>{p.name}</button></td>}<td className="border border-[#CBCFD8] p-3">{label}</td>{dayList.map((d) => { const v = ozData.dailyProducts[d.key]?.[p.code]?.[metric]; return <td key={d.key} className="border border-[#CBCFD8] p-3 text-center" style={v ? { background: "#D8FFF0", color: "#00845A" } : { color: "#636877" }}>{v == null ? "—" : Number(v).toLocaleString("ru-RU")}</td>; })}</tr>)}</Fragment>)}</tbody></table></div> : <div className="px-5 py-10 text-center text-sm text-[#636877]">Данные по товарам ещё не загружены.</div>}
+      </div> : list.length === 0 ? <div className="py-12 text-center text-sm text-neutral-400">Нет товаров с данными РНП. Выключите «Только с данными», чтобы вносить записи по любым товарам</div> : (
         <div className="overflow-auto border-t border-[#CBCFD8]" style={{ maxHeight: "calc(100vh / " + 0.8 + " - 190px)" }}>
           <table className="border-separate text-xs" style={{ borderSpacing: 0, tableLayout: "fixed", width: W_P + W_F + W_L + dayList.length * W_D }}>
             <colgroup><col style={{ width: W_P }} /><col style={{ width: W_F }} /><col style={{ width: W_L }} />{dayList.map((d) => <col key={d.key} style={{ width: W_D }} />)}</colgroup>

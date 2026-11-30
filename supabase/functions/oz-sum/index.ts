@@ -58,6 +58,7 @@ serve(async (req) => {
     type Bag = { n: number; sum: number; items: Record<string, { n: number; sum: number }>; codes: Record<string, number> };
     const bag = (): Bag => ({ n: 0, sum: 0, items: {}, codes: {} });
     const orders: Record<string, { n: number; sum: number; p: Record<string, number> }> = {};
+    const dailyProducts: Record<string, Record<string, { orders: number; orderSum: number }>> = {};
     const priceBy: Record<string, number> = {};
     const way = { to: bag(), from: bag() };
     const addTo = (w: Bag, name: string, offer: unknown, q: number, sum: number) => {
@@ -85,6 +86,8 @@ serve(async (req) => {
         if (d < spanFrom) continue;
         const o = orders[d] || (orders[d] = { n: 0, sum: 0, p: {} });
         o.n += q; o.sum += price * q;
+        const code = codeOf(p.offer_id);
+        if (code) { const day = dailyProducts[d] || (dailyProducts[d] = {}); const item = day[code] || (day[code] = { orders: 0, orderSum: 0 }); item.orders += q; item.orderSum += price * q; }
         o.p[nm] = (o.p[nm] || 0) + q;
       }
     }
@@ -140,7 +143,7 @@ serve(async (req) => {
 
     const nothing = !Object.keys(orders).length && !way.to.n && !stock.n;
     if (nothing && errors.length && errors.every((e) => /\b(401|403)\b/.test(e))) return json({ error: "Озон отклонил ключ: " + errors[0] }, 502);
-    return json({ v: 2, updatedAt: new Date().toISOString(), span, orders, way, stock, errors, notes, dbg, retStatuses });
+    return json({ v: 2, updatedAt: new Date().toISOString(), span, orders, dailyProducts, way, stock, errors, notes, dbg, retStatuses });
   } catch (e) {
     return json({ error: (e as Error).message }, 500);
   }
