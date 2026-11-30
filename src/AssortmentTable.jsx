@@ -10881,7 +10881,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
     <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white text-[#1E2023]">
       <div className="flex flex-wrap items-center gap-2 px-4 py-3">
         <h2 className="mr-4 text-base font-semibold text-[#1E2023]">РНП</h2>
-        <div role="group" aria-label="Площадка РНП" className="mr-2 inline-flex h-8 items-stretch rounded-lg bg-[#EDF0F4] p-0.5">{[["wb", "ВБ"], ["ozon", "Ozon"]].map(([id, label]) => <button key={id} aria-pressed={marketplace === id} onClick={() => switchMarketplace(id)} className="flex items-center rounded-md px-3 text-sm font-semibold transition" style={marketplace === id ? { background: "#1E2023", color: "white" } : { color: "#636877" }}>{label}</button>)}</div>
+        <div role="group" aria-label="Площадка РНП" className="mr-2 inline-flex h-8 items-stretch rounded-lg bg-[#EDF0F4] p-0.5">{[["wb", "ВБ"], ["ozon", "Ozon"]].map(([id, label]) => <button key={id} aria-pressed={marketplace === id} onClick={() => switchMarketplace(id)} className="flex items-center rounded-md px-3 text-sm font-semibold transition" style={marketplace === id ? { background: id === "wb" ? "#74477F" : "#4C80BC", color: "white" } : { color: "#636877" }}>{label}</button>)}</div>
         <div className="inline-flex items-center gap-1 rounded-lg bg-[#EDF0F4] p-0.5">
           <button onClick={() => setEndOff((o) => o - 7)} title="Неделей раньше" className="flex h-7 w-8 items-center justify-center rounded-md bg-white text-[#636877] transition hover:bg-neutral-50"><ChevronLeft size={16} /></button>
           <span className="flex h-7 items-center rounded-md px-2 text-sm font-semibold text-[#636877]">{fmtRange(start, end)}</span>
