@@ -2604,7 +2604,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                     key={t.id}
                     onClick={() => setActiveTab(t.id)}
                     className="rounded-lg px-4 py-1.5 text-sm font-semibold transition"
-                    style={on ? { background: "#1E2023", color: "#fff" } : { color: "#636877" }}
+                    style={on ? { background: "#1E2023", color: "#fff", boxShadow: "0 0 0 2px #1E2023" } : { color: "#636877" }}
                   >
                     {t.label}
                   </button>
