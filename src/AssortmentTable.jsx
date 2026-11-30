@@ -3198,7 +3198,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         )}
 
         {activeTab === "tasks" && (
-          <TasksView
+          <TasksView project={project}
             onOpenBatch={(id) => { setPurchFocusId(id); setActiveTab("purchases"); }}
             focusLine={myProfile ? (focusLines[myProfile.id] || "") : ""}
             onFocusLine={(t) => { if (myProfile) setFocusLines((m) => ({ ...m, [myProfile.id]: t })); }}
@@ -8134,7 +8134,17 @@ function ContentBoard({ products = [], batches = [], statuses = [], onToggle, on
 }
 
 // ---- Отчёты: итоги по выполненным задачам и подзадачам за день / неделю / месяц ----
-function DaySummary({ jobs = [], opTypes = [], opDone = {}, people = [], products = [], batches = [], onClose }) {
+function DaySummary({ project, myId, jobs = [], opTypes = [], opDone = {}, people = [], products = [], batches = [], onClose }) {
+  const reportCloud = useMemo(() => createProjectCloud(project), [project]);
+  const [notes, setNotes] = useState({});
+  const [noteState, setNoteState] = useState({});
+  const [notesReady, setNotesReady] = useState(false);
+  useEffect(() => { let active = true; reportCloud.fetchReportNotes().then((value) => { if (active) { setNotes(value); setNotesReady(true); } }).catch(() => { if (active) setNoteState({ load: "Не удалось загрузить заметки. Откройте отчёт повторно." }); }); return () => { active = false; }; }, [reportCloud]);
+  const saveNote = async (key) => {
+    setNoteState((v) => ({ ...v, [key]: "Сохраняется…" }));
+    try { const { error } = await reportCloud.upsertSetting(key, notes[key] || ""); if (error) throw error; setNoteState((v) => ({ ...v, [key]: "Сохранено" })); }
+    catch { setNoteState((v) => ({ ...v, [key]: "Не сохранено — нажмите сохранить ещё раз" })); }
+  };
   const [mode, setMode] = useState("day"); // day | week | month
   const [anchor, setAnchor] = useState(() => new Date());
   const [copied, setCopied] = useState(null);
@@ -8191,6 +8201,7 @@ function DaySummary({ jobs = [], opTypes = [], opDone = {}, people = [], product
     days.forEach((d) => s.sections.op.push({ kind: "op", id: op.id + d, title: op.name || "—", ctx: "", ts: d, done: true, lateDays: 0, subs: [], day: d }));
     s.tasks += days.length; totalTasks += days.length; onTime += days.length;
   });
+  (people || []).forEach((p) => slot(p.id));
   const persons = Object.keys(per).sort((a, b) => per[b].tasks - per[a].tasks);
   const SEC = [["project", "Проектные"], ["op", "Операционные"], ["product", "Товары"]];
   const nameOf = (pid) => pid === "__none" ? "Без исполнителя" : profileLabel(personById[pid]);
@@ -8206,73 +8217,80 @@ function DaySummary({ jobs = [], opTypes = [], opDone = {}, people = [], product
         out.push((it.done ? "✓ " : "• ") + it.title + (it.ctx ? " — " + it.ctx : "") + (it.lateDays ? " (+" + it.lateDays + " дн)" : "") + subsTxt);
       });
     });
+    Object.entries(notes).filter(([key, value]) => key.startsWith("report-note:" + pid + ":") && inR(key.slice(-10)) && String(value).trim()).sort(([a], [b]) => a.localeCompare(b)).forEach(([key, value]) => out.push("", "Что ещё сделано · " + dm(key.slice(-10)), value));
     return out.join("\n");
   };
   const copy = async (key, text) => { try { await navigator.clipboard.writeText(text); setCopied(key); setTimeout(() => setCopied((c) => (c === key ? null : c)), 1600); } catch {} };
-  const ModeBtn = ({ k, label }) => <button onClick={() => setMode(k)} className={"h-[30px] rounded-lg border px-2.5 text-xs font-bold transition " + (mode === k ? "border-neutral-900 bg-neutral-900 text-white" : "border-neutral-200 bg-white text-neutral-500 hover:bg-neutral-50")}>{label}</button>;
+  const ModeBtn = ({ k, label }) => <button onClick={() => setMode(k)} className={"h-[30px] rounded-lg border-[0.5px] px-2.5 text-xs font-bold transition " + (mode === k ? "border-neutral-900 bg-neutral-900 text-white" : "border-[#CBCFD8] bg-white text-[#636877] hover:bg-[#F6F7F9]")}>{label}</button>;
   return (
     <div className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-black/35 p-3 sm:p-8" onClick={onClose}>
-      <div className="w-full max-w-5xl overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex flex-wrap items-center gap-2.5 border-b border-neutral-100 px-5 py-3.5">
-          <h2 className="text-lg font-extrabold tracking-tight text-neutral-900">Отчеты</h2>
+      <div className="w-full max-w-5xl overflow-hidden rounded-2xl border-[0.5px] border-[#CBCFD8] bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex flex-wrap items-center gap-2.5 border-b border-[#CBCFD8] px-5 py-3.5">
+          <h2 className="text-base font-semibold text-[#1E2023]">ОТЧЁТЫ</h2>
           <div className="ml-2 flex items-center gap-1">
-            <button onClick={() => step(-1)} className="flex h-[30px] w-[30px] items-center justify-center rounded-lg border border-neutral-200 text-neutral-500 hover:bg-neutral-50"><ChevronRight size={15} style={{ transform: "rotate(180deg)" }} /></button>
-            <span className="flex h-[30px] items-center gap-2 rounded-lg border border-neutral-200 px-3 text-[13px] font-bold capitalize text-neutral-800">{title}{mode === "day" && fromS === todayS && <span className="text-[11px] font-semibold normal-case text-neutral-400">сегодня</span>}</span>
-            <button onClick={() => step(1)} className="flex h-[30px] w-[30px] items-center justify-center rounded-lg border border-neutral-200 text-neutral-500 hover:bg-neutral-50"><ChevronRight size={15} /></button>
+            <button onClick={() => step(-1)} className="flex h-[30px] w-[30px] items-center justify-center rounded-lg border border-[#CBCFD8] text-[#636877] hover:bg-[#F6F7F9]"><ChevronRight size={15} style={{ transform: "rotate(180deg)" }} /></button>
+            <span className="flex h-[30px] items-center gap-2 rounded-lg border border-[#CBCFD8] px-3 text-[13px] font-bold capitalize text-neutral-800">{title}{mode === "day" && fromS === todayS && <span className="text-[11px] font-semibold normal-case text-[#636877]">сегодня</span>}</span>
+            <button onClick={() => step(1)} className="flex h-[30px] w-[30px] items-center justify-center rounded-lg border border-[#CBCFD8] text-[#636877] hover:bg-[#F6F7F9]"><ChevronRight size={15} /></button>
           </div>
           <ModeBtn k="day" label="День" /><ModeBtn k="week" label="Неделя" /><ModeBtn k="month" label="Месяц" />
           <span className="flex-1" />
-          {persons.length > 0 && <button onClick={() => copy("all", persons.map(textFor).join("\n\n"))} className="inline-flex h-[30px] items-center gap-1.5 rounded-lg border border-neutral-200 px-2.5 text-xs font-bold text-neutral-600 hover:bg-neutral-50"><Copy size={13} />{copied === "all" ? "Скопировано" : "Копировать всё"}</button>}
-          <button onClick={onClose} className="flex h-[30px] w-[30px] items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700" title="Закрыть"><X size={18} /></button>
+          {persons.length > 0 && <button onClick={() => copy("all", persons.map(textFor).join("\n\n"))} className="inline-flex h-[30px] items-center gap-1.5 rounded-lg border border-[#CBCFD8] px-2.5 text-xs font-bold text-[#636877] hover:bg-[#F6F7F9]"><Copy size={13} />{copied === "all" ? "Скопировано" : "Копировать всё"}</button>}
+          <button onClick={onClose} className="flex h-[30px] w-[30px] items-center justify-center rounded-lg text-[#636877] hover:bg-neutral-100 hover:text-neutral-700" title="Закрыть"><X size={18} /></button>
         </div>
-        <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-neutral-100 bg-neutral-50 px-5 py-3">
+        <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-[#CBCFD8] bg-[#F6F7F9] px-5 py-3">
           {[[totalTasks, plural(totalTasks, "задача закрыта", "задачи закрыто", "задач закрыто"), ""], [totalSubs, plural(totalSubs, "подзадача", "подзадачи", "подзадач"), ""], [onTime, "в срок", "text-emerald-600"], [late, "с опозданием", late ? "text-red-600" : ""], [persons.length, plural(persons.length, "исполнитель", "исполнителя", "исполнителей"), ""]].map(([n, l, c], i) => (
-            <div key={i} className="flex flex-col"><b className={"text-xl font-extrabold leading-tight tracking-tight " + (c || "text-neutral-900")}>{n}</b><span className="text-[11px] text-neutral-400">{l}</span></div>
+            <div key={i} className="flex flex-col"><b className={"text-xl font-extrabold leading-tight tracking-tight " + (c || "text-neutral-900")}>{n}</b><span className="text-[11px] text-[#636877]">{l}</span></div>
           ))}
         </div>
         {persons.length === 0 ? (
-          <div className="px-5 py-14 text-center text-sm text-neutral-400">За этот период закрытых задач нет</div>
+          <div className="px-5 py-14 text-center text-sm text-[#636877]">За этот период закрытых задач нет</div>
         ) : (
           <div className="grid grid-cols-1 gap-3.5 p-4 sm:p-5 md:grid-cols-2">
             {persons.map((pid) => { const s = per[pid]; return (
-              <div key={pid} className="overflow-hidden rounded-2xl border border-neutral-200">
-                <div className="flex items-center gap-2.5 border-b border-neutral-100 px-3.5 py-2.5">
+              <div key={pid} className="overflow-hidden rounded-2xl border-[0.5px] border-[#CBCFD8]">
+                <div className="flex items-center gap-2.5 border-b border-[#CBCFD8] bg-[#F6F7F9] px-3.5 py-2.5">
                   <PersonAvatar p={personById[pid]} size={32} />
-                  <div className="min-w-0 leading-tight"><div className="truncate text-sm font-extrabold text-neutral-900">{nameOf(pid)}</div><div className="mt-0.5 text-[11px] font-semibold text-neutral-400">{s.tasks} {plural(s.tasks, "задача", "задачи", "задач")}{s.subs ? " · " + s.subs + " " + plural(s.subs, "подзадача", "подзадачи", "подзадач") : ""}</div></div>
-                  <div className="ml-auto text-right leading-none"><b className="text-[22px] font-extrabold tracking-tight">{s.tasks}</b><div className="mt-0.5 text-[10px] font-semibold text-neutral-400">закрыто</div></div>
-                  <button onClick={() => copy(pid, textFor(pid))} title="Копировать отчёт" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-neutral-200 text-neutral-500 hover:bg-neutral-50">{copied === pid ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}</button>
+                  <div className="min-w-0 leading-tight"><div className="truncate text-sm font-extrabold text-neutral-900">{nameOf(pid)}</div><div className="mt-0.5 text-[11px] font-semibold text-[#636877]">{s.tasks} {plural(s.tasks, "задача", "задачи", "задач")}{s.subs ? " · " + s.subs + " " + plural(s.subs, "подзадача", "подзадачи", "подзадач") : ""}</div></div>
+                  <div className="ml-auto text-right leading-none"><b className="text-[22px] font-extrabold tracking-tight">{s.tasks}</b><div className="mt-0.5 text-[10px] font-semibold text-[#636877]">закрыто</div></div>
+                  <button onClick={() => copy(pid, textFor(pid))} title="Копировать отчёт" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#CBCFD8] text-[#636877] hover:bg-[#F6F7F9]">{copied === pid ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}</button>
                 </div>
                 <div className="pb-2">
                   {SEC.map(([k, lab]) => { const arr = s.sections[k]; if (!arr.length) return null; return (
                     <div key={k}>
-                      <div className="px-3.5 pb-0.5 pt-2.5 text-[10px] font-extrabold uppercase tracking-wider text-neutral-400">{lab}</div>
+                      <div className="px-3.5 pb-0.5 pt-2.5 text-[10px] font-extrabold uppercase tracking-wider text-[#636877]">{lab}</div>
                       {arr.sort((a, b) => (a.ts < b.ts ? -1 : 1)).map((it) => (
                         <div key={it.id + (it.day || "")} className="px-3.5 py-1">
                           <div className="flex items-start gap-2.5">
                             <span className={"mt-[1px] flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] " + (it.done ? "bg-green-500" : "border border-neutral-300")}>{it.done && <Check size={11} strokeWidth={3.4} className="text-white" />}</span>
                             <div className="min-w-0 flex-1 text-[13px] font-semibold leading-snug text-neutral-800">
                               {it.title}
-                              {(it.ctx || it.lateDays > 0) && <div className="text-[11px] font-medium text-neutral-400">{it.ctx}{it.lateDays > 0 && <span className="ml-1.5 rounded-md bg-red-50 px-1.5 py-px text-[10px] font-extrabold text-red-600">+{it.lateDays} дн</span>}</div>}
+                              {(it.ctx || it.lateDays > 0) && <div className="text-[11px] font-medium text-[#636877]">{it.ctx}{it.lateDays > 0 && <span className="ml-1.5 rounded-md bg-red-50 px-1.5 py-px text-[10px] font-extrabold text-red-600">+{it.lateDays} дн</span>}</div>}
                             </div>
-                            <span className="shrink-0 text-[11px] font-semibold text-neutral-400">{when(it)}</span>
+                            <span className="shrink-0 text-[11px] font-semibold text-[#636877]">{when(it)}</span>
                           </div>
-                          {it.subs.length > 0 && <div className="mt-0.5 pl-[26px]">{it.subs.map((t, i) => <div key={i} className="flex items-center gap-1.5 py-px text-xs text-neutral-500"><span className="flex h-3 w-3 shrink-0 items-center justify-center rounded-[4px] bg-green-100"><Check size={8} strokeWidth={4} className="text-green-600" /></span>{t}</div>)}</div>}
+                          {it.subs.length > 0 && <div className="mt-0.5 pl-[26px]">{it.subs.map((t, i) => <div key={i} className="flex items-center gap-1.5 py-px text-xs text-[#636877]"><span className="flex h-3 w-3 shrink-0 items-center justify-center rounded-[4px] bg-green-100"><Check size={8} strokeWidth={4} className="text-green-600" /></span>{t}</div>)}</div>}
                         </div>
                       ))}
                     </div>
                   ); })}
                 </div>
+                {pid !== "__none" && <div className="border-t border-[#CBCFD8] p-3.5">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><label htmlFor={"report-note-" + pid} className="text-sm font-semibold text-[#1E2023]">Что ещё сделано</label><input aria-label="Дата заметки" type="date" value={isoYMD(anchor)} onChange={(e) => { if (e.target.value) setAnchor(new Date(e.target.value + "T12:00:00")); }} className="rounded-lg border-[0.5px] border-[#CBCFD8] px-2 py-1 text-xs text-[#636877]" /></div>
+                  <textarea id={"report-note-" + pid} rows={3} disabled={!notesReady || pid !== myId} value={notes["report-note:" + pid + ":" + isoYMD(anchor)] || ""} onChange={(e) => { const key = "report-note:" + pid + ":" + isoYMD(anchor); setNotes((n) => ({ ...n, [key]: e.target.value })); setNoteState((n) => ({ ...n, [key]: "Есть несохранённые изменения" })); }} placeholder={pid === myId ? "Напишите о работе, которая не отражена в задачах…" : "Сотрудник пока не добавил заметку"} className="w-full resize-y rounded-xl border-[0.5px] border-[#CBCFD8] bg-[#F6F7F9] p-3 text-sm text-[#1E2023] disabled:opacity-80" />
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2"><span aria-live="polite" className="text-xs text-[#636877]">{noteState["report-note:" + pid + ":" + isoYMD(anchor)] || noteState.load || "Заметка за " + dm(isoYMD(anchor))}</span>{pid === myId && <button disabled={!notesReady} onClick={() => saveNote("report-note:" + pid + ":" + isoYMD(anchor))} className="rounded-lg bg-[#EDF0F4] px-3 py-1.5 text-xs font-semibold text-[#636877]">Сохранить</button>}</div>
+                  {mode !== "day" && Object.entries(notes).filter(([key, value]) => key.startsWith("report-note:" + pid + ":") && inR(key.slice(-10)) && key.slice(-10) !== isoYMD(anchor) && String(value).trim()).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => <div key={key} className="mt-3 whitespace-pre-wrap break-words text-sm"><span className="text-xs text-[#636877]">{dm(key.slice(-10))}</span><div>{value}</div></div>)}
+                </div>}
               </div>
             ); })}
           </div>
         )}
-        <div className="border-t border-neutral-100 bg-neutral-50 px-5 py-3 text-[11px] text-neutral-400">Считаются задачи и подзадачи, отмеченные выполненными в выбранный период. Задачи, закрытые до появления журнала событий, в отчёт не попадают.</div>
+        <div className="border-t border-[#CBCFD8] bg-[#F6F7F9] px-5 py-3 text-[11px] text-[#636877]">Считаются задачи и подзадачи, отмеченные выполненными в выбранный период. Задачи, закрытые до появления журнала событий, в отчёт не попадают.</div>
       </div>
     </div>
   );
 }
 
-function TasksView({ focusLine = "", onFocusLine, jobs, taskLabels, taskTags = [], people = [], myId = null, onUpdateJob, products, batches = [], opTypes, opDone, onToggleDone, onEditOp, onAddJob, onOpen, onOpenBatch }) {
+function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, taskTags = [], people = [], myId = null, onUpdateJob, products, batches = [], opTypes, opDone, onToggleDone, onEditOp, onAddJob, onOpen, onOpenBatch }) {
   const now = new Date();
   const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() });
   const [view, setView] = useState("kanban"); // kanban | list | cal | gantt
@@ -8351,7 +8369,7 @@ function TasksView({ focusLine = "", onFocusLine, jobs, taskLabels, taskTags = [
         <div className="inline-flex rounded-lg bg-[#EDF0F4] p-0.5">
           <button onClick={() => setReportsOpen((value) => !value)} title="Итоги — отчёт по выполненным задачам" aria-label="Итоги" aria-expanded={reportsOpen} className={"inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm font-semibold transition " + (reportsOpen ? "bg-white text-[#636877] shadow-sm" : "text-[#636877]")}><ClipboardCheck size={15}  />Итоги</button>
         </div>
-        {reportsOpen && <DaySummary jobs={jobs} opTypes={opTypes} opDone={opDone} people={people} products={products} batches={batches} onClose={() => setReportsOpen(false)} />}
+        {reportsOpen && <DaySummary project={project} myId={myId} jobs={jobs} opTypes={opTypes} opDone={opDone} people={people} products={products} batches={batches} onClose={() => setReportsOpen(false)} />}
         {!focusMode && <div className="ml-auto flex flex-wrap items-center gap-2">
           {searchOpen || fltSearch ? (
             <div className="inline-flex h-8 items-center gap-1.5 rounded-lg border-2 border-neutral-100 bg-white px-2.5" style={{ width: 210 }}>

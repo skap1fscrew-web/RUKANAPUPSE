@@ -88,6 +88,11 @@ export function createProjectCloud(project = "melori") {
 
   return {
     fetchAll, subscribe,
+    fetchReportNotes: async () => {
+      const { data, error } = await supabase.from(tables.settings).select("key,value").like("key", "report-note:%");
+      if (error) throw error;
+      return Object.fromEntries((data || []).map((r) => [r.key, r.value]));
+    },
     upsertProduct: (row) => write("product:" + row.id, () => upsertProduct(row)),
     deleteProductRow: (id) => write("product:" + id, () => deleteProductRow(id)),
     upsertJobRow: (row) => write("job:" + row.id, () => upsertJobRow(row)),
