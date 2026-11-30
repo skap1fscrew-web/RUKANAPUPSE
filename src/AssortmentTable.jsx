@@ -10817,7 +10817,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const todayISO = iso(new Date());
   const SPAN = 14;
   const [endOff, setEndOff] = useState(0); // сдвиг конца периода от сегодня, дней
-  const [rows, setRows] = useState(() => lsGet("rnp.ovRows.v3", [...lsGet("rnp.ovRows.v2", [...lsGet("rnp.ovRows", ["orders", "bloggers", "razdachi"]), "stock"]), "ownStock"]));
+  const [rows, setRows] = useState(() => lsGet("rnp.ovRows.v4", [...lsGet("rnp.ovRows.v3", [...lsGet("rnp.ovRows.v2", [...lsGet("rnp.ovRows", ["orders", "bloggers", "razdachi"]), "stock"]), "ownStock"]), "logistics"]));
   const [onlyData, setOnlyData] = useState(() => lsGet("rnp.ovOnly", true));
   const [st, setSt] = useState("");
   const [pur, setPur] = useState(""); // фильтр по закупке (партии)
@@ -10830,7 +10830,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   // длинный статус из нескольких слов: первое слово целиком, остальные — первыми буквами («Образцы п. р.»)
   const shortStatus = (name) => { const w = String(name || "").trim().split(/\s+/); return w.length > 1 && String(name).length > 12 ? w[0] + " " + w.slice(1).map((x) => x[0] + ".").join(" ") : name; };
   const [q, setQ] = useState("");
-  useEffect(() => { lsSet("rnp.ovRows", rows); lsSet("rnp.ovRows.v2", rows); lsSet("rnp.ovRows.v3", rows); }, [rows]);
+  useEffect(() => { lsSet("rnp.ovRows", rows); lsSet("rnp.ovRows.v2", rows); lsSet("rnp.ovRows.v3", rows); lsSet("rnp.ovRows.v4", rows); }, [rows]);
   useEffect(() => lsSet("rnp.ovOnly", onlyData), [onlyData]);
   const end = new Date(); end.setHours(0, 0, 0, 0); end.setDate(end.getDate() + endOff);
   const start = new Date(end); start.setDate(start.getDate() - (SPAN - 1));
@@ -10845,7 +10845,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
       .then(async (response) => { const data = await response.json(); if (!response.ok) throw new Error(data.error || "Не удалось загрузить историю остатков"); return data; });
     const marketRequest = load(marketplace);
     Promise.all([marketRequest, marketplace === "ozon" ? marketRequest : load("ozon")])
-      .then(([data, own]) => setStockHistory({scope: stockScope, days: data.days || {}, ownDays: own.days || {}, priceDays: data.priceDays || {}}))
+      .then(([data, own]) => setStockHistory({scope: stockScope, days: data.days || {}, ownDays: own.days || {}, priceDays: data.priceDays || {}, logisticsDays: data.logisticsDays || {}}))
       .catch((error) => { if (error.name !== "AbortError") setStockError("История остатков временно недоступна"); });
     return () => controller.abort();
   }, [stockScope]);
@@ -10857,7 +10857,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const fmtRange = (a, b) => { const f = (d) => d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }); return f(a) + " – " + f(b); };
   const dow = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
   const statusColor = (name) => (statuses.find((x) => x.name === name) || {}).color || "#a3a3a3";
-  const availableTasks = [{ id: "stock", label: "Остаток на складе", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, ...RNP_TASKS];
+  const availableTasks = [{ id: "stock", label: "Остаток на складе", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, { id: "logistics", label: "Средняя логистика", kind: "logistics" }, ...RNP_TASKS];
   const selectedRows = rows;
   const changeRows = setRows;
   const shownTasks = availableTasks.filter((t) => selectedRows.includes(t.id));
@@ -11014,6 +11014,11 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                     )}
                     <td style={{ ...stk(W_P + W_F, W_L, "#fff", 2), padding: 0, fontWeight: 400, color: "#1E2023", fontSize: 12, whiteSpace: "nowrap", borderRight: "1px solid #E0E3EA", borderBottom: ti === trs.length - 1 ? "1px solid #E0E3EA" : "1px solid #E0E3EA" }}>{t ? ((t.kind === "twoRow" || t.kind === "rangeTask") ? <button onClick={() => onOpenDB && onOpenDB(p.id, t)} title="Все записи по строке" className="h-full w-full px-3 text-left font-normal hover:bg-neutral-50 hover:text-neutral-900">{t.label}</button> : <span className="px-2.5">{t.label}</span>) : ""}</td>
                     {t ? dayList.map((d) => {
+                      if (t.id === "logistics") {
+                        const entry = marketplace === "ozon" && stockHistory.scope === stockScope ? stockHistory.logisticsDays?.[d.key]?.items?.[p.code] : null;
+                        const title = entry ? `Логистика по дате начисления: ${(entry.expenseCents / 100).toLocaleString("ru-RU")} ₽ / ${entry.units} шт. Без хранения. FBO + FBS.` : "Нет начислений логистики за этот день";
+                        return <td key={d.key} title={title} style={{background: entry ? "#EDF0F4" : "#fff", color: "#636877", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>{entry?.average == null ? "—" : Number(entry.average).toLocaleString("ru-RU", {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>;
+                      }
                       if (t.kind === "stock") {
                         const own = t.id === "ownStock";
                         const {value, reserved, available, capturedAt} = stockDay(p, d.key, own);

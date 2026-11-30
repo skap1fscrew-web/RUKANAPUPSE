@@ -1,0 +1,84 @@
+import {readFile} from 'node:fs/promises';
+import {moscowDay} from './stock-history.mjs';
+// Справочник /v1/finance/accrual/types. Хранение, комиссия, эквайринг, маркетинг исключены.
+export const LOGISTICS_TYPES=new Set([2,6,9,12,13,16,17,21,28,29,30,32,38,39,40,42,43,44,45,53,56,58,59,64,65,67,71,73,77,82,84,85,86,97,98,99,100,101,106,107,108,109,110,111,112,113,114,115,120,121,142,143,144,145,146]);
+export function moneyCents(value){
+ if(value?.currency!=='RUB')throw new Error('LOGISTICS_CURRENCY');
+ const text=String(value.amount),match=/^(-?)(\d+)(?:\.(\d+))?$/.exec(text);
+ if(!match||/[1-9]/.test((match[3]||'').slice(2)))throw new Error('LOGISTICS_AMOUNT');
+ const n=Number(match[2])*100+Number(((match[3]||'')+'00').slice(0,2));
+ if(!Number.isSafeInteger(n))throw new Error('LOGISTICS_AMOUNT');
+ return match[1]?-n:n;
+}
+export function summarizeLogistics(rows,skuMap){
+ const buckets={},seen=new Set(),unmapped=new Set(),unknown=new Set();
+ const add=(row,product,services,schema)=>{
+  const selected=services.filter(s=>LOGISTICS_TYPES.has(s.type_id));if(!selected.length)return;
+  const code=skuMap[String(product.sku)];if(!code){unmapped.add(String(product.sku));return;}
+  const quantity=Number(product.quantity);
+  if(!Number.isSafeInteger(quantity)||quantity<=0)throw new Error('LOGISTICS_QUANTITY');
+  if(!row.unit_number)throw new Error('LOGISTICS_POSTING');
+  const bucket=buckets[code]??={expenseCents:0,units:0,services:{},postings:{}};
+  const identity=`${row.unit_number}:${product.sku}`;
+  const event=bucket.postings[identity]??={posting:row.unit_number,sku:product.sku,quantity,schema,expenseCents:0};
+  if(event.quantity!==quantity)throw new Error('LOGISTICS_QUANTITY_MISMATCH');
+  for(const service of selected){const amount=-moneyCents(service.accrued);bucket.expenseCents+=amount;event.expenseCents+=amount;bucket.services[service.type_id]=(bucket.services[service.type_id]||0)+amount;}
+ };
+ for(const row of rows){
+  if(seen.has(String(row.accrual_id)))throw new Error('LOGISTICS_DUPLICATE');seen.add(String(row.accrual_id));
+  for(const product of row.posting?.products||[]){
+   const services=product.delivery?.services||[];
+   for(const service of services)if(!LOGISTICS_TYPES.has(service.type_id)&&![46,60,78,79,102].includes(service.type_id))unknown.add(service.type_id);
+   add(row,product,services,row.posting.delivery_schema);
+  }
+  for(const product of row.item_fees?.fees||[])add(row,product,product.fees||[],null);
+ }
+ for(const bucket of Object.values(buckets)){
+  bucket.units=Object.values(bucket.postings).reduce((sum,p)=>sum+p.quantity,0);
+  bucket.average=bucket.units?Math.round(bucket.expenseCents/bucket.units)/100:null;
+ }
+ return {items:buckets,unmappedSkus:[...unmapped],unknownDeliveryTypes:[...unknown],accrualCount:rows.length};
+}
+export async function syncLogistics(pool,project,days,{logger=console,fetcher=fetch}={}){
+ const table=project==='melori'?'settings':project==='droprise'?'droprise_settings':null;if(!table)throw new Error('PROJECT');
+ const cfg=(await pool.query(`select value from ${table} where key='ozCfg'`)).rows[0]?.value;if(!cfg?.clientId||!cfg.apiKey)throw new Error('LOGISTICS_CREDENTIALS');
+ const api=async(path,body)=>{for(let n=0;n<3;n++){
+  const r=await fetcher('https://api-seller.ozon.ru'+path,{method:'POST',headers:{'Client-Id':String(cfg.clientId),'Api-Key':cfg.apiKey,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(60000)});
+  if((r.status===429||r.status>=500)&&n<2){await new Promise(resolve=>setTimeout(resolve,20000));continue;}
+  if(!r.ok)throw new Error('LOGISTICS_HTTP_'+r.status);return r.json();
+ }};
+ // Используем сохранённый полный каталог, включая архивные offer_id и все SKU источников.
+ const snapshot=(await pool.query("select payload from app_private.stock_snapshots where project=$1 and marketplace='ozon' order by snapshot_day desc limit 1",[project])).rows[0]?.payload;
+ if(!snapshot?.products?.length)throw new Error('LOGISTICS_NO_CATALOGUE');
+ const skuMap={};for(const p of snapshot.products)for(const sku of [p.sku,...(p.sources||[]).map(x=>x.sku)])if(sku){const code=String(p.offer_id).split('_')[0];if(skuMap[String(sku)]&&skuMap[String(sku)]!==code)throw new Error('LOGISTICS_SKU_CONFLICT');skuMap[String(sku)]=code;}
+ for(const day of days){
+  const rows=[],cursors=new Set();let cursor='';
+  for(let page=0;page<10000;page++){
+   const data=await api('/v1/finance/accrual/by-day',{date:day,last_id:cursor});
+   if(!Array.isArray(data.accruals))throw new Error('LOGISTICS_RESPONSE');rows.push(...data.accruals);
+   if(!data.last_id)break;
+   if(cursors.has(data.last_id)||page===9999)throw new Error('LOGISTICS_PAGINATION');
+   cursor=data.last_id;cursors.add(cursor);
+  }
+  const summary=summarizeLogistics(rows,skuMap);
+  await pool.query('insert into app_private.ozon_logistics_days(project,accrual_day,payload) values($1,$2,$3) on conflict(project,accrual_day) do update set payload=excluded.payload,updated_at=now()',[project,day,JSON.stringify({v:1,source:'/v1/finance/accrual/by-day',accountId:String(cfg.clientId),...summary,accruals:rows})]);
+  logger.info('logistics_day_saved',{project,day,products:Object.keys(summary.items).length,unmapped:summary.unmappedSkus.length,unknownTypes:summary.unknownDeliveryTypes});
+ }
+}
+export async function startLogisticsHistory(pool,{enabled=true,logger=console}={}){
+ if(!enabled)return ()=>{};
+ await pool.query(await readFile(new URL('./sql/006-logistics-history.sql',import.meta.url),'utf8'));
+ let running=false;
+ const tick=async()=>{
+  if(running||new Date().getUTCHours()<6)return;running=true;let connection;
+  try{
+   connection=await pool.connect();if(!(await connection.query('select pg_try_advisory_lock(74380916) as locked')).rows[0].locked)return;
+   try{
+    const today=moscowDay();
+    const refreshed=(await connection.query("select 1 from app_private.ozon_logistics_days where project='droprise' and accrual_day=$1 and updated_at::date=current_date",[today])).rowCount;
+    if(!refreshed){const days=Array.from({length:7},(_,i)=>moscowDay(new Date(Date.now()-i*86400000))).reverse();await syncLogistics(pool,'droprise',days,{logger});}
+   }finally{await connection.query('select pg_advisory_unlock(74380916)');}
+  }catch{logger.error('logistics_sync_failed');}finally{connection?.release();running=false;}
+ };
+ void tick();const timer=setInterval(()=>void tick(),3600000);timer.unref();return ()=>clearInterval(timer);
+}
