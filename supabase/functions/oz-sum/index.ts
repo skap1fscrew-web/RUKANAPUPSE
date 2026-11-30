@@ -2,6 +2,7 @@
 // POST { clientId, apiKey, days } → { v, updatedAt, orders, way, stock, errors, retStatuses }
 // Деплой: supabase functions deploy oz-sum --no-verify-jwt
 
+import { aggregateBuyouts } from "./buyouts";
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 
 const cors = {
@@ -143,7 +144,22 @@ serve(async (req) => {
 
     const nothing = !Object.keys(orders).length && !way.to.n && !stock.n;
     if (nothing && errors.length && errors.every((e) => /\b(401|403)\b/.test(e))) return json({ error: "Озон отклонил ключ: " + errors[0] }, 502);
-    return json({ v: 2, updatedAt: new Date().toISOString(), span, orders, dailyProducts, way, stock, errors, notes, dbg, retStatuses });
+    let buyouts: Record<string, Record<string, number>> | null = null;
+    try {
+      const report = await post("/v1/report/postings/create", { filter: { processed_at_from: sinceOf(90), processed_at_to: nowIso, delivery_schema: ["fbo"] }, language: "DEFAULT" });
+      if (!report?.result?.code) throw new Error("Нет кода отчёта выкупов");
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const info = await post("/v1/report/info", { code: report.result.code });
+        if (info.result?.status === "failed") throw new Error("Не удалось сформировать отчёт выкупов");
+        if (info.result?.file) {
+          const file = await fetch(info.result.file); if (!file.ok) throw new Error("Не удалось скачать отчёт выкупов");
+          buyouts = aggregateBuyouts(await file.text(), spanFrom, dayMsk(nowIso)); break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 1500));
+      }
+      if (!buyouts) throw new Error("Отчёт выкупов ещё формируется. Повторите обновление позже");
+    } catch (e) { errors.push("Выкупы: " + (e as Error).message); }
+    return json({ v: 2, updatedAt: new Date().toISOString(), span, orders, dailyProducts, buyouts, way, stock, errors, notes, dbg, retStatuses });
   } catch (e) {
     return json({ error: (e as Error).message }, 500);
   }

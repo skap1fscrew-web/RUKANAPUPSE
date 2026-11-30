@@ -10830,7 +10830,7 @@ function RnpOverview({ ozData, ozLoading, ozMsg, onRefreshOz, project, products 
     .filter((p) => !st || p.status === st)
     .filter((p) => { if (!pur) return true; const bt = (purchaseBatches || []).find((x) => x.id === pur); return !!bt && (bt.items || []).some((it) => it.productId === p.id); })
     .filter((p) => !q.trim() || ((p.name || "") + " " + (p.code || "") + " " + (p.wb || "")).toLowerCase().includes(q.trim().toLowerCase()))
-    .filter((p) => !onlyData || (marketplace === "ozon" ? dayList.some((d) => !!ozData?.dailyProducts?.[d.key]?.[p.code]) : hasData(p)));
+    .filter((p) => !onlyData || (marketplace === "ozon" ? dayList.some((d) => (!!ozData?.dailyProducts?.[d.key]?.[p.code] || !!ozData?.buyouts?.[d.key]?.[p.code])) : hasData(p)));
   const rub = (n) => Math.round(n).toLocaleString("ru-RU");
   const cellTxt = (t, v) => { if (!v) return ""; if (t.kind === "wbOrders") return rnpWbFmt(t, v.count); if (t.kind === "checkbox" || t.kind === "rangeTask") return t.kind === "checkbox" ? "✓" : ""; return v.cost > 0 ? (v.cost >= 10000 ? (Math.round(v.cost / 100) / 10).toLocaleString("ru-RU") + " т" : rub(v.cost)) : (v.count ? String(v.count) : ""); };
   // итого по дням (по показанным товарам)
@@ -10976,8 +10976,8 @@ function RnpOverview({ ozData, ozLoading, ozMsg, onRefreshOz, project, products 
                     {t ? dayList.map((d) => {
                       if (marketplace === "ozon") {
                         const day = ozData?.dailyProducts?.[d.key]?.[p.code];
-                        const value = t.id === "priceBefore" ? (day?.orders > 0 && day.orderSum != null ? day.orderSum / day.orders : null) : day?.[t.id];
-                        const connected = ["orders", "orderSum", "priceBefore"].includes(t.id);
+                        const value = t.id === "sales" ? ozData?.buyouts?.[d.key]?.[p.code] : t.id === "priceBefore" ? (day?.orders > 0 && day.orderSum != null ? day.orderSum / day.orders : null) : day?.[t.id];
+                        const connected = ["orders", "orderSum", "priceBefore", "sales"].includes(t.id);
                         const today = d.key === todayISO;
                         return <td key={d.key} title={connected ? t.label + " · Ozon FBO" : t.label + " · Ozon: API ещё не подключён"} style={{ background: value ? (today ? "#9AF9D2" : "#D9FFF0") : "#fff", color: "#007B55", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderLeft: "1px solid " + (today ? "#1E2023" : "#E0E3EA"), borderRight: today ? "1px solid #1E2023" : undefined, borderBottom: "1px solid #E0E3EA" }}>{connected && value != null ? Number(value).toLocaleString("ru-RU", { maximumFractionDigits: t.id === "priceBefore" ? 2 : 0 }) : ""}</td>;
                       }
