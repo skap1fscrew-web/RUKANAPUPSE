@@ -10842,7 +10842,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
     <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white text-[#1E2023]">
       <div className="flex flex-wrap items-center gap-2 px-4 py-3">
         <h2 className="mr-4 text-base font-semibold text-[#1E2023]">РНП</h2>
-        <div role="group" aria-label="Площадка РНП" className="mr-2 inline-flex rounded-lg bg-[#EDF0F4] p-0.5">{[["wb", "ВБ"], ["ozon", "Ozon"]].map(([id, label]) => <button key={id} aria-pressed={marketplace === id} onClick={() => switchMarketplace(id)} className="rounded-md px-3 py-1.5 text-sm font-semibold transition" style={marketplace === id ? { background: "#1E2023", color: "white" } : { color: "#636877" }}>{label}</button>)}</div>
+        <div role="group" aria-label="Площадка РНП" className="mr-2 inline-flex h-8 items-stretch rounded-lg bg-[#EDF0F4] p-0.5">{[["wb", "ВБ"], ["ozon", "Ozon"]].map(([id, label]) => <button key={id} aria-pressed={marketplace === id} onClick={() => switchMarketplace(id)} className="flex items-center rounded-md px-3 text-sm font-semibold transition" style={marketplace === id ? { background: "#1E2023", color: "white" } : { color: "#636877" }}>{label}</button>)}</div>
         <div className="inline-flex items-center gap-1 rounded-lg bg-[#EDF0F4] p-0.5">
           <button onClick={() => setEndOff((o) => o - 7)} title="Неделей раньше" className="flex h-7 w-8 items-center justify-center rounded-md bg-white text-[#636877] transition hover:bg-neutral-50"><ChevronLeft size={16} /></button>
           <span className="flex h-7 items-center rounded-md px-2 text-sm font-semibold text-[#636877]">{fmtRange(start, end)}</span>
@@ -10899,18 +10899,18 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
           </select>
           <ChevronDown size={13} className={"pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 " + (st ? "text-orange-600" : "text-neutral-400")} />
         </div>
-        <button onClick={() => setOnlyData((v) => !v)} className={"inline-flex h-8 w-8 items-center justify-center rounded-lg border transition " + (onlyData ? "border-neutral-900 bg-neutral-900 text-white" : "border-neutral-200 text-neutral-500 hover:bg-neutral-50")} title={onlyData ? "Показаны только товары с данными РНП — нажмите, чтобы показать все" : "Показывать только товары, у которых есть данные РНП"}>{onlyData ? <Eye size={15} /> : <EyeOff size={15} />}</button>
+        <button onClick={() => setOnlyData((v) => !v)} className={"inline-flex h-8 w-8 items-center justify-center rounded-lg transition " + (onlyData ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200")} title={onlyData ? "Показаны только товары с данными РНП — нажмите, чтобы показать все" : "Показывать только товары, у которых есть данные РНП"}>{onlyData ? <Eye size={15} /> : <EyeOff size={15} />}</button>
         {searchOpen || q ? (
-          <div className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-neutral-900 bg-white px-2.5" style={{ width: 190 }}>
+          <div className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#EDF0F4] px-2.5" style={{ width: 190 }}>
             <Search size={14} className="shrink-0 text-neutral-400" />
             <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onBlur={() => { if (!q.trim()) setSearchOpen(false); }} onKeyDown={(e) => { if (e.key === "Escape") { setQ(""); setSearchOpen(false); } }} placeholder="Поиск по товару…" className="min-w-0 flex-1 border-0 bg-transparent p-0 text-xs text-neutral-800 outline-none placeholder:text-neutral-400" />
             <button onClick={() => { setQ(""); setSearchOpen(false); }} className="shrink-0 text-neutral-300 hover:text-neutral-600" title="Очистить"><X size={14} /></button>
           </div>
         ) : (
-          <button onClick={() => setSearchOpen(true)} title="Поиск по товару" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 text-neutral-500 hover:bg-neutral-50"><Search size={15} /></button>
+          <button onClick={() => setSearchOpen(true)} title="Поиск по товару" className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200"><Search size={15} /></button>
         )}
         <div className="relative">
-          <button onClick={() => setRowsOpen((o) => !o)} title="Настройка строк РНП" className={"flex h-8 w-8 items-center justify-center rounded-lg border transition " + (rowsOpen ? "border-neutral-900 bg-neutral-900 text-white" : "border-neutral-200 bg-white text-neutral-500 hover:bg-neutral-50")}>
+          <button onClick={() => setRowsOpen((o) => !o)} title="Настройка строк РНП" className={"flex h-8 w-8 items-center justify-center rounded-lg transition " + (rowsOpen ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200")}>
             <Settings2 size={15} />
           </button>
           {rowsOpen && (<><div className="fixed inset-0 z-40" onClick={() => setRowsOpen(false)} />
