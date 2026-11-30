@@ -1271,8 +1271,9 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
       const data = await resp.json().catch(() => null);
       if (!resp.ok) throw new Error((data && data.error) || ("oz-sum " + resp.status));
       if (!data || !data.orders) throw new Error("пустой ответ");
-      setOzData(data);
-      try { await upsertSetting("ozSum", data); } catch (_) {}
+      const merged = { ...data, buyouts: data.buyouts ?? ozData?.buyouts ?? null };
+      setOzData(merged);
+      try { await upsertSetting("ozSum", merged); } catch (_) {}
       if (data.errors && data.errors.length) setOzMsg("Частично: " + String(data.errors[0]).slice(0, 140));
     } catch (e) { setOzMsg("Озон: " + (e.message || e)); }
     if (c.perfId && c.perfSecret) {
@@ -10848,7 +10849,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
           <button onClick={() => setEndOff((o) => o + 7)} title="Неделей позже" className="flex h-7 w-8 items-center justify-center rounded-md bg-white text-[#636877] transition hover:bg-neutral-50"><ChevronRight size={16} /></button>
         </div>
         <button onClick={() => setEndOff(0)} className="inline-flex h-8 items-center rounded-lg bg-[#EDF0F4] px-3 text-sm font-semibold text-[#636877] hover:bg-neutral-200">Сегодня</button>
-        {marketplace === "ozon" && <button onClick={onRefreshOz} disabled={ozLoading} title={ozMsg || (ozData?.updatedAt ? "Ozon FBO. Обновлено " + new Date(ozData.updatedAt).toLocaleString("ru-RU") : "Загрузить заказы Ozon FBO")} className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877]"><Repeat size={15} className={ozLoading ? "animate-spin" : ""} /></button>}
+        {marketplace === "ozon" && <button onClick={onRefreshOz} disabled={ozLoading} title={ozMsg || (ozData?.updatedAt ? "Ozon FBO + FBS. Обновлено " + new Date(ozData.updatedAt).toLocaleString("ru-RU") : "Загрузить заказы Ozon FBO + FBS")} className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877]"><Repeat size={15} className={ozLoading ? "animate-spin" : ""} /></button>}
         {fundPop && (() => {
           const p = products.find((x) => x.id === fundPop.pid); if (!p) return null;
           const funds = p.rnp.funds || [];
@@ -10979,7 +10980,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                         const value = t.id === "internal" ? ozAd?.dailyProducts?.[d.key]?.[p.code] : t.id === "sales" ? ozData?.buyouts?.[d.key]?.[p.code] : t.id === "priceBefore" ? (day?.orders > 0 && day.orderSum != null ? day.orderSum / day.orders : null) : day?.[t.id];
                         const connected = ["orders", "orderSum", "priceBefore", "sales", "internal"].includes(t.id);
                         const today = d.key === todayISO;
-                        return <td key={d.key} title={connected ? t.label + " · Ozon FBO" : t.label + " · Ozon: API ещё не подключён"} style={{ background: value ? (today ? "#9AF9D2" : "#D9FFF0") : "#fff", color: "#007B55", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderLeft: "1px solid " + (today ? "#1E2023" : "#E0E3EA"), borderRight: today ? "1px solid #1E2023" : undefined, borderBottom: "1px solid #E0E3EA" }}>{connected && value != null ? Number(value).toLocaleString("ru-RU", { maximumFractionDigits: t.id === "priceBefore" ? 2 : 0 }) : ""}</td>;
+                        return <td key={d.key} title={connected ? t.label + " · Ozon FBO + FBS" : t.label + " · Ozon: API ещё не подключён"} style={{ background: value ? (today ? "#9AF9D2" : "#D9FFF0") : "#fff", color: "#007B55", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderLeft: "1px solid " + (today ? "#1E2023" : "#E0E3EA"), borderRight: today ? "1px solid #1E2023" : undefined, borderBottom: "1px solid #E0E3EA" }}>{connected && value != null ? Number(value).toLocaleString("ru-RU", { maximumFractionDigits: t.id === "priceBefore" ? 2 : 0 }) : ""}</td>;
                       }
                       const ozValue = ozData?.dailyProducts?.[d.key]?.[p.code]?.[t.id];
                       const v = marketplace === "ozon" ? (ozValue == null ? null : { count: ozValue }) : rnpDayActivity(t, p, d.key, wbOrders); const fill = (p.rnp.fills || {})[`${t.id}:${d.key}`]; const col = t.id === "drr" ? "#2864A2" : t.id === "bloggers" ? "#7A3B94" : RNP_COLORS[t.id] || "#64748b";
@@ -10990,7 +10991,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                       const metricFill = t.id === "drr" ? "#DEEBFC" : t.kind === "wbOrders" ? (isTd ? "#9AF9D2" : "#D9FFF0") : t.id === "bloggers" ? "#F1DFF9" : col + "22";
                       const bg = fill || (v ? (t.kind === "twoRow" && !allDone ? "#EDF0F4" : metricFill) : "#fff");
                       const base = { background: bg, color: metricColor, textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderLeft: "1px solid " + (isTd ? "#1E2023" : "#E0E3EA"), borderRight: isTd ? "1px solid #1E2023" : undefined, borderBottom: "1px solid #E0E3EA" };
-                      if (t.kind === "wbOrders") return <td key={d.key} title={marketplace === "ozon" ? t.label + " · Ozon FBO" : rnpWbTip(t, p, d.key) || t.label} style={base}>{cellTxt(t, v)}</td>;
+                      if (t.kind === "wbOrders") return <td key={d.key} title={marketplace === "ozon" ? t.label + " · Ozon FBO + FBS" : rnpWbTip(t, p, d.key) || t.label} style={base}>{cellTxt(t, v)}</td>;
                       if (t.kind === "singleCost") {
                         const ad = rnpAdDay(p, d.key);
                         if (t.id === "internal" && ad !== undefined) return <td key={d.key} title="Факт из WB (внутренняя реклама)" style={{ ...base, background: fill || (ad > 0 ? col + "22" : "#fff"), color: col }}>{ad > 0 ? Math.round(ad).toLocaleString("ru-RU") : ""}</td>;

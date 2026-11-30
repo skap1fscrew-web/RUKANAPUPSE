@@ -24,7 +24,7 @@ const codeOf = (offer: unknown) => String(offer ?? "").trim().split("_")[0];
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
-    const { clientId, apiKey, days } = await req.json();
+    const { clientId, apiKey, days, includeBuyouts = true } = await req.json();
     if (!clientId || !apiKey) return json({ error: "нужны Client-Id и Api-Key Озона" }, 400);
     const span = Math.min(Math.max(Number(days) || 30, 1), 62);
     const H = { "Client-Id": String(clientId).trim(), "Api-Key": String(apiKey).trim(), "Content-Type": "application/json" };
@@ -32,13 +32,18 @@ serve(async (req) => {
     const notes: string[] = [];
     const dbg: Record<string, unknown> = {};
     const post = async (path: string, body: unknown): Promise<Any> => {
-      const r = await fetch("https://api-seller.ozon.ru" + path, { method: "POST", headers: H, body: JSON.stringify(body) });
+      let r = await fetch("https://api-seller.ozon.ru" + path, { method: "POST", headers: H, body: JSON.stringify(body) });
+      for (let retry = 0; r.status === 429 && retry < 3; retry++) {
+        const wait = Math.max(2000, Math.min(60000, Number(r.headers.get("Retry-After") || 60) * 1000));
+        await new Promise(resolve => setTimeout(resolve, wait));
+        r = await fetch("https://api-seller.ozon.ru" + path, { method: "POST", headers: H, body: JSON.stringify(body) });
+      }
       const t = await r.text(); let j: Any = null; try { j = JSON.parse(t); } catch { /* */ }
       if (!r.ok) throw new Error(`${path} ${r.status}: ${String((j && (j.message || j.error)) || t).slice(0, 140)}`);
       return j;
     };
     const nowIso = new Date().toISOString();
-    const sinceOf = (d: number) => new Date(Date.now() - d * 864e5).toISOString();
+    const sinceOf = (d: number) => new Date(Date.parse(nowIso) - d * 864e5).toISOString();
 
     // ---- отправления FBO: v3 с курсором (за 90 дней одним списком) ----
     const fbo: Any[] = [];
@@ -55,6 +60,25 @@ serve(async (req) => {
       }
     } catch (e) { errors.push((e as Error).message); }
     dbg.fboTotal = fbo.length;
+    const fbs: Any[] = [];
+    try {
+      // Небольшие интервалы позволяют не упереться в предел offset.
+      for (let window = 0; window < 3; window++) {
+        const from = sinceOf((window + 1) * 30), to = window === 0 ? nowIso : sinceOf(window * 30);
+        let complete = false, cursor = "";
+        for (let page = 0; page < 200; page++) {
+          const result = await post("/v4/posting/fbs/list", { dir: "ASC", filter: { since: from, to }, limit: 100, ...(cursor ? { cursor } : {}), with: { analytics_data: false, financial_data: false } });
+          const rows = result.result?.postings || result.postings || [];
+          fbs.push(...rows);
+          if (!(result.result?.has_next ?? result.has_next ?? false)) { complete = true; break; }
+          const next = result.result?.cursor || result.cursor;
+          if (!next || next === cursor) throw new Error("FBS: некорректный курсор следующей страницы");
+          cursor = next;
+        }
+        if (!complete) throw new Error("FBS: достигнут предел выгрузки, данные неполные");
+      }
+    } catch (e) { errors.push((e as Error).message); }
+    dbg.fbsTotal = fbs.length;
 
     type Bag = { n: number; sum: number; items: Record<string, { n: number; sum: number }>; codes: Record<string, number> };
     const bag = (): Bag => ({ n: 0, sum: 0, items: {}, codes: {} });
@@ -70,7 +94,7 @@ serve(async (req) => {
     const spanFrom = dayMsk(sinceOf(span));
     const stCount: Record<string, number> = {};
     const seen = new Set<string>();
-    for (const po of fbo) {
+    for (const po of [...fbo, ...fbs]) {
       const pn = String(po.posting_number || po.order_id || "");
       if (pn && seen.has(pn)) continue; seen.add(pn);
       const st = String(po.status || "?"); stCount[st] = (stCount[st] || 0) + 1;
@@ -146,18 +170,25 @@ serve(async (req) => {
     if (nothing && errors.length && errors.every((e) => /\b(401|403)\b/.test(e))) return json({ error: "Озон отклонил ключ: " + errors[0] }, 502);
     let buyouts: Record<string, Record<string, number>> | null = null;
     try {
-      const report = await post("/v1/report/postings/create", { filter: { processed_at_from: sinceOf(90), processed_at_to: nowIso, delivery_schema: ["fbo"] }, language: "DEFAULT" });
+      if (!includeBuyouts) throw new Error("Обновление отчёта отложено");
+      const combined: Record<string, Record<string, number>> = {};
+      for (const schema of ["fbo", "fbs"]) {
+      let schemaData: Record<string, Record<string, number>> | null = null;
+      const report = await post("/v1/report/postings/create", { filter: { processed_at_from: sinceOf(90), processed_at_to: nowIso, delivery_schema: [schema] }, language: "DEFAULT" });
       if (!report?.result?.code) throw new Error("Нет кода отчёта выкупов");
-      for (let attempt = 0; attempt < 12; attempt++) {
+      for (let attempt = 0; attempt < 60; attempt++) {
         const info = await post("/v1/report/info", { code: report.result.code });
         if (info.result?.status === "failed") throw new Error("Не удалось сформировать отчёт выкупов");
         if (info.result?.file) {
           const file = await fetch(info.result.file); if (!file.ok) throw new Error("Не удалось скачать отчёт выкупов");
-          buyouts = aggregateBuyouts(await file.text(), spanFrom, dayMsk(nowIso)); break;
+          schemaData = aggregateBuyouts(await file.text(), spanFrom, dayMsk(nowIso)); break;
         }
         await new Promise(resolve => setTimeout(resolve, 1500));
       }
-      if (!buyouts) throw new Error("Отчёт выкупов ещё формируется. Повторите обновление позже");
+      if (!schemaData) throw new Error("Отчёт выкупов ещё формируется. Повторите обновление позже");
+      for (const [day, items] of Object.entries(schemaData)) for (const [code, n] of Object.entries(items)) { const target = combined[day] || (combined[day] = {}); target[code] = (target[code] || 0) + n; }
+      }
+      buyouts = combined;
     } catch (e) { errors.push("Выкупы: " + (e as Error).message); }
     return json({ v: 2, updatedAt: new Date().toISOString(), span, orders, dailyProducts, buyouts, way, stock, errors, notes, dbg, retStatuses });
   } catch (e) {
