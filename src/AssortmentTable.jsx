@@ -8334,7 +8334,7 @@ function TasksView({ focusLine = "", onFocusLine, jobs, taskLabels, taskTags = [
   return (
     <div className="flex flex-col rounded-xl border-[0.5px] border-neutral-200 bg-white p-3 shadow-sm sm:p-4" style={{ maxHeight: `calc(${zvh(100)} - 128px)` }}>
       <div className="mb-3 flex shrink-0 flex-wrap items-center gap-2 pl-1">
-        <h2 className="text-base font-semibold text-[#636877]">ЗАДАЧИ</h2>
+        <h2 className="text-base font-semibold text-[#1E2023]">ЗАДАЧИ</h2>
         <div className="ml-3 inline-flex rounded-lg bg-[#EDF0F4] p-0.5" title="Быстрый фильтр по типу задачи">
           {TASK_TYPE_META.map(({ key, label, Icon }) => { const on = fltType === key && !focusMode; return (
             <button key={key} title={label} onClick={() => { setFocusMode(false); setFltType(key); }} className="flex h-7 w-8 items-center justify-center rounded-md transition" style={on ? { background: "#fff", color: "#636877", boxShadow: "0 1px 2px rgba(0,0,0,.08)" } : { color: "#636877" }}><Icon size={15} /></button>
@@ -10809,7 +10809,7 @@ function RnpOverview({ products = [], statuses = [], wbOrders = {}, purchaseBatc
   return (
     <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white text-[#1E2023]">
       <div className="flex flex-wrap items-center gap-2 px-4 py-3">
-        <h2 className="mr-4 text-base font-semibold text-[#636877]">РНП</h2>
+        <h2 className="mr-4 text-base font-semibold text-[#1E2023]">РНП</h2>
         <div className="inline-flex items-center gap-1 rounded-lg bg-[#EDF0F4] p-0.5">
           <button onClick={() => setEndOff((o) => o - 7)} title="Неделей раньше" className="flex h-7 w-8 items-center justify-center rounded-md bg-white text-[#636877] transition hover:bg-neutral-50"><ChevronLeft size={16} /></button>
           <span className="flex h-7 items-center rounded-md px-2 text-sm font-semibold text-[#636877]">{fmtRange(start, end)}</span>
