@@ -1,3 +1,4 @@
+import {fetchOzonCommission} from './ozon-tariff.mjs';
 import {redemptionForecast,shiftDay} from './redemption-history.mjs';
 import {priceHistoryView} from './price-history.mjs';
 import {stockHistoryView} from './stock-history-view.mjs';
@@ -8,6 +9,7 @@ const integrations=new Set(['wb-stocks','wb-adv','wb-funnel','wb-orders','wb-sal
 const telegram=new Set(['tg-blogger','tg-webhook','tg-tick']);
 export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,telegramEnabled=false,sendMail,loadFunction,logger=console}) {
  if(!origin||!serviceKey||serviceKey.length<32)throw new Error('Нужны APP_ORIGIN и INTERNAL_SERVICE_KEY (от 32 символов)');
+ const tariffCache=new Map();
  const json=(value,status=200,headers={})=>Response.json(value,{status,headers:{'Cache-Control':'no-store',...headers}});
  return async(request,{ip='unknown'}={})=>{
   try {
@@ -48,6 +50,20 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
    if(!user)throw new ApiError(401,'Войдите в сервис');
    if(request.method!=='GET')requireCsrf(request,user);
    if(path==='/api/auth/logout'&&request.method==='POST') {await logout(pool,request);return json({ok:true},200,{'Set-Cookie':sessionCookie('',secure,0)});}
+   if(path==='/api/ozon-fbo-commission'&&request.method==='GET') {
+    const project=url.searchParams.get('project'),code=url.searchParams.get('code');
+    if(!['melori','droprise'].includes(project)||!code||code.length>100)throw new ApiError(400,'Некорректный товар');
+    const cacheKey=project+':'+code,cached=tariffCache.get(cacheKey);
+    if(cached&&Date.now()-cached.time<300000&&url.searchParams.get('refresh')!=='1')return json(cached.value);
+    const table=project==='melori'?'settings':'droprise_settings';
+    const cfg=(await pool.query(`select value from ${table} where key='ozCfg'`)).rows[0]?.value;
+    if(!cfg?.clientId||!cfg.apiKey)throw new ApiError(400,'Подключите Ozon в настройках проекта');
+    const products=(await pool.query("select payload->'products' as products from app_private.stock_snapshots where project=$1 and marketplace='ozon' order by snapshot_day desc limit 1",[project])).rows[0]?.products||[];
+    const offers=[...new Set(products.filter(p=>String(p.offer_id).split('_')[0]===code).map(p=>p.offer_id))];
+    if(!offers.length)offers.push(code);
+    let value;try{value=await fetchOzonCommission(cfg,offers);}catch{throw new ApiError(502,'Не удалось получить комиссию FBO Ozon');}
+    tariffCache.set(cacheKey,{time:Date.now(),value});return json(value);
+   }
    if(path==='/api/redemption-forecast'&&request.method==='GET') {
     const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to'),window=Number(url.searchParams.get('window')||7);
     const valid=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;

@@ -3364,6 +3364,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         if (!cp) return null;
         return (
           <CardTasksModal
+            project={project}
             msData={msData} msReady={!!(msCfg && msCfg.token)} msLoading={msLoading} onFetchMs={() => { fetchMs(); }} ozStockData={ozData} wbWayData={wbWay}
             product={withConst(cp)}
             rating={wbRating[String(cp.wb || "").trim()] || null}
@@ -7033,7 +7034,7 @@ function stockSrc(product, msData, ozStockData, wbWayData) {
   return { pc, msRows, ms, wb, oz, all: ms + wb + oz, hasMs: msRows.length > 0, hasWb: !!wbw, hasOz: !!(ozStockData && ozStockData.stock) };
 }
 
-function CardTasksModal({ product, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSetCompetitors, onSetSeasonality, analyticsCriteria = [], onSetCriteria, onSetAnalytics, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, subjects = [], unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalComponents, onCalBuffer, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onSetRnpBudget, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, onClose }) {
+function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSetCompetitors, onSetSeasonality, analyticsCriteria = [], onSetCriteria, onSetAnalytics, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, subjects = [], unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalComponents, onCalBuffer, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onSetRnpBudget, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, onClose }) {
   const [statusOpen, setStatusOpen] = useState(false);
   const [wbEdit, setWbEdit] = useState(false);
   const [ratesEdit, setRatesEdit] = useState(false);
@@ -7090,6 +7091,29 @@ function CardTasksModal({ product, allJobs = [], onCardAddTask, onOpenJob, onUpd
   const puLotCny = !isNaN(puPriceCny) && !isNaN(puQty) ? puPriceCny * puQty : NaN;
   const yuan = (n) => (isNaN(n) ? "—" : Math.round(n * 100) / 100 === Math.round(n) ? Math.round(n).toLocaleString("ru-RU") + " ¥" : (Math.round(n * 100) / 100).toLocaleString("ru-RU") + " ¥");
   const [mp, setMp] = useState("wb"); // маркетплейс для юнит-экономики: wb | oz
+  const [ozCommission, setOzCommission] = useState(null);
+  const [ozCommissionError, setOzCommissionError] = useState("");
+  const [ozCommissionLoading, setOzCommissionLoading] = useState(false);
+  const [commissionRefresh, setCommissionRefresh] = useState(0);
+  const setFieldRef = useRef(onSetField);
+  setFieldRef.current = onSetField;
+  useEffect(() => {
+    if (mp !== "oz" || !project || !product.code) return;
+    const controller = new AbortController();
+    setOzCommission(null); setOzCommissionError(""); setOzCommissionLoading(true);
+    fetch(`/api/ozon-fbo-commission?${new URLSearchParams({project, code: String(product.code), refresh: commissionRefresh ? "1" : "0"})}`, {credentials: "include", signal: controller.signal})
+      .then(async (response) => { const data = await response.json(); if (!response.ok) throw new Error(data.error || "Не удалось получить комиссию"); return data; })
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        setOzCommission(data);
+        if (data.percent == null) setOzCommissionError("У вариантов товара разные комиссии FBO — выберите значение вручную");
+        else setFieldRef.current?.("commissionOz", String(data.percent));
+      })
+      .catch((error) => { if (!controller.signal.aborted) setOzCommissionError(error.message); })
+      .finally(() => { if (!controller.signal.aborted) setOzCommissionLoading(false); });
+    return () => controller.abort();
+  }, [mp, project, product.code, commissionRefresh]);
+
   const promoBudget = rnpBudget(product);
 
   // ===== Фонд маркетинга (по партиям) =====
@@ -7481,7 +7505,13 @@ function CardTasksModal({ product, allJobs = [], onCardAddTask, onOpenJob, onUpd
                   <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-neutral-400">Параметры товара</p>
                   <div className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
                     {unitField("Себестоимость", "cost")}
-                    {unitField("Комиссия, %", MP.f.commission, "%", mp === "oz" ? undefined : { readOnly: true, hint: "из предмета" })}
+                    <div>
+                      {unitField("Комиссия, %", MP.f.commission, "%", mp === "oz" ? {hint: "FBO"} : { readOnly: true, hint: "из предмета" })}
+                      {mp === "oz" && <div className="mt-1 flex items-center gap-2 text-[10px] text-[#636877]">
+                        <span title={ozCommission?.updatedAt ? "Получено " + new Date(ozCommission.updatedAt).toLocaleString("ru-RU") : undefined}>{ozCommissionLoading ? "Загружаем тариф FBO…" : ozCommissionError || (ozCommission ? `Тариф FBO Ozon: ${ozCommission.percent}% при текущей цене на площадке` : "")}</span>
+                        <button onClick={() => setCommissionRefresh((n) => n + 1)} disabled={ozCommissionLoading} className="ml-auto shrink-0 rounded px-1 hover:bg-[#EDF0F4]" title="Обновить комиссию FBO"><Repeat size={12} /></button>
+                      </div>}
+                    </div>
                     {unitField("% выкупа", MP.f.buyback, "%")}
                     {unitField("Базовая логистика", MP.f.logistics)}
                   </div>
