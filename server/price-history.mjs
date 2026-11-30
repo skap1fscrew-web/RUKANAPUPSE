@@ -19,11 +19,32 @@ export async function collectPrices(cfg,{fetcher=fetch}={}){
  }
  throw new Error('PRICE_PAGE_LIMIT');
 }
-export function priceHistoryView(snapshots){
+export async function collectWbPrices(cfg,{fetcher=fetch,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
+ const items=[],seen=new Set();
+ for(let offset=0;offset<1000000;offset+=1000){
+  const response=await fetcher(`https://discounts-prices-api.wildberries.ru/api/v2/list/goods/filter?limit=1000&offset=${offset}`,{headers:{Authorization:cfg.apiKey},signal:AbortSignal.timeout(15000)});
+  if(!response.ok)throw new Error('PRICE_HTTP_'+response.status);
+  const data=await response.json(),rows=data?.data?.listGoods;
+  if(!Array.isArray(rows))throw new Error('PRICE_INVALID_RESPONSE');
+  for(const row of rows){if(!row.nmID||seen.has(row.nmID))throw new Error('PRICE_DUPLICATE');seen.add(row.nmID);items.push(row);}
+  if(rows.length<1000)return {v:1,source:'/api/v2/list/goods/filter',items};
+  await pause(700);
+ }
+ throw new Error('PRICE_PAGE_LIMIT');
+}
+export function priceHistoryView(snapshots,marketplace='ozon'){
  const days={};
  for(const snapshot of snapshots){
   const groups={};
   for(const row of snapshot.payload.items||[]){
+   if(marketplace==='wb'){
+    if(row.currencyIsoCode4217!=='RUB'||!row.nmID)continue;
+    for(const size of row.sizes||[]){
+     const value=Number(size.discountedPrice);
+     if(value>0)(groups[String(row.nmID)]??=[]).push(value);
+    }
+    continue;
+   }
    const key=String(row.offer_id||'').split('_')[0],p=row.price;
    if(!key||p?.currency_code!=='RUB')continue;
    const value=Number(p.marketing_seller_price)>0?Number(p.marketing_seller_price):Number(p.price);
@@ -37,6 +58,7 @@ export function priceHistoryView(snapshots){
 export async function startPriceHistory(pool,{enabled=true,logger=console}={}){
  if(!enabled)return ()=>{};
  await pool.query(await readFile(new URL('./sql/004-price-history.sql',import.meta.url),'utf8'));
+ await pool.query(await readFile(new URL('./sql/005-wb-price-history.sql',import.meta.url),'utf8'));
  let running=false;
  const tick=async()=>{
   const now=new Date();
@@ -48,17 +70,23 @@ export async function startPriceHistory(pool,{enabled=true,logger=console}={}){
    if(!(await connection.query('select pg_try_advisory_lock(74380915) as locked')).rows[0].locked)return;
    try{
     const day=moscowDay(now);
-    for(const project of ['melori','droprise']){
-     if((await connection.query('select 1 from app_private.price_snapshots where project=$1 and snapshot_day=$2',[project,day])).rowCount)continue;
+    for(const project of ['melori','droprise'])for(const marketplace of ['ozon','wb']){
+     const historyTable=marketplace==='wb'?'wb_price_snapshots':'price_snapshots';
+     if((await connection.query(`select 1 from app_private.${historyTable} where project=$1 and snapshot_day=$2`,[project,day])).rowCount)continue;
      try{
       const table=project==='melori'?'settings':'droprise_settings';
-      const cfg=(await connection.query(`select value from ${table} where key='ozCfg'`)).rows[0]?.value;
-      if(!cfg?.clientId||!cfg.apiKey)throw new Error('PRICE_NO_CREDENTIALS');
-      const payload=await collectPrices(cfg),captured=new Date();
+      const settings=Object.fromEntries((await connection.query(`select key,value from ${table} where key=any($1)`,[['ozCfg','wbApiKey','wbAdKey']])).rows.map(x=>[x.key,x.value]));
+      const cfg=marketplace==='ozon'?settings.ozCfg:{apiKey:settings.wbApiKey||settings.wbAdKey};
+      if(!cfg?.apiKey||(marketplace==='ozon'&&!cfg.clientId))throw new Error('PRICE_NO_CREDENTIALS');
+      let payload;
+      try{payload=await (marketplace==='wb'?collectWbPrices:collectPrices)(cfg);}catch(error){
+       if(marketplace==='wb'&&['PRICE_HTTP_401','PRICE_HTTP_403'].includes(error.message)&&settings.wbAdKey&&settings.wbAdKey!==cfg.apiKey)payload=await collectWbPrices({apiKey:settings.wbAdKey});else throw error;
+      }
+      const captured=new Date();
       if(moscowDay(captured)!==day)throw new Error('PRICE_DAY_ENDED');
-      await connection.query('insert into app_private.price_snapshots(project,snapshot_day,captured_at,account_id,payload) values($1,$2,$3,$4,$5) on conflict do nothing',[project,day,captured,String(cfg.clientId),JSON.stringify(payload)]);
-      logger.info('price_snapshot_saved',{project,day,items:payload.items.length});
-     }catch{logger.error('price_snapshot_failed',{project,day});}
+      await connection.query(`insert into app_private.${historyTable}(project,snapshot_day,captured_at,account_id,payload) values($1,$2,$3,$4,$5) on conflict do nothing`,[project,day,captured,marketplace==='ozon'?String(cfg.clientId):project,JSON.stringify(payload)]);
+      logger.info('price_snapshot_saved',{project,marketplace,day,items:payload.items.length});
+     }catch{logger.error('price_snapshot_failed',{project,marketplace,day});}
     }
    }finally{await connection.query('select pg_advisory_unlock(74380915)');}
   }catch{logger.error('price_history_failed');}finally{connection?.release();running=false;}

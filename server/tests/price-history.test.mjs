@@ -12,3 +12,7 @@ test('Цена учитывает акции продавца, разные це
  const days=priceHistoryView([{snapshot_day:'2026-11-30',captured_at:'2026-11-30T20:59:00Z',payload:{items:[{offer_id:'01_M',price:{currency_code:'RUB',price:300,marketing_seller_price:200}},{offer_id:'01_L',price:{currency_code:'RUB',price:250,marketing_seller_price:0}}]}}]);
  assert.deepEqual(days['2026-11-30'].items['01'],{min:200,max:250});assert.equal(days['2026-11-29'],undefined);
 });
+test('WB использует discountedPrice до СПП и сохраняет диапазон размеров',()=>{
+ const days=priceHistoryView([{snapshot_day:'2026-11-30',captured_at:'2026-11-30T20:59:00Z',payload:{items:[{nmID:123,currencyIsoCode4217:'RUB',sizes:[{price:300,discountedPrice:200,clubDiscountedPrice:180},{price:350,discountedPrice:250}]}]}}],'wb');
+ assert.deepEqual(days['2026-11-30'].items['123'],{min:200,max:250});
+});

@@ -10845,7 +10845,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
       .then(async (response) => { const data = await response.json(); if (!response.ok) throw new Error(data.error || "Не удалось загрузить историю остатков"); return data; });
     const marketRequest = load(marketplace);
     Promise.all([marketRequest, marketplace === "ozon" ? marketRequest : load("ozon")])
-      .then(([data, own]) => setStockHistory({scope: stockScope, days: data.days || {}, ownDays: own.days || {}, priceDays: own.priceDays || {}}))
+      .then(([data, own]) => setStockHistory({scope: stockScope, days: data.days || {}, ownDays: own.days || {}, priceDays: data.priceDays || {}}))
       .catch((error) => { if (error.name !== "AbortError") setStockError("История остатков временно недоступна"); });
     return () => controller.abort();
   }, [stockScope]);
@@ -11040,6 +11040,12 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                       const metricFill = t.id === "drr" ? "#DEEBFC" : t.kind === "wbOrders" ? (isTd ? "#9AF9D2" : "#D9FFF0") : t.id === "bloggers" ? "#F1DFF9" : col + "22";
                       const bg = fill || (v ? (t.kind === "twoRow" && !allDone ? "#EDF0F4" : metricFill) : "#fff");
                       const base = { background: bg, color: metricColor, textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderLeft: "1px solid " + (isTd ? "#1E2023" : "#E0E3EA"), borderRight: isTd ? "1px solid #1E2023" : undefined, borderBottom: "1px solid #E0E3EA" };
+                      if (t.id === "priceBefore" && !rnpOrdN(p, d.key)) {
+                        const snapshot = stockHistory.scope === stockScope ? stockHistory.priceDays?.[d.key] : null;
+                        const price = snapshot?.items?.[String(p.wb || "")];
+                        const text = price ? (price.min === price.max ? price.min.toLocaleString("ru-RU") : `${price.min.toLocaleString("ru-RU")}–${price.max.toLocaleString("ru-RU")}`) : "";
+                        return <td key={d.key} title={price ? "Цена WB до СПП на конец дня · " + new Date(snapshot.capturedAt).toLocaleString("ru-RU") : "Нет снимка цены WB на эту дату"} style={{...base, background: price ? metricFill : base.background}}>{text}</td>;
+                      }
                       if (t.kind === "wbOrders") return <td key={d.key} title={marketplace === "ozon" ? t.label + " · Ozon FBO + FBS" : rnpWbTip(t, p, d.key) || t.label} style={base}>{cellTxt(t, v)}</td>;
                       if (t.kind === "singleCost") {
                         const ad = rnpAdDay(p, d.key);
