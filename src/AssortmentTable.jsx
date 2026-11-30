@@ -2594,16 +2594,16 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         {/* Шапка */}
         <div className="mb-3 flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-3">
-            {/* Видимый знак равен высоте активной плашки меню: 28×28. */}
-            <span role="img" aria-label="AllPlugs" className="h-7 w-7 shrink-0 bg-[#1E2023]" style={{ maskImage: `url(${allplugsLogo})`, WebkitMaskImage: `url(${allplugsLogo})`, maskSize: "106.6225% 105.9603%", WebkitMaskSize: "106.6225% 105.9603%", maskPosition: "50% 44.4444%", WebkitMaskPosition: "50% 44.4444%", maskRepeat: "no-repeat", WebkitMaskRepeat: "no-repeat" }} />
-            <div className="rounded-[10px] inline-flex items-center border-[0.5px] border-neutral-200 bg-white p-0.5">
+            {/* Убираем прозрачные поля PNG: видимый знак заполняет квадрат 42×42, равный высоте меню. */}
+            <span role="img" aria-label="AllPlugs" className="h-[32px] w-[32px] shrink-0 bg-[#1E2023]" style={{ maskImage: `url(${allplugsLogo})`, WebkitMaskImage: `url(${allplugsLogo})`, maskSize: "106.6225% 105.9603%", WebkitMaskSize: "106.6225% 105.9603%", maskPosition: "50% 44.4444%", WebkitMaskPosition: "50% 44.4444%", maskRepeat: "no-repeat", WebkitMaskRepeat: "no-repeat" }} />
+            <div className="rounded-xl inline-flex border-[0.5px] border-neutral-200 bg-white p-1">
               {navShown.map((t) => {
                 const on = activeTab === t.id;
                 return (
                   <button
                     key={t.id}
                     onClick={() => setActiveTab(t.id)}
-                    className="flex h-7 items-center rounded-lg px-4 text-sm font-semibold transition"
+                    className="rounded-lg px-4 py-1.5 text-sm font-semibold transition"
                     style={on ? { background: "#1E2023", color: "#fff" } : { color: "#636877" }}
                   >
                     {t.label}
@@ -2612,7 +2612,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
               })}
               {navRest.length > 0 && (
                 <div className="relative">
-                  <button onClick={() => setNavMoreOpen((v) => !v)} title="Остальные блоки" className={"flex h-7 items-center rounded-lg px-3 text-sm font-black tracking-tighter transition " + (navMoreOpen ? "bg-neutral-100 text-neutral-900" : "text-neutral-500 hover:bg-neutral-100")}>⋯</button>
+                  <button onClick={() => setNavMoreOpen((v) => !v)} title="Остальные блоки" className={"rounded-lg px-3 py-1.5 text-sm font-black tracking-tighter transition " + (navMoreOpen ? "bg-neutral-100 text-neutral-900" : "text-neutral-500 hover:bg-neutral-100")}>⋯</button>
                   {navMoreOpen && (
                     <>
                       <div className="fixed inset-0 z-30" onClick={() => setNavMoreOpen(false)} />
