@@ -1277,10 +1277,10 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     } catch (e) { setOzMsg("Озон: " + (e.message || e)); }
     if (c.perfId && c.perfSecret) {
       try {
-        const resp = await invokeFunction("oz-adv", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId: c.perfId, clientSecret: c.perfSecret, days: 30 }) });
+        const resp = await invokeFunction("oz-adv", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId: c.perfId, clientSecret: c.perfSecret, sellerClientId: c.clientId, sellerApiKey: c.apiKey, days: 30 }) });
         const data = await resp.json().catch(() => null);
         if (!resp.ok) throw new Error((data && data.error) || ("oz-adv " + resp.status));
-        if (data && data.ad) { setOzAd(data); try { await upsertSetting("ozAd", data); } catch (_) {} }
+        if (data && data.ad) { setOzAd(data); try { await upsertSetting("ozAd", data); } catch (_) {} if (data.errors?.length) setOzMsg("Реклама загружена частично: " + data.errors[0]); }
       } catch (e) { setOzMsg((m) => m || ("Реклама Озон: " + (e.message || e))); }
     }
     setOzLoading(false);
@@ -3220,7 +3220,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         )}
 
         {activeTab === "summary" && <SummaryTab products={products} wbOrders={wbOrders} way={wbWay} wayLoading={wayLoading} wayMsg={wayMsg} onRefreshWay={fetchWbWay} oz={ozData} ozAd={ozAd} ozReady={!!(ozCfg && ozCfg.clientId && ozCfg.apiKey)} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} />}
-        {activeTab === "rnp" && <RnpOverview ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={(id) => setCardModal(id)} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
+        {activeTab === "rnp" && <RnpOverview ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={(id) => setCardModal(id)} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
 
         {activeTab === "strategy" && blockEl("strategy")}
 
@@ -10781,7 +10781,7 @@ function SummaryTab({ products = [], wbOrders = {}, way = null, wayLoading = fal
   );
 }
 
-function RnpOverview({ ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, purchaseBatches = [], onOpen, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds }) {
+function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, purchaseBatches = [], onOpen, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds }) {
   const [marketplace, setMarketplace] = useState(() => lsGet(project + ":rnp.marketplace", "wb") === "ozon" ? "ozon" : "wb");
   useEffect(() => lsSet(project + ":rnp.marketplace", marketplace), [project, marketplace]);
   const tableScrollRef = useRef(null);
@@ -10976,8 +10976,8 @@ function RnpOverview({ ozData, ozLoading, ozMsg, onRefreshOz, project, products 
                     {t ? dayList.map((d) => {
                       if (marketplace === "ozon") {
                         const day = ozData?.dailyProducts?.[d.key]?.[p.code];
-                        const value = t.id === "sales" ? ozData?.buyouts?.[d.key]?.[p.code] : t.id === "priceBefore" ? (day?.orders > 0 && day.orderSum != null ? day.orderSum / day.orders : null) : day?.[t.id];
-                        const connected = ["orders", "orderSum", "priceBefore", "sales"].includes(t.id);
+                        const value = t.id === "internal" ? ozAd?.dailyProducts?.[d.key]?.[p.code] : t.id === "sales" ? ozData?.buyouts?.[d.key]?.[p.code] : t.id === "priceBefore" ? (day?.orders > 0 && day.orderSum != null ? day.orderSum / day.orders : null) : day?.[t.id];
+                        const connected = ["orders", "orderSum", "priceBefore", "sales", "internal"].includes(t.id);
                         const today = d.key === todayISO;
                         return <td key={d.key} title={connected ? t.label + " · Ozon FBO" : t.label + " · Ozon: API ещё не подключён"} style={{ background: value ? (today ? "#9AF9D2" : "#D9FFF0") : "#fff", color: "#007B55", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderLeft: "1px solid " + (today ? "#1E2023" : "#E0E3EA"), borderRight: today ? "1px solid #1E2023" : undefined, borderBottom: "1px solid #E0E3EA" }}>{connected && value != null ? Number(value).toLocaleString("ru-RU", { maximumFractionDigits: t.id === "priceBefore" ? 2 : 0 }) : ""}</td>;
                       }
