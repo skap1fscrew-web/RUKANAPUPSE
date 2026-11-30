@@ -19,7 +19,7 @@ const BASE = "https://api-performance.ozon.ru";
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
-    const { clientId, clientSecret, days } = await req.json();
+    const { clientId, clientSecret, sellerClientId, sellerApiKey, days } = await req.json();
     if (!clientId || !clientSecret) return json({ error: "нужны Client-Id и Client-Secret Performance API" }, 400);
     const span = Math.min(Math.max(Number(days) || 30, 1), 60);
     const errors: string[] = [];
