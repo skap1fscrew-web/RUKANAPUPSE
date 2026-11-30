@@ -1,4 +1,4 @@
-import { invokeFunction } from "./lib/supabase";
+import { invokeFunction, isTimeweb } from "./lib/supabase";
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, memo, Fragment } from "react";
 import ReconciliationBoard from "./ReconciliationBoard";
 import { createProjectCloud } from "./lib/cloud";
@@ -1341,6 +1341,21 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const syncedJobsRef = useRef({}); // id -> JSON последней синхронизированной версии задачи
   const desiredJobsRef = useRef({}); // id -> JSON последнего желаемого значения
   const dirtyJobsRef = useRef(new Set()); // id задач с несохранённой локальной правкой
+  const pendingJobsKey = projectStorageKey("rnp-pending-jobs");
+  const persistPendingJobs = () => {
+    if (!isTimeweb) return;
+    const upserts = {}, deletes = [];
+    for (const [id, value] of Object.entries(desiredJobsRef.current)) {
+      if (syncedJobsRef.current[id] !== value) upserts[id] = JSON.parse(value);
+    }
+    for (const id of Object.keys(syncedJobsRef.current)) {
+      if (!(id in desiredJobsRef.current)) deletes.push(id);
+    }
+    try {
+      if (Object.keys(upserts).length || deletes.length) localStorage.setItem(pendingJobsKey, JSON.stringify({ upserts, deletes }));
+      else localStorage.removeItem(pendingJobsKey);
+    } catch (error) { console.error("[Задачи] не удалось сохранить локальную очередь", error); }
+  };
   const listSettingsRef = useRef({ bloggerDB: [], razdachDB: [], purchases: [], purchaseBatches: [], jobs: [], opTypes: [], subjects: [], customDBs: [], dbColumns: {} });
   listSettingsRef.current = { bloggerDB, razdachDB, purchases, purchaseBatches, jobs, opTypes, subjects, customDBs, dbColumns };
 
@@ -1378,8 +1393,14 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         if (Array.isArray(settings.purchaseBatches)) { setPurchaseBatches(settings.purchaseBatches); syncedRef.current.settings.purchaseBatches = stableJson(settings.purchaseBatches); }
         // Задачи: из таблицы jobs, если там есть строки; иначе фолбэк на старый блоб settings.jobs (до миграции).
         const loadedJobs = (Array.isArray(jobRows) && jobRows.length) ? jobRows : (Array.isArray(settings.jobs) ? settings.jobs : []);
-        setJobs(loadedJobs);
         syncedJobsRef.current = {}; loadedJobs.forEach((j) => { if (j && j.id) syncedJobsRef.current[j.id] = JSON.stringify(j); });
+        let pending = null;
+        if (isTimeweb) try { pending = JSON.parse(localStorage.getItem(pendingJobsKey) || "null"); } catch {}
+        const pendingUpserts = pending?.upserts && typeof pending.upserts === "object" ? pending.upserts : {};
+        const pendingDeletes = new Set(Array.isArray(pending?.deletes) ? pending.deletes : []);
+        const mergedJobs = loadedJobs.filter((j) => j?.id && !pendingDeletes.has(j.id) && !(j.id in pendingUpserts));
+        for (const [id, j] of Object.entries(pendingUpserts)) if (j && j.id === id) mergedJobs.push(j);
+        setJobs(mergedJobs);
         if (Array.isArray(settings.bloggerDB)) { setBloggerDB(settings.bloggerDB); syncedRef.current.settings.bloggerDB = stableJson(settings.bloggerDB); }
         if (Array.isArray(settings.razdachDB)) { setRazdachDB(settings.razdachDB); syncedRef.current.settings.razdachDB = stableJson(settings.razdachDB); }
         if (Array.isArray(settings.defaultTasks)) { setDefaultTasks(settings.defaultTasks); syncedRef.current.settings.defaultTasks = stableJson(settings.defaultTasks); }
@@ -1609,17 +1630,19 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     for (const id in cur) { if (syncedJobsRef.current[id] !== cur[id]) dirtyJobsRef.current.add(id); }
     for (const id in syncedJobsRef.current) { if (!(id in cur)) dirtyJobsRef.current.add(id); }
 
-    const t = setTimeout(async () => {
+    persistPendingJobs();
+    let stopped = false, retryTimer;
+    const save = async () => {
+      let failed = false;
       // upsert изменённых/новых
-      for (const j of (jobs || [])) {
-        if (!j || !j.id) continue;
-        const js = JSON.stringify(j);
-        if (syncedJobsRef.current[j.id] === js) continue;
+      for (const [id, js] of Object.entries(desiredJobsRef.current)) {
+        if (syncedJobsRef.current[id] === js) continue;
         try {
+          const j = JSON.parse(js);
           const { error } = await upsertJobRow(j);
-          if (!error) { syncedJobsRef.current[j.id] = js; if (desiredJobsRef.current[j.id] === js) dirtyJobsRef.current.delete(j.id); }
-          else console.error("[Задачи] не сохранилась", j.id, error.message || error);
-        } catch (e) { console.error("[Задачи] сбой сохранения", j.id, e); }
+          if (!error) { syncedJobsRef.current[id] = js; if (desiredJobsRef.current[id] === js) dirtyJobsRef.current.delete(id); }
+          else { failed = true; console.error("[Задачи] не сохранилась", id, error.message || error); }
+        } catch (e) { failed = true; console.error("[Задачи] сбой сохранения", id, e); }
       }
       // удаление исчезнувших строк — с барьером против катастрофического обнуления
       const prevCount = Object.keys(syncedJobsRef.current).length;
@@ -1632,12 +1655,15 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           try {
             const { error } = await deleteJobRow(id);
             if (!error) { delete syncedJobsRef.current[id]; dirtyJobsRef.current.delete(id); }
-            else console.error("[Задачи] не удалилась", id, error.message || error);
-          } catch (e) { console.error("[Задачи] сбой удаления", id, e); }
+            else { failed = true; console.error("[Задачи] не удалилась", id, error.message || error); }
+          } catch (e) { failed = true; console.error("[Задачи] сбой удаления", id, e); }
         }
       }
-    }, 500);
-    return () => clearTimeout(t);
+      persistPendingJobs();
+      if (failed && !stopped) retryTimer = setTimeout(save, 3000);
+    };
+    const t = setTimeout(save, 500);
+    return () => { stopped = true; clearTimeout(t); clearTimeout(retryTimer); };
   }, [jobs, loaded]);
 
   // Миграция/привязка профилей: создаём профили известных пользователей (по раскладке),
