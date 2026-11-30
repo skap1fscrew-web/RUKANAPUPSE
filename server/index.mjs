@@ -4,6 +4,7 @@ import {resolve,extname} from 'node:path';
 import pg from 'pg';
 import nodemailer from 'nodemailer';
 import {createApp} from './app.mjs';
+import {startStockHistory} from './stock-history.mjs';
 const port=Number(process.env.PORT||3000), origin=process.env.APP_ORIGIN;
 if(!process.env.DATABASE_URL)throw new Error('Не задан DATABASE_URL');
 const tls=process.env.PGSSL==='true'?{rejectUnauthorized:true,...(process.env.PGSSLROOTCERT?{ca:await readFile(process.env.PGSSLROOTCERT,'utf8')}:{})}:undefined;
@@ -49,4 +50,5 @@ const timer=setInterval(async()=>{
   if(rows[0].locked){try{const response=await (await loadFunction('tg-tick'))(new Request(`${origin}/functions/v1/tg-tick`,{method:'POST',headers:{'x-tick-secret':process.env.TG_WEBHOOK_SECRET||''}}));if(!response.ok)console.error('tick_response_error',response.status);}finally{await connection.query('select pg_advisory_unlock(74380913)');}}
  }catch{console.error('tick_failed');}finally{connection?.release();tickRunning=false;}
 },60000);timer.unref();
-for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{clearInterval(timer);server.close(async()=>{await pool.end();process.exit(0);});});
+const stopStockHistory=await startStockHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.STOCK_HISTORY_ENABLED!=='false'});
+for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{clearInterval(timer);stopStockHistory();server.close(async()=>{await pool.end();process.exit(0);});});
