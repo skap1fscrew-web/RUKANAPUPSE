@@ -10817,7 +10817,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const todayISO = iso(new Date());
   const SPAN = 14;
   const [endOff, setEndOff] = useState(0); // сдвиг конца периода от сегодня, дней
-  const [rows, setRows] = useState(() => lsGet("rnp.ovRows", ["orders", "bloggers", "razdachi"]));
+  const [rows, setRows] = useState(() => lsGet("rnp.ovRows.v2", [...lsGet("rnp.ovRows", ["orders", "bloggers", "razdachi"]), "stock"]));
   const [onlyData, setOnlyData] = useState(() => lsGet("rnp.ovOnly", true));
   const [st, setSt] = useState("");
   const [pur, setPur] = useState(""); // фильтр по закупке (партии)
@@ -10830,15 +10830,32 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   // длинный статус из нескольких слов: первое слово целиком, остальные — первыми буквами («Образцы п. р.»)
   const shortStatus = (name) => { const w = String(name || "").trim().split(/\s+/); return w.length > 1 && String(name).length > 12 ? w[0] + " " + w.slice(1).map((x) => x[0] + ".").join(" ") : name; };
   const [q, setQ] = useState("");
-  useEffect(() => lsSet("rnp.ovRows", rows), [rows]);
+  useEffect(() => { lsSet("rnp.ovRows", rows); lsSet("rnp.ovRows.v2", rows); }, [rows]);
   useEffect(() => lsSet("rnp.ovOnly", onlyData), [onlyData]);
   const end = new Date(); end.setHours(0, 0, 0, 0); end.setDate(end.getDate() + endOff);
   const start = new Date(end); start.setDate(start.getDate() - (SPAN - 1));
   const dayList = buildDays(iso(start), SPAN);
+  const [stockHistory, setStockHistory] = useState({});
+  const [stockError, setStockError] = useState("");
+  const stockScope = `${project}:${marketplace}:${iso(start)}:${iso(end)}`;
+  useEffect(() => {
+    const controller = new AbortController();
+    setStockError("");
+    fetch(`/api/stock-history?${new URLSearchParams({project, marketplace, from: iso(start), to: iso(end)})}`, {credentials: "include", signal: controller.signal})
+      .then(async (response) => { const data = await response.json(); if (!response.ok) throw new Error(data.error || "Не удалось загрузить историю остатков"); return data; })
+      .then((data) => setStockHistory({scope: stockScope, days: data.days || {}}))
+      .catch((error) => { if (error.name !== "AbortError") setStockError("История остатков временно недоступна"); });
+    return () => controller.abort();
+  }, [stockScope]);
+  const stockDay = (p, day) => {
+    const snapshot = stockHistory.scope === stockScope ? stockHistory.days?.[day] : null;
+    const key = marketplace === "wb" ? String(p.wb || "") : String(p.code || "");
+    return {value: snapshot?.items?.[key], capturedAt: snapshot?.capturedAt};
+  };
   const fmtRange = (a, b) => { const f = (d) => d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }); return f(a) + " – " + f(b); };
   const dow = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
   const statusColor = (name) => (statuses.find((x) => x.name === name) || {}).color || "#a3a3a3";
-  const availableTasks = RNP_TASKS;
+  const availableTasks = [{ id: "stock", label: "Остаток на складе", kind: "stock" }, ...RNP_TASKS];
   const selectedRows = rows;
   const changeRows = setRows;
   const shownTasks = availableTasks.filter((t) => selectedRows.includes(t.id));
@@ -10851,7 +10868,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
     .filter((p) => !st || p.status === st)
     .filter((p) => { if (!pur) return true; const bt = (purchaseBatches || []).find((x) => x.id === pur); return !!bt && (bt.items || []).some((it) => it.productId === p.id); })
     .filter((p) => !q.trim() || ((p.name || "") + " " + (p.code || "") + " " + (p.wb || "")).toLowerCase().includes(q.trim().toLowerCase()))
-    .filter((p) => !onlyData || (marketplace === "ozon" ? dayList.some((d) => (!!ozData?.dailyProducts?.[d.key]?.[p.code] || !!ozData?.buyouts?.[d.key]?.[p.code])) : hasData(p)));
+    .filter((p) => !onlyData || dayList.some((d) => stockDay(p, d.key).value != null) || (marketplace === "ozon" ? dayList.some((d) => (!!ozData?.dailyProducts?.[d.key]?.[p.code] || !!ozData?.buyouts?.[d.key]?.[p.code])) : hasData(p)));
   const rub = (n) => Math.round(n).toLocaleString("ru-RU");
   const cellTxt = (t, v) => { if (!v) return ""; if (t.kind === "wbOrders") return rnpWbFmt(t, v.count); if (t.kind === "checkbox" || t.kind === "rangeTask") return t.kind === "checkbox" ? "✓" : ""; return v.cost > 0 ? (v.cost >= 10000 ? (Math.round(v.cost / 100) / 10).toLocaleString("ru-RU") + " т" : rub(v.cost)) : (v.count ? String(v.count) : ""); };
   // итого по дням (по показанным товарам)
@@ -10995,6 +11012,11 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                     )}
                     <td style={{ ...stk(W_P + W_F, W_L, "#fff", 2), padding: 0, fontWeight: 400, color: "#1E2023", fontSize: 12, whiteSpace: "nowrap", borderRight: "1px solid #E0E3EA", borderBottom: ti === trs.length - 1 ? "1px solid #E0E3EA" : "1px solid #E0E3EA" }}>{t ? ((t.kind === "twoRow" || t.kind === "rangeTask") ? <button onClick={() => onOpenDB && onOpenDB(p.id, t)} title="Все записи по строке" className="h-full w-full px-3 text-left font-normal hover:bg-neutral-50 hover:text-neutral-900">{t.label}</button> : <span className="px-2.5">{t.label}</span>) : ""}</td>
                     {t ? dayList.map((d) => {
+                      if (t.id === "stock") {
+                        const {value, capturedAt} = stockDay(p, d.key);
+                        const title = stockError || (value == null ? "Нет сохранённого снимка для товара на эту дату" : `Доступно на складах ${marketplace === "wb" ? "WB" : "Ozon"}, шт. Снимок ${new Date(capturedAt).toLocaleString("ru-RU")}`);
+                        return <td key={d.key} title={title} style={{background: value == null ? "#fff" : "#EDF0F4", color: "#636877", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid #E0E3EA"}}>{value == null ? "—" : Number(value).toLocaleString("ru-RU")}</td>;
+                      }
                       if (marketplace === "ozon") {
                         const day = ozData?.dailyProducts?.[d.key]?.[p.code];
                         const advertising = ozAd?.dailyProducts?.[d.key]?.[p.code];

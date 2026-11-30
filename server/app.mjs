@@ -1,3 +1,4 @@
+import {stockHistoryView} from './stock-history-view.mjs';
 import {ApiError,runQuery,changes} from './data.mjs';
 import {login,session,logout,sessionCookie,requireCsrf,requestReset,resetPassword,sameSecret,rateLimit,sha} from './auth.mjs';
 import {legacyRest} from './legacy-rest.mjs';
@@ -45,6 +46,14 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
    if(!user)throw new ApiError(401,'Войдите в сервис');
    if(request.method!=='GET')requireCsrf(request,user);
    if(path==='/api/auth/logout'&&request.method==='POST') {await logout(pool,request);return json({ok:true},200,{'Set-Cookie':sessionCookie('',secure,0)});}
+   if(path==='/api/stock-history'&&request.method==='GET') {
+    const project=url.searchParams.get('project'),marketplace=url.searchParams.get('marketplace');
+    const from=url.searchParams.get('from'),to=url.searchParams.get('to');
+    const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value||'')&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+    if(!['melori','droprise'].includes(project)||!['wb','ozon'].includes(marketplace)||!validDate(from)||!validDate(to)||from>to||(Date.parse(to)-Date.parse(from))/86400000>62)throw new ApiError(400,'Некорректный период или площадка');
+    const snapshots=(await pool.query('select snapshot_day::text,captured_at,payload from app_private.stock_snapshots where project=$1 and marketplace=$2 and snapshot_day between $3 and $4 order by snapshot_day',[project,marketplace,from,to])).rows;
+    return json(stockHistoryView(snapshots,marketplace));
+   }
    if(path==='/api/data/query'&&request.method==='POST') {
     const input=await request.json();
     if(readOnly&&input.operation&&input.operation!=='select')throw new ApiError(503,'Сервис временно доступен только для чтения');
