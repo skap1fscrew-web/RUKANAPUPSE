@@ -55,6 +55,12 @@ body { margin: 0; }
   border-color: #CBCFD8 !important;
   border-width: 0.5px !important;
 }
+.allplugs-products-table th,
+.allplugs-products-table td {
+  border-left-width: 0 !important;
+  border-right-width: 0 !important;
+  box-shadow: none !important;
+}
 .allplugs-product-tiles > * { border-width: 0.5px; border-color: #CBCFD8; }
 .allplugs-product-tiles > :not(button) { box-shadow: none; }
 .allplugs-product-tiles .bg-neutral-50 { background-color: #F6F7F9; }

@@ -54,15 +54,14 @@ const FROZEN = [
 ];
 // Колонки списка «Товары», которые можно двигать / менять ширину / фильтровать.
 const DCOL = {
-  image: { label: "Фото", w: 48, filter: null, field: null },
-  code: { label: "Код", w: 72, filter: "text", field: "code" },
+  product: { label: "Товар", w: 380, filter: "text", field: "name" },
+  abc: { label: "ABC", w: 90, filter: null, field: "abc" },
   wb: { label: "Артикул", w: 120, filter: "text", field: "wb" },
   subject: { label: "Предмет", w: 130, filter: "text", field: "subject" },
-  name: { label: "Наименование", w: 220, filter: "text", field: "name" },
   status: { label: "Статус", w: 130, filter: "status", field: "status" },
   del: { label: "Удалить", w: 70, filter: null, field: null },
 };
-const DCOL_ORDER = ["image", "code", "name", "subject", "wb", "status", "del"];
+const DCOL_ORDER = ["product", "abc", "subject", "wb", "status", "del"];
 const DCOL_ORDER_OLD = ["image", "code", "wb", "subject", "name", "status"]; // прежний порядок по умолчанию
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -1159,7 +1158,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const [statusFilter, setStatusFilter] = useState([]); // выбранные статусы (мультивыбор); пусто = все
   const [statusFilterOpen, setStatusFilterOpen] = useState(false);
   // настраиваемые колонки списка «Товары»: порядок, ширина, фильтры (per-device, localStorage)
-  const [colOrder, setColOrder] = useState(() => { const s = lsGet("rnp.listOrder", null); const base = DCOL_ORDER.slice(); if (Array.isArray(s) && JSON.stringify(s) !== JSON.stringify(DCOL_ORDER_OLD)) { const r = s.filter((x) => DCOL[x]); base.forEach((x) => { if (!r.includes(x)) r.push(x); }); return r; } return base; });
+  const [colOrder, setColOrder] = useState(() => { const s = lsGet("rnp.listOrder", null); const base = DCOL_ORDER.slice(); if (Array.isArray(s) && JSON.stringify(s) !== JSON.stringify(DCOL_ORDER_OLD)) { const r = [...new Set(s.map((x) => ["image", "code", "name"].includes(x) ? "product" : x).filter((x) => DCOL[x]))]; base.forEach((x) => { if (!r.includes(x)) { if (x === "abc") r.splice(r.indexOf("product") + 1, 0, x); else r.push(x); } }); return r; } return base; });
   const [colW, setColW] = useState(() => lsGet("rnp.listWidths", {}));
   const [colFilters, setColFilters] = useState(() => lsGet("rnp.listFilters", {}));
   const [hiddenProductCols, setHiddenProductCols] = useState(() => lsGet("rnp.listHidden", {}));
@@ -2370,7 +2369,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     if (statusFilter.length && !statusFilter.includes(p.status)) return false;
     for (const id of colOrder) {
       const meta = DCOL[id];
-      if (meta.filter === "text") { const q = (colFilters[id] || "").trim().toLowerCase(); if (q && !String(p[meta.field] || "").toLowerCase().includes(q)) return false; }
+      if (meta.filter === "text") { const q = (colFilters[id] || "").trim().toLowerCase(); if (q && !String(id === "product" ? `${p.name || ""} ${p.code || ""}` : p[meta.field] || "").toLowerCase().includes(q)) return false; }
     }
     return true;
   }).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)); // новые товары сверху, старые снизу
@@ -2952,6 +2951,27 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                               <button onClick={() => removeProduct(p.id)} title="Удалить товар" className="rounded-md p-1.5 text-neutral-300 transition hover:bg-red-50 hover:text-red-500"><Trash2 size={15} /></button>
                             </td>
                           );
+                        if (f.id === "product") return (
+                          <td key="product" style={base}>
+                            <div className="flex items-center gap-2.5 px-2 py-2">
+                              <button onClick={() => triggerUpload(p.id)} title="Загрузить фото" className="flex h-14 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#EDF0F4] text-[#636877]">
+                                {p.image ? <img src={p.image} alt="" className="h-full w-full object-cover" /> : <ImagePlus size={16} />}
+                              </button>
+                              <div className="min-w-0 flex-1">
+                                <input aria-label="Код товара" value={p.code || ""} onChange={(e) => updateProduct(p.id, "code", e.target.value)} placeholder="Код" className="w-full border-0 bg-transparent p-0 text-xs font-semibold text-[#959DAD] outline-none" />
+                                <button onClick={() => setCardModal(p.id)} title="Открыть карточку товара" className="mt-1 w-full text-left text-[13px] font-semibold leading-tight text-[#1E2023] [overflow-wrap:anywhere]">{p.name || "Название товара"}</button>
+                              </div>
+                            </div>
+                          </td>
+                        );
+                        if (f.id === "abc") return (
+                          <td key="abc" style={base} className="px-2">
+                            <select aria-label="ABC товара" value={p.abc || ""} onChange={(e) => updateProduct(p.id, "abc", e.target.value)} className="h-8 w-full cursor-pointer rounded-lg border-0 bg-[#EDF0F4] px-2 text-xs font-semibold text-[#636877]">
+                              <option value="">—</option>
+                              {["A+", "A", "B", "C"].map((value) => <option key={value} value={value}>{value}</option>)}
+                            </select>
+                          </td>
+                        );
                         if (f.id === "image")
                           return (
                             <td key="img" style={base}>
