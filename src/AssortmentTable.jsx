@@ -3220,7 +3220,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         )}
 
         {activeTab === "summary" && <SummaryTab products={products} wbOrders={wbOrders} way={wbWay} wayLoading={wayLoading} wayMsg={wayMsg} onRefreshWay={fetchWbWay} oz={ozData} ozAd={ozAd} ozReady={!!(ozCfg && ozCfg.clientId && ozCfg.apiKey)} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} />}
-        {activeTab === "rnp" && <RnpOverview products={products} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={(id) => setCardModal(id)} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
+        {activeTab === "rnp" && <RnpOverview project={project} products={products} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={(id) => setCardModal(id)} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
 
         {activeTab === "strategy" && blockEl("strategy")}
 
@@ -10781,7 +10781,9 @@ function SummaryTab({ products = [], wbOrders = {}, way = null, wayLoading = fal
   );
 }
 
-function RnpOverview({ products = [], statuses = [], wbOrders = {}, purchaseBatches = [], onOpen, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds }) {
+function RnpOverview({ project, products = [], statuses = [], wbOrders = {}, purchaseBatches = [], onOpen, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds }) {
+  const [marketplace, setMarketplace] = useState(() => lsGet(project + ":rnp.marketplace", "wb") === "ozon" ? "ozon" : "wb");
+  useEffect(() => lsSet(project + ":rnp.marketplace", marketplace), [project, marketplace]);
   const iso = (d) => { const x = new Date(d); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
   const todayISO = iso(new Date());
   const SPAN = 14;
@@ -10828,6 +10830,7 @@ function RnpOverview({ products = [], statuses = [], wbOrders = {}, purchaseBatc
     <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white text-[#1E2023]">
       <div className="flex flex-wrap items-center gap-2 px-4 py-3">
         <h2 className="mr-4 text-base font-semibold text-[#1E2023]">РНП</h2>
+        <div role="group" aria-label="Площадка РНП" className="mr-2 inline-flex rounded-lg bg-[#EDF0F4] p-0.5">{[["wb", "ВБ"], ["ozon", "Ozon"]].map(([id, label]) => <button key={id} aria-pressed={marketplace === id} onClick={() => setMarketplace(id)} className="rounded-md px-3 py-1.5 text-sm font-semibold transition" style={marketplace === id ? { background: "#1E2023", color: "white" } : { color: "#636877" }}>{label}</button>)}</div>
         <div className="inline-flex items-center gap-1 rounded-lg bg-[#EDF0F4] p-0.5">
           <button onClick={() => setEndOff((o) => o - 7)} title="Неделей раньше" className="flex h-7 w-8 items-center justify-center rounded-md bg-white text-[#636877] transition hover:bg-neutral-50"><ChevronLeft size={16} /></button>
           <span className="flex h-7 items-center rounded-md px-2 text-sm font-semibold text-[#636877]">{fmtRange(start, end)}</span>
@@ -10911,7 +10914,7 @@ function RnpOverview({ products = [], statuses = [], wbOrders = {}, purchaseBatc
             </div></>)}
         </div>
       </div>
-      {list.length === 0 ? <div className="py-12 text-center text-sm text-neutral-400">Нет товаров с данными РНП. Выключите «Только с данными», чтобы вносить записи по любым товарам</div> : (
+      {marketplace === "ozon" ? <div className="border-t border-[#CBCFD8] bg-[#F6F7F9] px-5 py-12 text-center text-sm text-[#636877]">РНП Ozon — площадка выбрана. Данные появятся после подключения API Ozon и настройки показателей.</div> : list.length === 0 ? <div className="py-12 text-center text-sm text-neutral-400">Нет товаров с данными РНП. Выключите «Только с данными», чтобы вносить записи по любым товарам</div> : (
         <div className="overflow-auto border-t border-[#CBCFD8]" style={{ maxHeight: "calc(100vh / " + 0.8 + " - 190px)" }}>
           <table className="border-separate text-xs" style={{ borderSpacing: 0, tableLayout: "fixed", width: W_P + W_F + W_L + dayList.length * W_D }}>
             <colgroup><col style={{ width: W_P }} /><col style={{ width: W_F }} /><col style={{ width: W_L }} />{dayList.map((d) => <col key={d.key} style={{ width: W_D }} />)}</colgroup>
