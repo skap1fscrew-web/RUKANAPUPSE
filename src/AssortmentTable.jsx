@@ -9118,7 +9118,7 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, tags, ta
   const [doneOpen, setDoneOpen] = useState({});
   const jobCard = (j) => { const prod = prodById[j.productId]; const jtags = (Array.isArray(j.tags) ? j.tags : []).map((id) => tagById[id]).filter(Boolean); const cl = Array.isArray(j.checklist) ? j.checklist : []; const cdone = cl.filter((c) => c.done).length; const open_ = !j.done && stageOf(j) !== "done" && !!j.date; const over = open_ && j.date < todayStr; const tdy = open_ && j.date === todayStr; const bright = over || tdy;  const overDays = over ? Math.round((new Date(todayStr) - new Date(j.date)) / 86400000) : 0; const tone = over ? { bg: "#EA2A5D", bd: "#EA2A5D" } : tdy ? { bg: "#FF6633", bd: "#FF6633" } : j.priority === "high" ? { bg: "#fef2f2", bd: "#fca5a5" } : j.priority === "med" ? { bg: "#fffbeb", bd: "#fcd34d" } : { bg: "#EDF0F4", bd: "#CBCFD8" }; return (
     <div key={j.id} draggable onDragStart={() => { dragRef.current = j.id; }} onClick={() => onOpen(j)} className="cursor-pointer rounded-xl p-2.5 transition hover:shadow-sm" style={{ background: tone.bg, border: `${!bright && j.priority !== "high" && j.priority !== "med" ? "0.5px" : "1px"} solid ${tone.bd}` }}>
-      <div className={"mb-2 text-sm font-semibold leading-snug " + (j.done ? "text-neutral-400 line-through" : bright ? "text-white" : "text-neutral-800")}>{(markIcon(j.mark) ? markIcon(j.mark) + " " : "") + (stripProdSuffix(j.title, prod && prod.name) || "Без названия")}</div>
+      <div className={"mb-2 min-w-0 [overflow-wrap:anywhere] text-sm font-semibold leading-snug " + (j.done ? "text-neutral-400 line-through" : bright ? "text-white" : "text-neutral-800")}>{(markIcon(j.mark) ? markIcon(j.mark) + " " : "") + (stripProdSuffix(j.title, prod && prod.name) || "Без названия")}</div>
       <div className={"grid h-[22px] grid-cols-[1fr_auto_1fr] items-center gap-1.5" + (bright ? " [&_svg]:stroke-white [&_svg]:opacity-90" : "")}>
         <div className="flex min-w-0 items-center gap-1.5 justify-self-start">
           {groupBy !== "status" && (stageOf(j) === "done" ? <StageIcon j={j} /> : <StIcon st={stageOf(j)} />)}
@@ -9661,7 +9661,7 @@ function GanttBoard({ onPrevM, onNextM, jobs, products, batches = [], people = [
             <div key={j.id} onPointerDown={(e) => startCardDrag(e, j)} onClick={() => onOpen(j)}
               className="cursor-grab rounded-xl p-2.5 shadow-sm transition hover:shadow-md"
               style={{ background: pm ? pm.soft : "#fff", border: `1.5px solid ${pm ? pm.color : "#e5e5e5"}`, touchAction: "none" }}>
-              <div className={"mb-2 text-sm font-semibold leading-snug " + (j.done ? "text-neutral-400 line-through" : "text-neutral-800")}>{(markIcon(j.mark) ? markIcon(j.mark) + " " : "") + (stripProdSuffix(j.title, (products.find((x) => x.id === j.productId) || {}).name) || "Без названия")}</div>
+              <div className={"mb-2 min-w-0 [overflow-wrap:anywhere] text-sm font-semibold leading-snug " + (j.done ? "text-neutral-400 line-through" : "text-neutral-800")}>{(markIcon(j.mark) ? markIcon(j.mark) + " " : "") + (stripProdSuffix(j.title, (products.find((x) => x.id === j.productId) || {}).name) || "Без названия")}</div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <StageIcon j={j} />
                 {cl.length > 0 && <span className={"inline-flex items-center gap-1 text-[11px] font-semibold " + (cdone === cl.length ? "text-green-600" : "text-neutral-400")}><ListChecks size={12} />{cdone}/{cl.length}</span>}
