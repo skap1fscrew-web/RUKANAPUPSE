@@ -8,8 +8,20 @@ export function stockHistoryView(snapshots,marketplace){
    if(!key||quantity==null||!Number.isFinite(Number(quantity)))continue;
    items[key]=(items[key]||0)+Number(quantity);
   }
+  const ownItems={};
+  if(marketplace==='ozon')for(const product of snapshot.payload.products||[]){
+   const key=String(product.offer_id||'').split('_')[0];
+   if(!key)continue;
+   for(const stock of product.stocks?.stocks||[]){
+    if(stock.source!=='fbs'||stock.present==null||stock.reserved==null)continue;
+    const quantity=Number(stock.present),reserved=Number(stock.reserved);
+    if(!Number.isFinite(quantity)||!Number.isFinite(reserved)||quantity<0||reserved<0||reserved>quantity)continue;
+    const item=ownItems[key]||(ownItems[key]={quantity:0,reserved:0,available:0});
+    item.quantity+=quantity;item.reserved+=reserved;item.available+=quantity-reserved;
+   }
+  }
   const date=String(snapshot.snapshot_day).slice(0,10);
-  days[date]={items,capturedAt:snapshot.captured_at};
+  days[date]={items,ownItems,capturedAt:snapshot.captured_at};
  }
  return {days};
 }
