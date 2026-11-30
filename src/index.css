@@ -55,8 +55,8 @@ body { margin: 0; }
   border-color: #CBCFD8 !important;
   border-width: 0.5px !important;
 }
-.allplugs-products-table th,
-.allplugs-products-table td {
+.allplugs-products-list .allplugs-products-table thead th,
+.allplugs-products-list .allplugs-products-table tbody td {
   border-left-width: 0 !important;
   border-right-width: 0 !important;
   box-shadow: none !important;
