@@ -10845,7 +10845,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
       .then(async (response) => { const data = await response.json(); if (!response.ok) throw new Error(data.error || "Не удалось загрузить историю остатков"); return data; });
     const marketRequest = load(marketplace);
     Promise.all([marketRequest, marketplace === "ozon" ? marketRequest : load("ozon")])
-      .then(([data, own]) => setStockHistory({scope: stockScope, days: data.days || {}, ownDays: own.days || {}}))
+      .then(([data, own]) => setStockHistory({scope: stockScope, days: data.days || {}, ownDays: own.days || {}, priceDays: own.priceDays || {}}))
       .catch((error) => { if (error.name !== "AbortError") setStockError("История остатков временно недоступна"); });
     return () => controller.abort();
   }, [stockScope]);
@@ -11023,10 +11023,13 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                       if (marketplace === "ozon") {
                         const day = ozData?.dailyProducts?.[d.key]?.[p.code];
                         const advertising = ozAd?.dailyProducts?.[d.key]?.[p.code];
-                        const value = t.id === "drr" ? (day?.orderSum > 0 && advertising != null ? advertising / day.orderSum * 100 : null) : t.id === "internal" ? advertising : t.id === "sales" ? ozData?.buyouts?.[d.key]?.[p.code] : t.id === "priceBefore" ? (day?.orders > 0 && day.orderSum != null ? day.orderSum / day.orders : null) : day?.[t.id];
+                        const priceSnapshot = stockHistory.scope === stockScope ? stockHistory.priceDays?.[d.key] : null;
+                        const closingPrice = priceSnapshot?.items?.[p.code];
+                        const fallbackPrice = closingPrice ? (closingPrice.min === closingPrice.max ? closingPrice.min : `${closingPrice.min.toLocaleString("ru-RU")}–${closingPrice.max.toLocaleString("ru-RU")}`) : null;
+                        const value = t.id === "drr" ? (day?.orderSum > 0 && advertising != null ? advertising / day.orderSum * 100 : null) : t.id === "internal" ? advertising : t.id === "sales" ? ozData?.buyouts?.[d.key]?.[p.code] : t.id === "priceBefore" ? (day?.orders > 0 && day.orderSum != null ? day.orderSum / day.orders : fallbackPrice) : day?.[t.id];
                         const connected = ["orders", "orderSum", "priceBefore", "sales", "internal", "drr"].includes(t.id);
                         const today = d.key === todayISO;
-                        return <td key={d.key} title={connected ? t.label + " · Ozon FBO + FBS" : t.label + " · Ozon: API ещё не подключён"} style={{ background: value ? (today ? "#9AF9D2" : "#D9FFF0") : "#fff", color: "#007B55", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderLeft: "1px solid " + (today ? "#1E2023" : "#E0E3EA"), borderRight: today ? "1px solid #1E2023" : undefined, borderBottom: "1px solid #E0E3EA" }}>{connected && value != null ? Number(value).toLocaleString("ru-RU", { maximumFractionDigits: ["priceBefore", "drr"].includes(t.id) ? 2 : 0 }) + (t.id === "drr" ? "%" : "") : ""}</td>;
+                        return <td key={d.key} title={t.id === "priceBefore" && !(day?.orders > 0) && closingPrice ? "Цена Ozon на конец дня · " + new Date(priceSnapshot.capturedAt).toLocaleString("ru-RU") : connected ? t.label + " · Ozon FBO + FBS" : t.label + " · Ozon: API ещё не подключён"} style={{ background: value ? (today ? "#9AF9D2" : "#D9FFF0") : "#fff", color: "#007B55", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderLeft: "1px solid " + (today ? "#1E2023" : "#E0E3EA"), borderRight: today ? "1px solid #1E2023" : undefined, borderBottom: "1px solid #E0E3EA" }}>{connected && value != null ? (typeof value === "string" ? value : Number(value).toLocaleString("ru-RU", { maximumFractionDigits: ["priceBefore", "drr"].includes(t.id) ? 2 : 0 }) + (t.id === "drr" ? "%" : "")) : ""}</td>;
                       }
                       const ozValue = ozData?.dailyProducts?.[d.key]?.[p.code]?.[t.id];
                       const v = marketplace === "ozon" ? (ozValue == null ? null : { count: ozValue }) : rnpDayActivity(t, p, d.key, wbOrders); const fill = (p.rnp.fills || {})[`${t.id}:${d.key}`]; const col = t.id === "drr" ? "#2864A2" : t.id === "bloggers" ? "#7A3B94" : RNP_COLORS[t.id] || "#64748b";

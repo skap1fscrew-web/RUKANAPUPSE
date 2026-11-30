@@ -1,3 +1,4 @@
+import {priceHistoryView} from './price-history.mjs';
 import {stockHistoryView} from './stock-history-view.mjs';
 import {ApiError,runQuery,changes} from './data.mjs';
 import {login,session,logout,sessionCookie,requireCsrf,requestReset,resetPassword,sameSecret,rateLimit,sha} from './auth.mjs';
@@ -52,7 +53,8 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
     const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value||'')&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
     if(!['melori','droprise'].includes(project)||!['wb','ozon'].includes(marketplace)||!validDate(from)||!validDate(to)||from>to||(Date.parse(to)-Date.parse(from))/86400000>62)throw new ApiError(400,'Некорректный период или площадка');
     const snapshots=(await pool.query('select snapshot_day::text,captured_at,payload from app_private.stock_snapshots where project=$1 and marketplace=$2 and snapshot_day between $3 and $4 order by snapshot_day',[project,marketplace,from,to])).rows;
-    return json(stockHistoryView(snapshots,marketplace));
+    const prices=marketplace==='ozon'?(await pool.query('select snapshot_day::text,captured_at,payload from app_private.price_snapshots where project=$1 and snapshot_day between $2 and $3 order by snapshot_day',[project,from,to])).rows:[];
+    return json({...stockHistoryView(snapshots,marketplace),priceDays:priceHistoryView(prices)});
    }
    if(path==='/api/data/query'&&request.method==='POST') {
     const input=await request.json();

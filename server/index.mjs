@@ -1,3 +1,4 @@
+import {startPriceHistory} from './price-history.mjs';
 import {createServer} from 'node:http';
 import {readFile,stat} from 'node:fs/promises';
 import {resolve,extname} from 'node:path';
@@ -51,4 +52,5 @@ const timer=setInterval(async()=>{
  }catch{console.error('tick_failed');}finally{connection?.release();tickRunning=false;}
 },60000);timer.unref();
 const stopStockHistory=await startStockHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.STOCK_HISTORY_ENABLED!=='false'});
-for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{clearInterval(timer);stopStockHistory();server.close(async()=>{await pool.end();process.exit(0);});});
+const stopPriceHistory=await startPriceHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.PRICE_HISTORY_ENABLED!=='false'});
+for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{clearInterval(timer);stopStockHistory();stopPriceHistory();server.close(async()=>{await pool.end();process.exit(0);});});
