@@ -11015,7 +11015,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                       if (t.id === "stock") {
                         const {value, capturedAt} = stockDay(p, d.key);
                         const title = stockError || (value == null ? "Нет сохранённого снимка для товара на эту дату" : `Доступно на складах ${marketplace === "wb" ? "WB" : "Ozon"}, шт. Снимок ${new Date(capturedAt).toLocaleString("ru-RU")}`);
-                        return <td key={d.key} title={title} style={{background: value == null ? "#fff" : "#EDF0F4", color: "#636877", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid #E0E3EA"}}>{value == null ? "—" : Number(value).toLocaleString("ru-RU")}</td>;
+                        return <td key={d.key} title={title} style={{background: value == null ? "#fff" : "#EDF0F4", color: "#636877", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>{value == null ? "—" : Number(value).toLocaleString("ru-RU")}</td>;
                       }
                       if (marketplace === "ozon") {
                         const day = ozData?.dailyProducts?.[d.key]?.[p.code];
