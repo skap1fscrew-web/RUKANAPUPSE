@@ -1,3 +1,4 @@
+import {redemptionForecast,shiftDay} from './redemption-history.mjs';
 import {priceHistoryView} from './price-history.mjs';
 import {stockHistoryView} from './stock-history-view.mjs';
 import {ApiError,runQuery,changes} from './data.mjs';
@@ -47,6 +48,16 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
    if(!user)throw new ApiError(401,'Войдите в сервис');
    if(request.method!=='GET')requireCsrf(request,user);
    if(path==='/api/auth/logout'&&request.method==='POST') {await logout(pool,request);return json({ok:true},200,{'Set-Cookie':sessionCookie('',secure,0)});}
+   if(path==='/api/redemption-forecast'&&request.method==='GET') {
+    const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to'),window=Number(url.searchParams.get('window')||7);
+    const valid=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+    if(!['melori','droprise'].includes(project)||!valid(from)||!valid(to)||from>to||Date.parse(to)-Date.parse(from)>62*86400000||![7,28].includes(window))throw new ApiError(400,'Некорректный период');
+    const finance=(await pool.query('select distinct on (accrual_day) accrual_day::text,payload from (select accrual_day,payload,updated_at from app_private.ozon_logistics_days where project=$1 and accrual_day between $2 and $3 union all select accrual_day,payload,updated_at from app_private.ozon_redemption_finance_days where project=$1 and accrual_day between $2 and $3) s order by accrual_day,updated_at desc',[project,shiftDay(from,-window),shiftDay(to,-1)])).rows;
+    const returns=(await pool.query('select payload from app_private.ozon_returns_history where project=$1',[project])).rows[0]?.payload||{};
+    const products=(await pool.query("select payload->'products' as products from app_private.stock_snapshots where project=$1 and marketplace='ozon' order by snapshot_day desc limit 1",[project])).rows[0]?.products||[];
+    const skuMap={};for(const p of products)for(const sku of [p.sku,...(p.sources||[]).map(x=>x.sku)])if(sku)skuMap[String(sku)]=String(p.offer_id).split('_')[0];
+    return json({days:redemptionForecast(finance,returns,skuMap,from,to,window),window});
+   }
    if(path==='/api/stock-history'&&request.method==='GET') {
     const project=url.searchParams.get('project'),marketplace=url.searchParams.get('marketplace');
     const from=url.searchParams.get('from'),to=url.searchParams.get('to');

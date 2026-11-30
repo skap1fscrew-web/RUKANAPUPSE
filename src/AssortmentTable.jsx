@@ -10817,7 +10817,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const todayISO = iso(new Date());
   const SPAN = 14;
   const [endOff, setEndOff] = useState(0); // сдвиг конца периода от сегодня, дней
-  const [rows, setRows] = useState(() => lsGet("rnp.ovRows.v4", [...lsGet("rnp.ovRows.v3", [...lsGet("rnp.ovRows.v2", [...lsGet("rnp.ovRows", ["orders", "bloggers", "razdachi"]), "stock"]), "ownStock"]), "logistics"]));
+  const [rows, setRows] = useState(() => lsGet("rnp.ovRows.v5", [...lsGet("rnp.ovRows.v4", [...lsGet("rnp.ovRows.v3", [...lsGet("rnp.ovRows.v2", [...lsGet("rnp.ovRows", ["orders", "bloggers", "razdachi"]), "stock"]), "ownStock"]), "logistics"]), "redemptionForecast"]));
   const [onlyData, setOnlyData] = useState(() => lsGet("rnp.ovOnly", true));
   const [st, setSt] = useState("");
   const [pur, setPur] = useState(""); // фильтр по закупке (партии)
@@ -10830,12 +10830,15 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   // длинный статус из нескольких слов: первое слово целиком, остальные — первыми буквами («Образцы п. р.»)
   const shortStatus = (name) => { const w = String(name || "").trim().split(/\s+/); return w.length > 1 && String(name).length > 12 ? w[0] + " " + w.slice(1).map((x) => x[0] + ".").join(" ") : name; };
   const [q, setQ] = useState("");
-  useEffect(() => { lsSet("rnp.ovRows", rows); lsSet("rnp.ovRows.v2", rows); lsSet("rnp.ovRows.v3", rows); lsSet("rnp.ovRows.v4", rows); }, [rows]);
+  useEffect(() => { lsSet("rnp.ovRows", rows); lsSet("rnp.ovRows.v2", rows); lsSet("rnp.ovRows.v3", rows); lsSet("rnp.ovRows.v4", rows); lsSet("rnp.ovRows.v5", rows); }, [rows]);
   useEffect(() => lsSet("rnp.ovOnly", onlyData), [onlyData]);
   const end = new Date(); end.setHours(0, 0, 0, 0); end.setDate(end.getDate() + endOff);
   const start = new Date(end); start.setDate(start.getDate() - (SPAN - 1));
   const dayList = buildDays(iso(start), SPAN);
   const [stockHistory, setStockHistory] = useState({});
+  const [redemptionWindow, setRedemptionWindow] = useState(() => lsGet("rnp.redemptionWindow", 7) === 28 ? 28 : 7);
+  const [redemption, setRedemption] = useState({});
+  useEffect(() => lsSet("rnp.redemptionWindow", redemptionWindow), [redemptionWindow]);
   const [stockError, setStockError] = useState("");
   const stockScope = `${project}:${marketplace}:${iso(start)}:${iso(end)}`;
   useEffect(() => {
@@ -10849,6 +10852,15 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
       .catch((error) => { if (error.name !== "AbortError") setStockError("История остатков временно недоступна"); });
     return () => controller.abort();
   }, [stockScope]);
+  const redemptionScope = `${stockScope}:${redemptionWindow}`;
+  useEffect(() => {
+    const controller = new AbortController();
+    if (marketplace === "ozon") fetch(`/api/redemption-forecast?${new URLSearchParams({project, from: iso(start), to: iso(end), window: String(redemptionWindow)})}`, {credentials: "include", signal: controller.signal})
+      .then(async (response) => { if (!response.ok) throw new Error("forecast"); return response.json(); })
+      .then((data) => setRedemption({scope: redemptionScope, days: data.days || {}}))
+      .catch(() => { if (!controller.signal.aborted) setRedemption({}); });
+    return () => controller.abort();
+  }, [redemptionScope]);
   const stockDay = (p, day, own = false) => {
     const snapshot = stockHistory.scope === stockScope ? (own ? stockHistory.ownDays?.[day] : stockHistory.days?.[day]) : null;
     const key = !own && marketplace === "wb" ? String(p.wb || "") : String(p.code || "");
@@ -10857,7 +10869,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const fmtRange = (a, b) => { const f = (d) => d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }); return f(a) + " – " + f(b); };
   const dow = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
   const statusColor = (name) => (statuses.find((x) => x.name === name) || {}).color || "#a3a3a3";
-  const availableTasks = [{ id: "stock", label: "Остаток на складе", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, { id: "logistics", label: "Средняя логистика", kind: "logistics" }, ...RNP_TASKS];
+  const availableTasks = [{ id: "stock", label: "Остаток на складе", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, { id: "logistics", label: "Средняя логистика", kind: "logistics" }, { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" }, ...RNP_TASKS];
   const selectedRows = rows;
   const changeRows = setRows;
   const shownTasks = availableTasks.filter((t) => selectedRows.includes(t.id));
@@ -10955,6 +10967,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
           {rowsOpen && (<><div className="fixed inset-0 z-40" onClick={() => setRowsOpen(false)} />
             <div className="absolute right-0 z-50 mt-1.5 w-[250px] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xl">
               <div className="flex items-center gap-2 border-b border-neutral-100 px-3.5 py-2.5"><span className="text-[13px] font-bold text-neutral-800">Строки РНП</span><span className="rounded-full bg-neutral-100 px-1.5 text-[10px] font-bold text-neutral-500">{selectedRows.filter((id) => availableTasks.some((t) => t.id === id)).length}</span><button onClick={() => setRowsOpen(false)} className="ml-auto rounded-md p-0.5 text-neutral-400 hover:bg-neutral-100"><X size={14} /></button></div>
+              <label className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-[#636877]">Прогноз выкупа<select aria-label="Период прогноза выкупа" value={redemptionWindow} onChange={(e) => setRedemptionWindow(Number(e.target.value))} className="rounded-md border-0 bg-[#EDF0F4] px-2 py-1"><option value={7}>7 дней</option><option value={28}>28 дней</option></select></label>
               <div className="max-h-[340px] overflow-auto p-1.5">
                 {availableTasks.map((t) => { const on = selectedRows.includes(t.id); return (
                   <button key={t.id} onClick={() => changeRows((r) => on ? r.filter((x) => x !== t.id) : [...r, t.id])} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-neutral-50">
@@ -11014,6 +11027,12 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                     )}
                     <td style={{ ...stk(W_P + W_F, W_L, "#fff", 2), padding: 0, fontWeight: 400, color: "#1E2023", fontSize: 12, whiteSpace: "nowrap", borderRight: "1px solid #E0E3EA", borderBottom: ti === trs.length - 1 ? "1px solid #E0E3EA" : "1px solid #E0E3EA" }}>{t ? ((t.kind === "twoRow" || t.kind === "rangeTask") ? <button onClick={() => onOpenDB && onOpenDB(p.id, t)} title="Все записи по строке" className="h-full w-full px-3 text-left font-normal hover:bg-neutral-50 hover:text-neutral-900">{t.label}</button> : <span className="px-2.5">{t.label}</span>) : ""}</td>
                     {t ? dayList.map((d) => {
+                      if (t.id === "redemptionForecast") {
+                        const forecast = marketplace === "ozon" && redemption.scope === redemptionScope ? redemption.days?.[d.key] : null;
+                        const item = forecast?.items?.[p.code];
+                        const title = item?.unknown ? "Неопределённый тип возврата Ozon: прогноз пока не рассчитан" : item ? `${forecast.from} – ${forecast.to}: выкуплено ${item.sales}, отказы и возвраты ${item.returns}. ${redemptionWindow} дней, без текущего дня. Самовыкупы автоматически не распознаются.` : "Недостаточно данных о выкупах и возвратах за полное окно";
+                        return <td key={d.key} title={title} style={{background: item ? "#EDF0F4" : "#fff", color: "#636877", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>{item?.percent != null ? item.percent.toLocaleString("ru-RU", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + "%" : "—"}</td>;
+                      }
                       if (t.id === "logistics") {
                         const entry = marketplace === "ozon" && stockHistory.scope === stockScope ? stockHistory.logisticsDays?.[d.key]?.items?.[p.code] : null;
                         const title = entry ? `Логистика по дате начисления: ${(entry.expenseCents / 100).toLocaleString("ru-RU")} ₽ / ${entry.units} шт. Без хранения. FBO + FBS.` : "Нет начислений логистики за этот день";

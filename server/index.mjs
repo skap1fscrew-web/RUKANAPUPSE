@@ -1,3 +1,4 @@
+import {startRedemptionHistory} from './redemption-history.mjs';
 import {startLogisticsHistory} from './logistics-history.mjs';
 import {startPriceHistory} from './price-history.mjs';
 import {createServer} from 'node:http';
@@ -55,4 +56,5 @@ const timer=setInterval(async()=>{
 const stopStockHistory=await startStockHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.STOCK_HISTORY_ENABLED!=='false'});
 const stopPriceHistory=await startPriceHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.PRICE_HISTORY_ENABLED!=='false'});
 const stopLogisticsHistory=await startLogisticsHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.LOGISTICS_HISTORY_ENABLED!=='false'});
-for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{clearInterval(timer);stopStockHistory();stopPriceHistory();stopLogisticsHistory();server.close(async()=>{await pool.end();process.exit(0);});});
+const stopRedemptionHistory=await startRedemptionHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.REDEMPTION_HISTORY_ENABLED!=='false'});
+for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{clearInterval(timer);stopStockHistory();stopPriceHistory();stopLogisticsHistory();stopRedemptionHistory();server.close(async()=>{await pool.end();process.exit(0);});});
