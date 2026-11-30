@@ -10817,11 +10817,9 @@ function RnpOverview({ ozData, ozLoading, ozMsg, onRefreshOz, project, products 
   const fmtRange = (a, b) => { const f = (d) => d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }); return f(a) + " – " + f(b); };
   const dow = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
   const statusColor = (name) => (statuses.find((x) => x.name === name) || {}).color || "#a3a3a3";
-  const [ozRows, setOzRows] = useState(() => lsGet(project + ":rnp.ozRows", ["orders", "orderSum"]));
-  useEffect(() => lsSet(project + ":rnp.ozRows", ozRows), [project, ozRows]);
-  const availableTasks = marketplace === "ozon" ? RNP_TASKS.filter((t) => ["orders", "orderSum"].includes(t.id)) : RNP_TASKS;
-  const selectedRows = marketplace === "ozon" ? ozRows : rows;
-  const changeRows = marketplace === "ozon" ? setOzRows : setRows;
+  const availableTasks = RNP_TASKS;
+  const selectedRows = rows;
+  const changeRows = setRows;
   const shownTasks = availableTasks.filter((t) => selectedRows.includes(t.id));
   const hasData = (p) => {
     const r = p.rnp || {};
@@ -10976,6 +10974,12 @@ function RnpOverview({ ozData, ozLoading, ozMsg, onRefreshOz, project, products 
                     )}
                     <td style={{ ...stk(W_P + W_F, W_L, "#fff", 2), padding: 0, fontWeight: 400, color: "#1E2023", fontSize: 12, whiteSpace: "nowrap", borderRight: "1px solid #E0E3EA", borderBottom: ti === trs.length - 1 ? "1px solid #E0E3EA" : "1px solid #E0E3EA" }}>{t ? ((t.kind === "twoRow" || t.kind === "rangeTask") ? <button onClick={() => onOpenDB && onOpenDB(p.id, t)} title="Все записи по строке" className="h-full w-full px-3 text-left font-normal hover:bg-neutral-50 hover:text-neutral-900">{t.label}</button> : <span className="px-2.5">{t.label}</span>) : ""}</td>
                     {t ? dayList.map((d) => {
+                      if (marketplace === "ozon") {
+                        const value = ozData?.dailyProducts?.[d.key]?.[p.code]?.[t.id];
+                        const connected = t.id === "orders" || t.id === "orderSum";
+                        const today = d.key === todayISO;
+                        return <td key={d.key} title={connected ? t.label + " · Ozon FBO" : t.label + " · Ozon: API ещё не подключён"} style={{ background: value ? (today ? "#9AF9D2" : "#D9FFF0") : "#fff", color: "#007B55", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderLeft: "1px solid " + (today ? "#1E2023" : "#E0E3EA"), borderRight: today ? "1px solid #1E2023" : undefined, borderBottom: "1px solid #E0E3EA" }}>{connected && value != null ? Number(value).toLocaleString("ru-RU") : ""}</td>;
+                      }
                       const ozValue = ozData?.dailyProducts?.[d.key]?.[p.code]?.[t.id];
                       const v = marketplace === "ozon" ? (ozValue == null ? null : { count: ozValue }) : rnpDayActivity(t, p, d.key, wbOrders); const fill = (p.rnp.fills || {})[`${t.id}:${d.key}`]; const col = t.id === "drr" ? "#2864A2" : t.id === "bloggers" ? "#7A3B94" : RNP_COLORS[t.id] || "#64748b";
                       const isTd = d.key === todayISO;
