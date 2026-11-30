@@ -10784,6 +10784,14 @@ function SummaryTab({ products = [], wbOrders = {}, way = null, wayLoading = fal
 function RnpOverview({ ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, purchaseBatches = [], onOpen, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds }) {
   const [marketplace, setMarketplace] = useState(() => lsGet(project + ":rnp.marketplace", "wb") === "ozon" ? "ozon" : "wb");
   useEffect(() => lsSet(project + ":rnp.marketplace", marketplace), [project, marketplace]);
+  const tableScrollRef = useRef(null);
+  const savedScrollRef = useRef({ top: 0, left: 0 });
+  const switchMarketplace = (id) => {
+    const el = tableScrollRef.current;
+    if (el) savedScrollRef.current = { top: el.scrollTop, left: el.scrollLeft };
+    setMarketplace(id);
+  };
+  useLayoutEffect(() => { const el = tableScrollRef.current; if (el) { el.scrollTop = savedScrollRef.current.top; el.scrollLeft = savedScrollRef.current.left; } }, [marketplace]);
   const iso = (d) => { const x = new Date(d); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
   const todayISO = iso(new Date());
   const SPAN = 14;
@@ -10835,13 +10843,14 @@ function RnpOverview({ ozData, ozLoading, ozMsg, onRefreshOz, project, products 
     <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white text-[#1E2023]">
       <div className="flex flex-wrap items-center gap-2 px-4 py-3">
         <h2 className="mr-4 text-base font-semibold text-[#1E2023]">РНП</h2>
-        <div role="group" aria-label="Площадка РНП" className="mr-2 inline-flex rounded-lg bg-[#EDF0F4] p-0.5">{[["wb", "ВБ"], ["ozon", "Ozon"]].map(([id, label]) => <button key={id} aria-pressed={marketplace === id} onClick={() => setMarketplace(id)} className="rounded-md px-3 py-1.5 text-sm font-semibold transition" style={marketplace === id ? { background: "#1E2023", color: "white" } : { color: "#636877" }}>{label}</button>)}</div>
+        <div role="group" aria-label="Площадка РНП" className="mr-2 inline-flex rounded-lg bg-[#EDF0F4] p-0.5">{[["wb", "ВБ"], ["ozon", "Ozon"]].map(([id, label]) => <button key={id} aria-pressed={marketplace === id} onClick={() => switchMarketplace(id)} className="rounded-md px-3 py-1.5 text-sm font-semibold transition" style={marketplace === id ? { background: "#1E2023", color: "white" } : { color: "#636877" }}>{label}</button>)}</div>
         <div className="inline-flex items-center gap-1 rounded-lg bg-[#EDF0F4] p-0.5">
           <button onClick={() => setEndOff((o) => o - 7)} title="Неделей раньше" className="flex h-7 w-8 items-center justify-center rounded-md bg-white text-[#636877] transition hover:bg-neutral-50"><ChevronLeft size={16} /></button>
           <span className="flex h-7 items-center rounded-md px-2 text-sm font-semibold text-[#636877]">{fmtRange(start, end)}</span>
           <button onClick={() => setEndOff((o) => o + 7)} title="Неделей позже" className="flex h-7 w-8 items-center justify-center rounded-md bg-white text-[#636877] transition hover:bg-neutral-50"><ChevronRight size={16} /></button>
         </div>
         <button onClick={() => setEndOff(0)} className="inline-flex h-8 items-center rounded-lg bg-[#EDF0F4] px-3 text-sm font-semibold text-[#636877] hover:bg-neutral-200">Сегодня</button>
+        {marketplace === "ozon" && <button onClick={onRefreshOz} disabled={ozLoading} title={ozMsg || (ozData?.updatedAt ? "Ozon FBO. Обновлено " + new Date(ozData.updatedAt).toLocaleString("ru-RU") : "Загрузить заказы Ozon FBO")} className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877]"><Repeat size={15} className={ozLoading ? "animate-spin" : ""} /></button>}
         {fundPop && (() => {
           const p = products.find((x) => x.id === fundPop.pid); if (!p) return null;
           const funds = p.rnp.funds || [];
@@ -10919,14 +10928,8 @@ function RnpOverview({ ozData, ozLoading, ozMsg, onRefreshOz, project, products 
             </div></>)}
         </div>
       </div>
-      {marketplace === "ozon" ? <div className="border-t border-[#CBCFD8]">
-        <div className="flex flex-wrap items-center gap-3 bg-[#F6F7F9] px-4 py-2 text-xs text-[#636877]"><span>Заказы FBO по дате оформления. Отменённые исключены.</span><button disabled={ozLoading} onClick={onRefreshOz} className="rounded-lg bg-[#EDF0F4] px-3 py-1.5 font-semibold">{ozLoading ? "Загрузка…" : "Обновить Ozon"}</button><span>{ozMsg || (ozData?.updatedAt ? "Обновлено " + new Date(ozData.updatedAt).toLocaleString("ru-RU") : "Нажмите обновить для загрузки данных")}</span></div>
-        {ozData?.dailyProducts ? <div className="overflow-auto" style={{ maxHeight: "calc(100vh / 0.8 - 220px)" }}><table className="border-separate text-xs" style={{ borderSpacing: 0, tableLayout: "fixed", width: W_P + W_L + dayList.length * W_D }}>
-          <colgroup><col style={{ width: W_P }} /><col style={{ width: W_L }} />{dayList.map((d) => <col key={d.key} style={{ width: W_D }} />)}</colgroup>
-          <thead><tr>{[["ТОВАР", 0, W_P], ["МЕТРИКИ", W_P, W_L]].map(([label, left, width]) => <th key={label} style={{ ...stk(left, width, "#F6F7F9", 5), top: 0, textAlign: "left", height: HEADER_H, padding: "4px 10px", color: "#636877", fontSize: 12, fontWeight: 600, borderBottom: "1px solid #CBCFD8" }}>{label}</th>)}{dayList.map((d) => { const date = new Date(d.key + "T00:00:00"), today = d.key === todayISO; return <th key={d.key} style={{ position: "sticky", top: 0, zIndex: 4, height: HEADER_H, background: today ? "#1E2023" : "#F6F7F9", borderBottom: "1px solid #CBCFD8", color: today ? "white" : "#1E2023" }}><div className="text-xs font-bold">{date.getDate()}</div><div className="text-[11px] text-[#959DAD]">{dow[date.getDay()]}</div></th>; })}</tr></thead>
-          <tbody>{list.map((p) => <Fragment key={p.id}>{shownTasks.map((task, i) => <tr key={task.id}>{i === 0 && <td rowSpan={shownTasks.length} style={{ ...stk(0, W_P, "#fff", 2), borderBottom: "1px solid #E0E3EA", borderRight: "1px solid #E0E3EA" }}><button className="flex w-full items-center gap-2 px-2 py-2 text-left hover:bg-neutral-50" onClick={() => onOpen(p.id)}>{p.image && <img src={p.image} alt="" className="h-[56px] w-[40px] shrink-0 rounded-md object-cover" />}<span className="min-w-0"><span className="block text-xs font-semibold text-[#959DAD]">{p.code}</span><span className="line-clamp-3 text-[13px] font-semibold leading-tight">{p.name}</span></span></button></td>}<td style={{ ...stk(W_P, W_L, "#fff", 2), height: 27, padding: "4px 10px", borderBottom: "1px solid #E0E3EA", borderRight: "1px solid #E0E3EA" }}>{task.label}</td>{dayList.map((d) => { const v = ozData.dailyProducts[d.key]?.[p.code]?.[task.id]; return <td key={d.key} style={{ height: 27, textAlign: "center", padding: "4px 2px", borderBottom: "1px solid #E0E3EA", borderRight: "1px solid #E0E3EA", background: v ? "#D8FFF0" : "#fff", color: v ? "#00845A" : "#636877", fontWeight: 600 }}>{v == null ? "" : Number(v).toLocaleString("ru-RU")}</td>; })}</tr>)}</Fragment>)}</tbody></table>{!shownTasks.length && <div className="p-8 text-center text-sm text-[#636877]">Включите строки в настройках РНП.</div>}{!list.length && <div className="p-8 text-center text-sm text-[#636877]">Нет товаров по выбранным фильтрам.</div>}</div> : <div className="px-5 py-10 text-center text-sm text-[#636877]">Данные по товарам ещё не загружены.</div>}
-      </div> : list.length === 0 ? <div className="py-12 text-center text-sm text-neutral-400">Нет товаров с данными РНП. Выключите «Только с данными», чтобы вносить записи по любым товарам</div> : (
-        <div className="overflow-auto border-t border-[#CBCFD8]" style={{ maxHeight: "calc(100vh / " + 0.8 + " - 190px)" }}>
+      {(
+        <div ref={tableScrollRef} className="overflow-auto border-t border-[#CBCFD8]" style={{ maxHeight: "calc(100vh / " + 0.8 + " - 190px)" }}>
           <table className="border-separate text-xs" style={{ borderSpacing: 0, tableLayout: "fixed", width: W_P + W_F + W_L + dayList.length * W_D }}>
             <colgroup><col style={{ width: W_P }} /><col style={{ width: W_F }} /><col style={{ width: W_L }} />{dayList.map((d) => <col key={d.key} style={{ width: W_D }} />)}</colgroup>
             <thead>
@@ -10973,7 +10976,8 @@ function RnpOverview({ ozData, ozLoading, ozMsg, onRefreshOz, project, products 
                     )}
                     <td style={{ ...stk(W_P + W_F, W_L, "#fff", 2), padding: 0, fontWeight: 400, color: "#1E2023", fontSize: 12, whiteSpace: "nowrap", borderRight: "1px solid #E0E3EA", borderBottom: ti === trs.length - 1 ? "1px solid #E0E3EA" : "1px solid #E0E3EA" }}>{t ? ((t.kind === "twoRow" || t.kind === "rangeTask") ? <button onClick={() => onOpenDB && onOpenDB(p.id, t)} title="Все записи по строке" className="h-full w-full px-3 text-left font-normal hover:bg-neutral-50 hover:text-neutral-900">{t.label}</button> : <span className="px-2.5">{t.label}</span>) : ""}</td>
                     {t ? dayList.map((d) => {
-                      const v = rnpDayActivity(t, p, d.key, wbOrders); const fill = (p.rnp.fills || {})[`${t.id}:${d.key}`]; const col = t.id === "drr" ? "#2864A2" : t.id === "bloggers" ? "#7A3B94" : RNP_COLORS[t.id] || "#64748b";
+                      const ozValue = ozData?.dailyProducts?.[d.key]?.[p.code]?.[t.id];
+                      const v = marketplace === "ozon" ? (ozValue == null ? null : { count: ozValue }) : rnpDayActivity(t, p, d.key, wbOrders); const fill = (p.rnp.fills || {})[`${t.id}:${d.key}`]; const col = t.id === "drr" ? "#2864A2" : t.id === "bloggers" ? "#7A3B94" : RNP_COLORS[t.id] || "#64748b";
                       const isTd = d.key === todayISO;
                       const arr = t.kind === "twoRow" ? ((p.rnp.entries || {})[`${t.id}:${d.key}`] || []) : [];
                       const allDone = arr.length > 0 && arr.every((e) => e.done);
@@ -10981,7 +10985,7 @@ function RnpOverview({ ozData, ozLoading, ozMsg, onRefreshOz, project, products 
                       const metricFill = t.id === "drr" ? "#DEEBFC" : t.kind === "wbOrders" ? (isTd ? "#9AF9D2" : "#D9FFF0") : t.id === "bloggers" ? "#F1DFF9" : col + "22";
                       const bg = fill || (v ? (t.kind === "twoRow" && !allDone ? "#EDF0F4" : metricFill) : "#fff");
                       const base = { background: bg, color: metricColor, textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderLeft: "1px solid " + (isTd ? "#1E2023" : "#E0E3EA"), borderRight: isTd ? "1px solid #1E2023" : undefined, borderBottom: "1px solid #E0E3EA" };
-                      if (t.kind === "wbOrders") return <td key={d.key} title={rnpWbTip(t, p, d.key) || t.label} style={base}>{cellTxt(t, v)}</td>;
+                      if (t.kind === "wbOrders") return <td key={d.key} title={marketplace === "ozon" ? t.label + " · Ozon FBO" : rnpWbTip(t, p, d.key) || t.label} style={base}>{cellTxt(t, v)}</td>;
                       if (t.kind === "singleCost") {
                         const ad = rnpAdDay(p, d.key);
                         if (t.id === "internal" && ad !== undefined) return <td key={d.key} title="Факт из WB (внутренняя реклама)" style={{ ...base, background: fill || (ad > 0 ? col + "22" : "#fff"), color: col }}>{ad > 0 ? Math.round(ad).toLocaleString("ru-RU") : ""}</td>;
