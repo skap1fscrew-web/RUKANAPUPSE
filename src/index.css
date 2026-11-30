@@ -72,3 +72,13 @@ body { margin: 0; }
   .allplugs-products-toolbar-actions { width: 100%; }
   .allplugs-products-toolbar-actions { margin-left: 0; justify-content: flex-start; }
 }
+
+/* Нейтральное оформление значений РНП. Контуры текущей даты остаются. */
+.allplugs-rnp-table tbody td {
+  background: #fff !important;
+  color: #1E2023 !important;
+}
+.allplugs-rnp-table tbody td input,
+.allplugs-rnp-table tbody td > span {
+  color: #1E2023 !important;
+}
