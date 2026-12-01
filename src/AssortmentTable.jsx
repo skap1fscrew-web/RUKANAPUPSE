@@ -1,5 +1,6 @@
 import { ozonEconomics } from "./lib/ozonEconomics";
 import { yandexEconomics } from "./lib/yandexEconomics";
+import { createPortal } from "react-dom";
 import { invokeFunction, isTimeweb } from "./lib/supabase";
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, memo, Fragment } from "react";
 import ReconciliationBoard from "./ReconciliationBoard";
@@ -3428,12 +3429,12 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
       {supplyMenu && (() => {
         const prod = products.find((x) => x.id === supplyMenu.productId);
         if (!prod) return null;
-        return (
+        return createPortal(
           <>
             <div className="fixed inset-0 z-[80]" onClick={() => setSupplyMenu(null)} />
-            <div className="fixed z-[81] w-60 overflow-hidden rounded-xl border border-neutral-200 bg-white p-1 shadow-xl" style={{ left: Math.max(8, Math.min(supplyMenu.x - 240, window.innerWidth - 248)), top: supplyMenu.y + 6 }}>
+            <div ref={node => { if (!node) return; const rect = node.getBoundingClientRect(); node.style.top = Math.max(8, Math.min(supplyMenu.y + 6, window.innerHeight - rect.height - 8)) + "px"; }} className="fixed z-[81] flex w-60 flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white p-1 shadow-xl" style={{ width: Math.min(240, window.innerWidth - 16), maxHeight: "calc(100dvh - 16px)", left: Math.max(8, Math.min(supplyMenu.x - 240, window.innerWidth - 248)), top: 8 }}>
               <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-400">Добавить в поставку</div>
-              <div className="max-h-64 overflow-auto">
+              <div className="min-h-0 max-h-64 overflow-auto overscroll-contain">
                 {(purchaseBatches || []).length === 0 && <div className="px-2.5 py-2 text-xs text-neutral-400">Партий ещё нет — создайте ниже.</div>}
                 {(purchaseBatches || []).map((b) => {
                   const has = (b.items || []).some((it) => it.productId === supplyMenu.productId);
@@ -3450,7 +3451,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
               <div className="my-1 h-px bg-neutral-100" />
               <button onClick={() => addBatchWithProduct(supplyMenu.productId)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-semibold text-neutral-700 hover:bg-neutral-50"><Plus size={14} className="text-neutral-400" /> Новая партия</button>
             </div>
-          </>
+          </>, document.body
         );
       })()}
 
