@@ -11124,9 +11124,9 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                 const trs = shownTasks.length ? shownTasks : [null];
                 return trs.map((t, ti) => (
                   <tr key={p.id + ":" + (t ? t.id : "none")} ref={node => {
-                    if (!node || !["orders", "orderSum", "internal"].includes(t?.id)) return;
-                    const isAdvertising = t.id === "internal";
-                    const counts = dayList.map(d => Math.max(0, Number(isAdvertising ? (marketplace === "ozon" ? ozAd?.dailyProducts?.[d.key]?.[p.code] : rnpInternalDay(t,p,d.key)) : (marketplace === "ozon" ? ozData?.dailyProducts?.[d.key]?.[p.code]?.orders : rnpDayActivity({id: "orders", kind: "wbOrders"}, p, d.key, wbOrders)?.count)) || 0));
+                    if (!node || !["orders", "orderSum", "internal", "drr"].includes(t?.id)) return;
+                    const isAdvertising = ["internal", "drr"].includes(t.id);
+                    const counts = dayList.map(d => Math.max(0, Number(t.id === "drr" ? (marketplace === "ozon" ? (ozData?.dailyProducts?.[d.key]?.[p.code]?.orderSum > 0 && ozAd?.dailyProducts?.[d.key]?.[p.code] != null ? ozAd.dailyProducts[d.key][p.code] / ozData.dailyProducts[d.key][p.code].orderSum * 100 : 0) : rnpDayActivity(t, p, d.key, wbOrders)?.count) : isAdvertising ? (marketplace === "ozon" ? ozAd?.dailyProducts?.[d.key]?.[p.code] : rnpInternalDay(t,p,d.key)) : (marketplace === "ozon" ? ozData?.dailyProducts?.[d.key]?.[p.code]?.orders : rnpDayActivity({id: "orders", kind: "wbOrders"}, p, d.key, wbOrders)?.count)) || 0));
                     const max = Math.max(0, ...counts);
                     const cells = Array.from(node.children).filter(cell => !cell.classList.contains("rnp-spacer")).slice(-dayList.length);
                     cells.forEach((cell, index) => {
