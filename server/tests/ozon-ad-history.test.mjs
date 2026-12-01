@@ -37,9 +37,10 @@ test('Ошибка новой статистики не добавляет ра�
 });
 
 test('Начальная загрузка использует готовый отчёт и добавляет кампанию без расходов, не меняя рекламу',async()=>{
- const values=new Map([['ozCfg',{perfId:'id3',perfSecret:'test'}],['ozAd',{dailyProducts:{'2026-11-30':{'01':123}},ad:{'2026-11-30':123}}],['ozAdDay:2026-11-30',{items:{'01':123},complete:true}],['ozAdSync',{phase:'done',nextAt:0,completedAt:Date.now(),today:'2026-12-01',segments:[{from:'2026-11-30',to:'2026-11-30'}],tasks:[{from:'2026-11-30',to:'2026-11-30',campaigns:['1']}],dailyRows:[{id:'1',date:'2026-11-30',moneySpent:'123',views:'100'},{id:'2',date:'2026-11-30',moneySpent:'0',views:'50'}]}]]);
+ const values=new Map([['ozCfg',{perfId:'id3',perfSecret:'test'}],['ozAd',{dailyProducts:{'2026-11-30':{'01':123}},ad:{'2026-11-30':123}}],['ozAdDay:2026-11-30',{items:{'01':123},complete:true}],['ozAdSync',{phase:'campaigns',reportIndex:0,nextAt:0,completedAt:Date.now(),today:'2026-12-01',segments:[{from:'2026-11-30',to:'2026-11-30'}],tasks:[{from:'2026-11-30',to:'2026-11-30',campaigns:['1']}],dailyRows:[{id:'1',date:'2026-11-30',moneySpent:'123',views:'100'},{id:'2',date:'2026-11-30',moneySpent:'0',views:'50'}]}]]);
  const pool={query:async(sql,params)=>{
   if(sql.startsWith('select value'))return {rows:values.has(params[0])?[{value:structuredClone(values.get(params[0]))}]:[]};
+  if(sql.includes("->>'phase'='done'"))return {rows:[{value:{...structuredClone(values.get('ozAdSync')),phase:'done'}}]};
   if(sql.includes('app_private.audit'))return {rows:[{meta:{uuid:'cached-report',task:{from:'2026-11-30',to:'2026-11-30',campaigns:['1']}}}]};
   if(sql.includes('stock_snapshots'))return {rows:[{payload:{products:[{offer_id:'01',sku:11}]}}]};
   if(sql.startsWith('insert')){values.set(params[0],JSON.parse(params[1]));return {rows:[]};}throw Error(sql);

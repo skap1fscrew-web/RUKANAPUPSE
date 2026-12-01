@@ -80,6 +80,10 @@ export async function advertisingTick(pool,project){
  let state=await read(pool,table,'ozAdSync');
  if(!state){const restored=await restoreAdvertising(pool,project);state={phase:'daily',restored,nextAt:0};}
  if(Date.now()<(state.nextAt||0))return;
+ if(!state.funnelVersion&&state.segments&&state.dailyRows&&!state.uuid&&state.reportIndex===0&&['dailyRead','campaigns','create'].includes(state.phase)){
+  const previous=(await pool.query("select new_value->'value' as value from app_private.audit where table_name=$1 and row_key='ozAdSync' and new_value->'value'->>'phase'='done' and new_value->'value'->>'funnelVersion' is null order by id desc limit 1",[table])).rows[0]?.value;
+  if(previous?.tasks?.length)state={...previous,phase:'funnelCampaigns',nextAt:state.nextAt};
+ }
  if(state.phase==='done'&&!state.funnelVersion)state.phase='funnelCampaigns';
  if(state.phase==='done'&&state.today===today&&Date.now()-state.completedAt<6*3600000)return;
  if(state.phase==='done')state={phase:'daily',nextAt:0,restored:state.restored};
