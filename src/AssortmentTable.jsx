@@ -10927,6 +10927,17 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const showFund = fundColumns[project] ?? true;
   const [rows, setRows] = useState(() => lsGet("rnp.ovRows.v6", [...lsGet("rnp.ovRows.v5", [...lsGet("rnp.ovRows.v4", [...lsGet("rnp.ovRows.v3", [...lsGet("rnp.ovRows.v2", [...lsGet("rnp.ovRows", ["orders", "bloggers", "razdachi"]), "stock"]), "ownStock"]), "logistics"]), "redemptionForecast"]), "inventoryCost"]));
   const [onlyData, setOnlyData] = useState(() => lsGet("rnp.ovOnly", true));
+  const [marketAvailability,setMarketAvailability]=useState({});
+  const [saleFilters,setSaleFilters]=useState({});
+  const saleScope=project+":"+marketplace;
+  const saleFilter=saleFilters[saleScope]??lsGet(saleScope+":rnp.saleFilter","all");
+  const availability=marketAvailability.project===project?marketAvailability.data?.[marketplace]:null;
+  const saleState=p=>availability?.items?.[p.code]?.state||"unknown";
+  useEffect(()=>{
+    const controller=new AbortController();
+    const load=()=>fetch(`/api/market-availability?${new URLSearchParams({project})}`,{credentials:"include",signal:controller.signal}).then(async r=>{if(!r.ok)throw Error("availability");return r.json();}).then(data=>setMarketAvailability({project,data})).catch(()=>{});
+    void load();const timer=setInterval(load,60000);return()=>{controller.abort();clearInterval(timer);};
+  },[project]);
   const [st, setSt] = useState("");
   const [pur, setPur] = useState(""); // фильтр по закупке (партии)
   const [rowsOpen, setRowsOpen] = useState(false);
@@ -11001,6 +11012,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
       || dayList.some((d) => (wbOrders[`${p.code || p.wb || ""}:${d.key}`] || wbOrders[`${p.wb}:${d.key}`] || 0) > 0);
   };
   const list = (products || []).filter((p) => p && !p.deletedAt && (marketplace === "ozon" || p.rnp))
+    .filter((p) => saleFilter === "all" || saleState(p) === saleFilter)
     .filter((p) => !st || p.status === st)
     .filter((p) => { if (!pur) return true; const bt = (purchaseBatches || []).find((x) => x.id === pur); return !!bt && (bt.items || []).some((it) => it.productId === p.id); })
     .filter((p) => !q.trim() || ((p.name || "") + " " + (p.code || "") + " " + (p.wb || "")).toLowerCase().includes(q.trim().toLowerCase()))
@@ -11071,6 +11083,15 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
             {statuses.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
           </select>
           <ChevronDown size={13} className={"pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 " + (st ? "text-orange-600" : "text-neutral-400")} />
+        </div>
+        <div className="relative">
+          <select aria-label="Товары на выбранном маркетплейсе" value={saleFilter} onChange={e=>{const value=e.target.value;if(value!=="all")setOnlyData(false);setSaleFilters(prev=>({...prev,[saleScope]:value}));lsSet(saleScope+":rnp.saleFilter",value);}} title={"Данные выбранного кабинета"+(availability?.checkedAt?" · обновлено "+new Date(availability.checkedAt).toLocaleString("ru-RU"):" · загрузка")+(availability?.stockCapturedAt?" · остатки WB на "+new Date(availability.stockCapturedAt).toLocaleString("ru-RU"):"")+(availability?.error?" · обновление временно недоступно; показаны сохранённые данные":"")+(availability?.definition?". "+availability.definition:"")} className={"h-8 cursor-pointer appearance-none rounded-lg border pl-2.5 pr-7 text-xs font-semibold focus:outline-none "+(saleFilter!=="all"?"border-neutral-300 bg-[#EDF0F4] text-[#1E2023]":"border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50")}>
+            <option value="all">На маркетплейсе: все</option>
+            <option value="sale">В продаже</option>
+            <option value="off">Не в продаже</option>
+            <option value="unknown">Статус неизвестен</option>
+          </select>
+          <ChevronDown size={13} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400" />
         </div>
         <button onClick={() => setOnlyData((v) => !v)} className={"inline-flex h-8 w-8 items-center justify-center rounded-lg transition " + (onlyData ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200")} title={onlyData ? "Показаны только товары с данными РНП — нажмите, чтобы показать все" : "Показывать только товары, у которых есть данные РНП"}>{onlyData ? <Eye size={15} /> : <EyeOff size={15} />}</button>
         {searchOpen || q ? (

@@ -134,6 +134,11 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
     }
     return json({days,window});
    }
+   if(path==='/api/market-availability'&&request.method==='GET') {
+    const project=url.searchParams.get('project');if(!['melori','droprise'].includes(project))throw new ApiError(400,'Некорректный проект');
+    const table=project==='melori'?'settings':'droprise_settings';
+    return json((await pool.query(`select value from ${table} where key='marketAvailability'`)).rows[0]?.value||{});
+   }
    if(path==='/api/stock-history'&&request.method==='GET') {
     const project=url.searchParams.get('project'),marketplace=url.searchParams.get('marketplace');
     const from=url.searchParams.get('from'),to=url.searchParams.get('to');

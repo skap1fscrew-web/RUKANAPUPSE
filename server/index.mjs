@@ -12,6 +12,7 @@ import {calculateCostDay} from './inventory-cost.mjs';
 import {startYandexStock} from './direct-stock.mjs';
 import {startRatingHistory} from './rating-history.mjs';
 import {startAdvertisingHistory} from './ozon-ad-history.mjs';
+import {startMarketAvailability} from './market-availability.mjs';
 const port=Number(process.env.PORT||3000), origin=process.env.APP_ORIGIN;
 if(!process.env.DATABASE_URL)throw new Error('Не задан DATABASE_URL');
 const tls=process.env.PGSSL==='true'?{rejectUnauthorized:true,...(process.env.PGSSLROOTCERT?{ca:await readFile(process.env.PGSSLROOTCERT,'utf8')}:{})}:undefined;
@@ -61,6 +62,7 @@ const stopStockHistory=await startStockHistory(pool,{enabled:process.env.APP_REA
 const stopYandexStock=process.env.APP_READ_ONLY!=='true'&&process.env.STOCK_HISTORY_ENABLED!=='false'?startYandexStock(pool):()=>{};
 const stopRatingHistory=process.env.APP_READ_ONLY!=='true'?startRatingHistory(pool):()=>{};
 const stopAdvertisingHistory=process.env.APP_READ_ONLY!=='true'&&process.env.AD_HISTORY_ENABLED!=='false'?startAdvertisingHistory(pool):()=>{};
+const stopMarketAvailability=process.env.APP_READ_ONLY!=='true'?startMarketAvailability(pool):()=>{};
 let costRunning=false;
 const costTimer=setInterval(async()=>{
  if(costRunning||process.env.APP_READ_ONLY==='true')return;
@@ -71,4 +73,4 @@ const costTimer=setInterval(async()=>{
 const stopPriceHistory=await startPriceHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.PRICE_HISTORY_ENABLED!=='false'});
 const stopLogisticsHistory=await startLogisticsHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.LOGISTICS_HISTORY_ENABLED!=='false'});
 const stopRedemptionHistory=await startRedemptionHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.REDEMPTION_HISTORY_ENABLED!=='false'});
-for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{clearInterval(timer);stopStockHistory();stopPriceHistory();stopLogisticsHistory();stopRedemptionHistory();server.close(async()=>{await pool.end();process.exit(0);});});
+for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{clearInterval(timer);stopMarketAvailability();stopStockHistory();stopPriceHistory();stopLogisticsHistory();stopRedemptionHistory();server.close(async()=>{await pool.end();process.exit(0);});});
