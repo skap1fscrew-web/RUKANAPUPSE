@@ -65,6 +65,19 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
     let value;try{value=await fetchOzonCommission(cfg,offers);}catch{throw new ApiError(502,'Не удалось получить комиссию FBO Ozon');}
     tariffCache.set(cacheKey,{time:Date.now(),value});return json(value);
    }
+   if(path==='/api/yandex-connection'&&request.method==='GET') {
+    const project=url.searchParams.get('project');
+    if(!['melori','droprise'].includes(project))throw new ApiError(400,'Некорректный проект');
+    const table=project==='melori'?'settings':'droprise_settings';
+    const cfg=(await pool.query(`select value from ${table} where key='ymCfg'`)).rows[0]?.value;
+    if(!cfg?.apiKey)return json({connected:false,campaigns:[]});
+    const ids=project==='droprise'?[149301840,149262353,149262707]:[];
+    const response=await fetch('https://api.partner.market.yandex.ru/v2/campaigns',{headers:{'Api-Key':cfg.apiKey},signal:AbortSignal.timeout(20000)});
+    if(!response.ok)throw new ApiError(502,'Не удалось проверить доступ к Яндекс Маркету');
+    const data=await response.json();
+    const campaigns=(data.campaigns||[]).filter(c=>ids.includes(c.id)&&c.clientId===330876903).map(c=>({id:c.id,name:c.domain,model:c.placementType}));
+    return json({connected:campaigns.length===ids.length&&ids.length>0,hasKey:true,businessId:cfg.businessId,campaigns,checkedAt:new Date().toISOString()});
+   }
    if(path==='/api/yandex-commission'&&request.method==='GET') {
     const project=url.searchParams.get('project'),code=url.searchParams.get('code'),price=Number(url.searchParams.get('price'));
     if(!['melori','droprise'].includes(project)||!code||code.length>100||!(price>0))throw new ApiError(400,'Некорректный товар или цена');

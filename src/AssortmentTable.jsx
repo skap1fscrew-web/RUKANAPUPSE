@@ -11892,6 +11892,16 @@ function StrategyBoard({ strategy, onChange, onCreateTask, onOpenTask, template,
 function SettingsModal({ upsertSetting, project = "melori", tgLinks = {}, tgBot = "", saveTgBot, myProfileId = null, statuses, setStatuses, defaultTasks, setDefaultTasks, taskLabels, setTaskLabels, taskTags, setTaskTags, taskTriggers = [], setTaskTriggers, cycleTriggers = [], setCycleTriggers, opTypes, setOpTypes, subjects, setSubjects, prodCycle, setProdCycle, taskPeople = [], unitConst, setUnitConst, initialTab, navCfg, setNavCfg, mq, setMq, uiZoom, setUiZoom, wbApiKey, setWbApiKey, onFetchWb, wbAdKey, setWbAdKey, onFetchAd, adLoading, adMsg, ozCfg = {}, setOzCfg, onFetchOz, ozLoading = false, ozMsg = "", msCfg = {}, setMsCfg, onFetchMs, msLoading = false, msMsg = "", msData = null, onClose }) {
   const [tab, setTab] = useState(() => (initialTab === "wbapi" || initialTab === "oz" || initialTab === "tg" ? "integr" : initialTab || "statuses"));
   const [intg, setIntg] = useState(() => (initialTab === "oz" ? "oz" : initialTab === "tg" ? "tg" : "wb")); // раздел «Интеграции»: wb | oz | tg
+  const [ymConnection, setYmConnection] = useState(null);
+  const [ymChecking, setYmChecking] = useState(false);
+  const [ymError, setYmError] = useState("");
+  const checkYmConnection = async () => {
+    setYmChecking(true); setYmError("");
+    try { const response = await fetch(`/api/yandex-connection?${new URLSearchParams({project})}`, {credentials: "include"}); const data = await response.json(); if (!response.ok) throw new Error(data.error || "Не удалось проверить подключение"); setYmConnection(data); }
+    catch(error) { setYmError(error.message); }
+    finally { setYmChecking(false); }
+  };
+  useEffect(() => { if (intg === "ym") { setYmConnection(null); checkYmConnection(); } }, [intg, project]);
   const [trgOpen, setTrgOpen] = useState({}); // какие правила триггеров раскрыты
   const toggleTrgOpen = (id) => setTrgOpen((o) => ({ ...o, [id]: !o[id] }));
 
@@ -12074,11 +12084,11 @@ function SettingsModal({ upsertSetting, project = "melori", tgLinks = {}, tgBot 
                   </button>
                 ))}
                 {[["ЯМ", "Яндекс Маркет", "#f59e0b"]].map(([sh, nm, bg]) => (
-                  <div key={sh} className="mb-1.5 flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-bold text-neutral-400 opacity-70">
+                  <button key={sh} onClick={() => setIntg("ym")} className="mb-1.5 flex w-full items-center gap-2.5 rounded-xl bg-white px-3 py-2.5 text-left text-sm font-bold text-neutral-700">
                     <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[11px] font-extrabold text-white" style={{ background: bg }}>{sh}</span>
                     <span className="min-w-0 flex-1 truncate">{nm}</span>
-                    <span className="rounded-full bg-neutral-200 px-2 py-0.5 text-[11px] font-extrabold text-neutral-500">скоро</span>
-                  </div>
+                    <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-semibold text-neutral-500">{ymConnection?.connected ? "подключено" : "API"}</span>
+                  </button>
                 ))}
               </div>
             );
@@ -12088,8 +12098,8 @@ function SettingsModal({ upsertSetting, project = "melori", tgLinks = {}, tgBot 
             const M = { wb: ["Wildberries", "Заказы, выкупы, остатки, в пути и реклама. Данные попадают в РНП и сводку.", "linear-gradient(135deg,#cb11ab,#481173)", "WB"], oz: ["Озон", "Заказы, остатки, возвраты и реклама (Performance). Данные попадают в сводку.", "#005bff", "Oz"], tg: ["Telegram-бот", "Поручения, напоминания о сроках и создание задач из чата.", "#2481cc", "TG"], ms: ["МойСклад", "Остатки по складам и размерам, себестоимость. Основа для плитки «Остатки» и агента по остаткам.", "#16a34a", "МС"] }[intg];
             return (
               <div className="mb-5 flex items-start gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-extrabold text-white" style={{ background: M[2] }}>{M[3]}</span>
-                <div><h3 className="text-xl font-extrabold text-neutral-900">{M[0]}</h3><p className="text-[13px] text-neutral-500">{M[1]}</p></div>
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-extrabold text-white" style={{ background: M?.[2] || "#f59e0b" }}>{M?.[3] || "ЯМ"}</span>
+                <div><h3 className="text-xl font-extrabold text-neutral-900">{M?.[0] || "Яндекс Маркет"}</h3><p className="text-[13px] text-neutral-500">{M?.[1] || "Подключение магазинов и проверка доступа к API."}</p></div>
               </div>
             );
           })()}
@@ -12559,6 +12569,15 @@ function SettingsModal({ upsertSetting, project = "melori", tgLinks = {}, tgBot 
               </div>
             </>
           )}
+          {tab === "integr" && intg === "ym" && <div className="space-y-4">
+            <h3 className="text-xl font-bold">Яндекс Маркет</h3>
+            <p className="text-sm text-[#636877]">Магазины ИП Москвин · проект Дропрайс</p>
+            <div className="rounded-xl bg-[#EDF0F4] p-4 text-sm">{ymChecking ? "Проверяем доступ…" : ymError || (ymConnection?.connected ? "✓ Подключено · доступ к трём магазинам подтверждён" : "Подключение не настроено")}</div>
+            <label className="block text-xs text-[#636877]">API-ключ<input type="password" readOnly value={ymConnection?.hasKey ? "ключ сохранён на сервере" : ""} placeholder="Ключ не задан" className="mt-1 block w-full rounded-lg border border-neutral-200 px-3 py-2" /></label>
+            <div className="space-y-2">{ymConnection?.campaigns?.map(c => <div key={c.id} className="flex items-center justify-between rounded-lg border border-neutral-100 p-3"><span className="text-sm font-semibold">{c.name}</span><span className="text-xs text-[#636877]">{c.model} · {c.id}</span></div>)}</div>
+            <button onClick={checkYmConnection} disabled={ymChecking} className="rounded-lg bg-[#1E2023] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Проверить подключение</button>
+            {ymConnection?.checkedAt && <p className="text-xs text-[#636877]">Проверено {new Date(ymConnection.checkedAt).toLocaleString("ru-RU")}</p>}
+          </div>}
           {tab === "integr" && intg === "ms" && (
             <>
               <p className="mb-1 text-xs text-neutral-400">Токен: МойСклад → Настройки → Безопасность → Токены → «Создать токен» (доступ на чтение достаточно). Токен хранится в настройках сервиса и виден только команде.</p>
