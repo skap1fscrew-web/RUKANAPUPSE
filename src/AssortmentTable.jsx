@@ -10976,7 +10976,8 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
     const confirmedValue = own ? snapshot?.ownItems?.[key]?.quantity : snapshot?.items?.[key];
     const historical = inventoryHistory.scope === inventoryScope ? inventoryHistory.days?.[day] : null;
     if (confirmedValue == null && historical) return {value:historical.stock?.[own ? "own" : marketplace]?.[String(p.code)],uncertain:true,capturedAt:historical.calculatedAt,source:historical.source};
-    return {value: own ? snapshot?.ownItems?.[key]?.quantity : snapshot?.items?.[key], reserved: snapshot?.ownItems?.[key]?.reserved, available: snapshot?.ownItems?.[key]?.available, capturedAt: snapshot?.capturedAt};
+    const preliminary = snapshot?.capturedAt && Date.parse(snapshot.capturedAt) < Date.parse(day + "T20:59:00Z");
+    return {value: own ? snapshot?.ownItems?.[key]?.quantity : snapshot?.items?.[key], reserved: snapshot?.ownItems?.[key]?.reserved, available: snapshot?.ownItems?.[key]?.available, capturedAt: snapshot?.capturedAt, uncertain:preliminary, source:preliminary ? "Предварительный снимок API от " + new Date(snapshot.capturedAt).toLocaleString("ru-RU") + ". Получен раньше окончательной фиксации остатков" : undefined};
   };
   const fmtRange = (a, b) => { const f = (d) => d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }); return f(a) + " – " + f(b); };
   const dow = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
@@ -11184,7 +11185,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                       if (t.kind === "stock") {
                         const own = t.id === "ownStock";
                         const {value, reserved, available, capturedAt, uncertain, source} = stockDay(p, d.key, own);
-                        if(uncertain) return <td key={d.key} data-uncertain="true" title={`${source}. Восстановленный учётный остаток на ${d.key}; фактический снимок площадки отсутствует. Наш склад — физический склад МоегоСклада, не доступность FBS.`} style={{padding:0,height:27,textAlign:"center",fontWeight:600,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value==null?"—":Number(value).toLocaleString("ru-RU")}</td>;
+                        if(uncertain) return <td key={d.key} data-uncertain="true" title={`${source}. Неподтверждённое значение на ${d.key}. ${reserved == null && own ? "Наш склад восстановлен по физическому складу МоегоСклада; это не доступность FBS." : ""}`} style={{padding:0,height:27,textAlign:"center",fontWeight:600,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value==null?"—":Number(value).toLocaleString("ru-RU")}</td>;
                         const title = stockError || (value == null ? "Нет сохранённого снимка для товара на эту дату" : (own ? `Наш склад по FBS Ozon: всего ${value}, в резерве ${reserved}, доступно ${available}. Снимок ${new Date(capturedAt).toLocaleString("ru-RU")}` : `Доступно на складах ${marketplace === "wb" ? "WB" : "Ozon"}, шт. Снимок ${new Date(capturedAt).toLocaleString("ru-RU")}`));
                         return <td key={d.key} title={title} style={{background: value == null ? "#fff" : "#EDF0F4", color: "#636877", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>{value == null ? "—" : Number(value).toLocaleString("ru-RU")}</td>;
                       }
