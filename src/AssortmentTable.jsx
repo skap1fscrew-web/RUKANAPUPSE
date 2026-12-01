@@ -11005,6 +11005,14 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
     const preliminary = snapshot?.capturedAt && Date.parse(snapshot.capturedAt) < Date.parse(day + "T20:59:00Z");
     return {value: own ? snapshot?.ownItems?.[key]?.quantity : snapshot?.items?.[key], reserved: snapshot?.ownItems?.[key]?.reserved, available: snapshot?.ownItems?.[key]?.available, capturedAt: snapshot?.capturedAt, uncertain:preliminary, source:preliminary ? "Предварительный снимок API от " + new Date(snapshot.capturedAt).toLocaleString("ru-RU") + ". Получен раньше окончательной фиксации остатков" : undefined};
   };
+  const buyerMetric = (p, day) => {
+    const snapshot=buyerHistory.scope===stockScope&&day<=todayISO?buyerHistory.days?.[day]:null;
+    const item=snapshot?.items?.[p.code],orderDay=ozData?.dailyProducts?.[day]?.[p.code],expected=orderDay?.orders;
+    const aligned=expected==null||expected===item?.units;
+    const after=item?.complete&&aligned?item.priceAfter:null;
+    const before=orderDay?.orders>0&&orderDay.orderSum!=null?orderDay.orderSum/orderDay.orders:null;
+    return {snapshot,item,aligned,after,before,discount:before>0&&after!=null?(before-after)/before*100:null};
+  };
   const fmtRange = (a, b) => { const f = (d) => d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }).replace(/\./g, ""); return f(a) + " – " + f(b); };
   const dow = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
   const statusColor = (name) => (statuses.find((x) => x.name === name) || {}).color || "#a3a3a3";
@@ -11154,14 +11162,15 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                 const trs = shownTasks.length ? shownTasks : [null];
                 return trs.map((t, ti) => (
                   <tr key={p.id + ":" + (t ? t.id : "none")} ref={node => {
-                    if (!node || !["orders", "orderSum", "internal", "drr"].includes(t?.id)) return;
+                    if (!node || !["orders", "orderSum", "internal", "drr", "priceDisc"].includes(t?.id)) return;
                     const isAdvertising = ["internal", "drr"].includes(t.id);
-                    const counts = dayList.map(d => Math.max(0, Number(t.id === "drr" ? (marketplace === "ozon" ? (ozData?.dailyProducts?.[d.key]?.[p.code]?.orderSum > 0 && ozAd?.dailyProducts?.[d.key]?.[p.code] != null ? ozAd.dailyProducts[d.key][p.code] / ozData.dailyProducts[d.key][p.code].orderSum * 100 : 0) : rnpDayActivity(t, p, d.key, wbOrders)?.count) : isAdvertising ? (marketplace === "ozon" ? ozAd?.dailyProducts?.[d.key]?.[p.code] : rnpInternalDay(t,p,d.key)) : (marketplace === "ozon" ? ozData?.dailyProducts?.[d.key]?.[p.code]?.orders : rnpDayActivity({id: "orders", kind: "wbOrders"}, p, d.key, wbOrders)?.count)) || 0));
+                    const isDiscount = t.id === "priceDisc";
+                    const counts = dayList.map(d => Math.max(0, Number(isDiscount ? (marketplace === "ozon" ? buyerMetric(p,d.key).discount : rnpDayActivity(t,p,d.key,wbOrders)?.count) : t.id === "drr" ? (marketplace === "ozon" ? (ozData?.dailyProducts?.[d.key]?.[p.code]?.orderSum > 0 && ozAd?.dailyProducts?.[d.key]?.[p.code] != null ? ozAd.dailyProducts[d.key][p.code] / ozData.dailyProducts[d.key][p.code].orderSum * 100 : 0) : rnpDayActivity(t, p, d.key, wbOrders)?.count) : isAdvertising ? (marketplace === "ozon" ? ozAd?.dailyProducts?.[d.key]?.[p.code] : rnpInternalDay(t,p,d.key)) : (marketplace === "ozon" ? ozData?.dailyProducts?.[d.key]?.[p.code]?.orders : rnpDayActivity({id: "orders", kind: "wbOrders"}, p, d.key, wbOrders)?.count)) || 0));
                     const max = Math.max(0, ...counts);
                     const cells = Array.from(node.children).filter(cell => !cell.classList.contains("rnp-spacer")).slice(-dayList.length);
                     cells.forEach((cell, index) => {
-                      cell.classList.add(isAdvertising ? "rnp-ad-heat" : "rnp-order-heat");
-                      cell.style.setProperty("--order-heat", `rgba(${isAdvertising ? "176, 144, 239" : "0, 245, 160"}, ${max > 0 ? counts[index] / max : 0})`);
+                      cell.classList.add(isDiscount ? "rnp-discount-heat" : isAdvertising ? "rnp-ad-heat" : "rnp-order-heat");
+                      cell.style.setProperty("--order-heat", `rgba(${isDiscount ? "255, 171, 148" : isAdvertising ? "176, 144, 239" : "0, 245, 160"}, ${max > 0 ? counts[index] / max : 0})`);
                     });
                   }} className={(ti === trs.length - 1 ? "rnp-product-end " : "") + (focusId && focusId !== p.id && list.some((x) => x.id === focusId) ? "rnp-dim" : "")}>
                     {ti === 0 && (
@@ -11235,13 +11244,8 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                         return <td key={d.key} title={title} style={{background: value == null ? "#fff" : "#EDF0F4", color: "#636877", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>{value == null ? "—" : Number(value).toLocaleString("ru-RU")}</td>;
                       }
                       if (marketplace === "ozon" && ["priceAfter", "priceDisc"].includes(t.id)) {
-                        const snapshot=buyerHistory.scope===stockScope&&d.key<=todayISO?buyerHistory.days?.[d.key]:null;
-                        const item=snapshot?.items?.[p.code],expected=ozData?.dailyProducts?.[d.key]?.[p.code]?.orders;
-                        const aligned=expected==null||expected===item?.units;
-                        const after=item?.complete&&aligned?item.priceAfter:null;
-                        const orderDay=ozData?.dailyProducts?.[d.key]?.[p.code];
-                        const before=orderDay?.orders>0&&orderDay.orderSum!=null?orderDay.orderSum/orderDay.orders:null;
-                        const value=t.id==="priceDisc"?(before>0&&after!=null?(before-after)/before*100:null):after;
+                        const {snapshot,item,aligned,after,before,discount}=buyerMetric(p,d.key);
+                        const value=t.id==="priceDisc"?discount:after;
                         const title=t.id==="priceDisc"?(value!=null?`Скидка МП: (${before.toLocaleString("ru-RU",{maximumFractionDigits:2})} − ${after.toLocaleString("ru-RU",{maximumFractionDigits:2})}) / ${before.toLocaleString("ru-RU",{maximumFractionDigits:2})} × 100%`:"Для скидки МП нужны обе цены за день и положительная цена до СПП"):value!=null?`Цена покупателя Ozon FBO + FBS: ${(item.sumCents/100).toLocaleString("ru-RU")} ₽ / ${item.units} шт. FBO: ${item.schemas?.fbo||0}, FBS: ${item.schemas?.fbs||0}. Обновлено ${new Date(snapshot.capturedAt).toLocaleString("ru-RU")}`:d.key>todayISO?"Будущая дата":!aligned?"Количество заказов обновилось; ожидается обновление цен покупателя":item?`Цена покупателя получена для ${item.pricedUnits} из ${item.units} шт.; ожидаются полные данные в рублях`:snapshot?"Нет заказов с ценой покупателя за этот день":"Цены покупателя загружаются в фоне";
                         return <td key={d.key} title={title} style={{textAlign:"center",fontWeight:600,fontSize:12,height:27,padding:0,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value==null?"—":Number(value).toLocaleString("ru-RU",{maximumFractionDigits:0})+(t.id==="priceDisc"?"%":"")}</td>;
                       }
