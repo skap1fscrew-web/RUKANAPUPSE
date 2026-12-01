@@ -11027,14 +11027,14 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
     <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white text-[#1E2023]">
       <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-xs">
         <h2 className="mr-4 text-sm font-semibold text-[#1E2023]">РНП</h2>
-        <div role="group" aria-label="Площадка РНП" className="mr-2 inline-flex h-8 items-stretch rounded-lg bg-[#EDF0F4] p-0.5">{[["wb", "ВБ"], ["ozon", "Ozon"]].map(([id, label]) => <button key={id} aria-pressed={marketplace === id} onClick={() => switchMarketplace(id)} className="flex items-center rounded-md px-3 text-xs font-semibold transition" style={marketplace === id ? { background: id === "wb" ? "#74477F" : "#4C80BC", color: "white" } : { color: "#636877" }}>{label}</button>)}</div>
-        <div className="inline-flex items-center gap-1 rounded-lg bg-[#EDF0F4] p-0.5">
-          <button onClick={() => setEndOff((o) => o - 7)} title="Неделей раньше" className="flex h-7 w-8 items-center justify-center rounded-md bg-white text-[#636877] transition hover:bg-neutral-50"><ChevronLeft size={16} /></button>
-          <span className="flex h-7 items-center rounded-md px-2 text-xs font-semibold text-[#636877]">{fmtRange(start, end)}</span>
-          <button onClick={() => setEndOff((o) => o + 7)} title="Неделей позже" className="flex h-7 w-8 items-center justify-center rounded-md bg-white text-[#636877] transition hover:bg-neutral-50"><ChevronRight size={16} /></button>
+        <div role="group" aria-label="Площадка РНП" className="mr-2 inline-flex h-[28.8px] items-stretch rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">{[["wb", "ВБ"], ["ozon", "Ozon"]].map(([id, label]) => <button key={id} aria-pressed={marketplace === id} onClick={() => switchMarketplace(id)} className="flex items-center rounded-md px-3 text-xs font-semibold transition" style={marketplace === id ? { background: id === "wb" ? "#74477F" : "#4C80BC", color: "white" } : { color: "#636877" }}>{label}</button>)}</div>
+        <div className="inline-flex items-center gap-1 rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">
+          <button onClick={() => setEndOff((o) => o - 7)} title="Неделей раньше" className="flex h-[25.2px] w-8 items-center justify-center rounded-md bg-white text-[#636877] transition hover:bg-neutral-50"><ChevronLeft size={16} /></button>
+          <span className="flex h-[25.2px] items-center rounded-md px-2 text-xs font-semibold text-[#636877]">{fmtRange(start, end)}</span>
+          <button onClick={() => setEndOff((o) => o + 7)} title="Неделей позже" className="flex h-[25.2px] w-8 items-center justify-center rounded-md bg-white text-[#636877] transition hover:bg-neutral-50"><ChevronRight size={16} /></button>
         </div>
-        <button onClick={() => setEndOff(0)} className="inline-flex h-8 items-center rounded-lg bg-[#EDF0F4] px-3 text-xs font-semibold text-[#636877] hover:bg-neutral-200">Сегодня</button>
-        {marketplace === "ozon" && <button onClick={onRefreshOz} disabled={ozLoading} title={ozMsg || (ozData?.updatedAt ? "Ozon FBO + FBS. Обновлено " + new Date(ozData.updatedAt).toLocaleString("ru-RU") : "Загрузить заказы Ozon FBO + FBS")} className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877]"><Repeat size={15} className={ozLoading ? "animate-spin" : ""} /></button>}
+        <button onClick={() => setEndOff(0)} className="inline-flex h-[28.8px] items-center rounded-lg bg-[#EDF0F4] px-3 text-xs font-semibold text-[#636877] hover:bg-neutral-200">Сегодня</button>
+        {marketplace === "ozon" && <button onClick={onRefreshOz} disabled={ozLoading} title={ozMsg || (ozData?.updatedAt ? "Ozon FBO + FBS. Обновлено " + new Date(ozData.updatedAt).toLocaleString("ru-RU") : "Загрузить заказы Ozon FBO + FBS")} className="flex h-[28.8px] w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877]"><Repeat size={15} className={ozLoading ? "animate-spin" : ""} /></button>}
         {fundPop && (() => {
           const p = products.find((x) => x.id === fundPop.pid); if (!p) return null;
           const funds = p.rnp.funds || [];
@@ -11071,21 +11071,21 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
         <span className="ml-auto" />
         <div className="relative">
           <Box size={14} className={"pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 " + (pur ? "text-orange-600" : "text-neutral-400")} />
-          <select value={pur} onChange={(e) => setPur(e.target.value)} title="Показать только товары выбранной закупки" className={"h-8 max-w-[210px] cursor-pointer appearance-none rounded-lg border pl-8 pr-7 text-xs font-semibold focus:outline-none " + (pur ? "border-orange-300 bg-orange-50 text-orange-700" : "border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50")}>
+          <select value={pur} onChange={(e) => setPur(e.target.value)} title="Показать только товары выбранной закупки" className={"h-[28.8px] max-w-[210px] cursor-pointer appearance-none rounded-lg border pl-8 pr-7 text-xs font-semibold focus:outline-none " + (pur ? "border-orange-300 bg-orange-50 text-orange-700" : "border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50")}>
             <option value="">Закупка: все</option>
             {(purchaseBatches || []).filter((x) => x && !x.deletedAt).map((x) => <option key={x.id} value={x.id}>{x.name || "Без названия"}</option>)}
           </select>
           <ChevronDown size={13} className={"pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 " + (pur ? "text-orange-600" : "text-neutral-400")} />
         </div>
         <div className="relative">
-          <select value={st} onChange={(e) => setSt(e.target.value)} className={"h-8 cursor-pointer appearance-none rounded-lg border pl-2.5 pr-7 text-xs font-semibold focus:outline-none " + (st ? "border-orange-300 bg-orange-50 text-orange-700" : "border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50")}>
+          <select value={st} onChange={(e) => setSt(e.target.value)} className={"h-[28.8px] cursor-pointer appearance-none rounded-lg border pl-2.5 pr-7 text-xs font-semibold focus:outline-none " + (st ? "border-orange-300 bg-orange-50 text-orange-700" : "border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50")}>
             <option value="">Статус: все</option>
             {statuses.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
           </select>
           <ChevronDown size={13} className={"pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 " + (st ? "text-orange-600" : "text-neutral-400")} />
         </div>
         <div className="relative">
-          <select aria-label="Товары на выбранном маркетплейсе" value={saleFilter} onChange={e=>{const value=e.target.value;if(value!=="all")setOnlyData(false);setSaleFilters(prev=>({...prev,[saleScope]:value}));lsSet(saleScope+":rnp.saleFilter",value);}} title={"Данные выбранного кабинета"+(availability?.checkedAt?" · обновлено "+new Date(availability.checkedAt).toLocaleString("ru-RU"):" · загрузка")+(availability?.stockCapturedAt?" · остатки WB на "+new Date(availability.stockCapturedAt).toLocaleString("ru-RU"):"")+(availability?.error?" · обновление временно недоступно; показаны сохранённые данные":"")+(availability?.definition?". "+availability.definition:"")} className={"h-8 cursor-pointer appearance-none rounded-lg border pl-2.5 pr-7 text-xs font-semibold focus:outline-none "+(saleFilter!=="all"?"border-neutral-300 bg-[#EDF0F4] text-[#1E2023]":"border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50")}>
+          <select aria-label="Товары на выбранном маркетплейсе" value={saleFilter} onChange={e=>{const value=e.target.value;if(value!=="all")setOnlyData(false);setSaleFilters(prev=>({...prev,[saleScope]:value}));lsSet(saleScope+":rnp.saleFilter",value);}} title={"Данные выбранного кабинета"+(availability?.checkedAt?" · обновлено "+new Date(availability.checkedAt).toLocaleString("ru-RU"):" · загрузка")+(availability?.stockCapturedAt?" · остатки WB на "+new Date(availability.stockCapturedAt).toLocaleString("ru-RU"):"")+(availability?.error?" · обновление временно недоступно; показаны сохранённые данные":"")+(availability?.definition?". "+availability.definition:"")} className={"h-[28.8px] cursor-pointer appearance-none rounded-lg border pl-2.5 pr-7 text-xs font-semibold focus:outline-none "+(saleFilter!=="all"?"border-neutral-300 bg-[#EDF0F4] text-[#1E2023]":"border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50")}>
             <option value="all">На маркетплейсе: все</option>
             <option value="sale">В продаже</option>
             <option value="off">Не в продаже</option>
@@ -11093,18 +11093,18 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
           </select>
           <ChevronDown size={13} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400" />
         </div>
-        <button onClick={() => setOnlyData((v) => !v)} className={"inline-flex h-8 w-8 items-center justify-center rounded-lg transition " + (onlyData ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200")} title={onlyData ? "Показаны только товары с данными РНП — нажмите, чтобы показать все" : "Показывать только товары, у которых есть данные РНП"}>{onlyData ? <Eye size={15} /> : <EyeOff size={15} />}</button>
+        <button onClick={() => setOnlyData((v) => !v)} className={"inline-flex h-[28.8px] w-8 items-center justify-center rounded-lg transition " + (onlyData ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200")} title={onlyData ? "Показаны только товары с данными РНП — нажмите, чтобы показать все" : "Показывать только товары, у которых есть данные РНП"}>{onlyData ? <Eye size={15} /> : <EyeOff size={15} />}</button>
         {searchOpen || q ? (
-          <div className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#EDF0F4] px-2.5" style={{ width: 190 }}>
+          <div className="inline-flex h-[28.8px] items-center gap-1.5 rounded-lg bg-[#EDF0F4] px-2.5" style={{ width: 190 }}>
             <Search size={14} className="shrink-0 text-neutral-400" />
             <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onBlur={() => { if (!q.trim()) setSearchOpen(false); }} onKeyDown={(e) => { if (e.key === "Escape") { setQ(""); setSearchOpen(false); } }} placeholder="Поиск по товару…" className="min-w-0 flex-1 border-0 bg-transparent p-0 text-xs text-neutral-800 outline-none placeholder:text-neutral-400" />
             <button onClick={() => { setQ(""); setSearchOpen(false); }} className="shrink-0 text-neutral-300 hover:text-neutral-600" title="Очистить"><X size={14} /></button>
           </div>
         ) : (
-          <button onClick={() => setSearchOpen(true)} title="Поиск по товару" className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200"><Search size={15} /></button>
+          <button onClick={() => setSearchOpen(true)} title="Поиск по товару" className="inline-flex h-[28.8px] w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200"><Search size={15} /></button>
         )}
         <div className="relative">
-          <button onClick={() => setRowsOpen((o) => !o)} title="Настройка строк РНП" className={"flex h-8 w-8 items-center justify-center rounded-lg transition " + (rowsOpen ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200")}>
+          <button onClick={() => setRowsOpen((o) => !o)} title="Настройка строк РНП" className={"flex h-[28.8px] w-8 items-center justify-center rounded-lg transition " + (rowsOpen ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200")}>
             <Settings2 size={15} />
           </button>
           {rowsOpen && (<><div className="fixed inset-0 z-40" onClick={() => setRowsOpen(false)} />
