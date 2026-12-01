@@ -2665,14 +2665,14 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
               <Trash2 size={16} />
             </button>
             )}
-            <button onClick={() => { setSettingsTab("statuses"); setSettingsOpen(true); }} title="Настройки" className="rounded-xl inline-flex h-[42px] items-center gap-1.5 border border-neutral-200 bg-white px-3.5 text-sm font-medium text-neutral-700 hover:bg-neutral-50">
+            <button onClick={() => { setSettingsTab("statuses"); setSettingsOpen(true); }} title="Настройки" className="rounded-xl inline-flex h-[42px] items-center gap-1.5 border-[0.5px] border-neutral-200 bg-white px-3.5 text-sm font-semibold text-[#636877] hover:bg-neutral-50">
               <Settings2 size={15} /> Настройки
             </button>
             <ProjectSwitch project={project} onChange={switchProject} disabled={switchingProject || !loaded} />
         <div className="relative">
-          <button onClick={() => setProfileMenuOpen((v) => !v)} className="inline-flex h-[42px] items-center gap-2 rounded-xl border border-neutral-200 bg-white pl-1.5 pr-3 hover:bg-neutral-50">
+          <button onClick={() => setProfileMenuOpen((v) => !v)} className="inline-flex h-[42px] items-center gap-2 rounded-xl border-[0.5px] border-neutral-200 bg-white pl-1.5 pr-3 hover:bg-neutral-50">
             <PersonAvatar p={myProfile} size={28} />
-            <span className="text-sm font-medium text-neutral-800">{myProfile ? profileLabel(myProfile) : "Профиль"}</span>
+            <span className="text-sm font-semibold text-[#636877]">{myProfile ? profileLabel(myProfile) : "Профиль"}</span>
             <ChevronDown size={13} className="text-neutral-400" />
           </button>
           {profileMenuOpen && (
