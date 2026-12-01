@@ -10911,7 +10911,7 @@ function SummaryTab({ products = [], wbOrders = {}, way = null, wayLoading = fal
 // Порядок метрик в обзоре и настройках РНП. Дополнительные строки идут после основных.
 const RNP_OV_DEFAULT_ROWS = [
   "orders", "orderSum", "priceBefore", "priceAfter", "priceDisc",
-  "internal", "drr", "adViews", "adClicks", "adOrders", "adCtr",
+  "internal", "drr", "adViews", "adClicks", "adCtr",
   "stock", "ownStock", "inventoryCost", "logistics", "rating",
   "redemptionForecast", "sales",
 ];
@@ -11022,7 +11022,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const fmtRange = (a, b) => { const f = (d) => d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }).replace(/\./g, ""); return f(a) + " – " + f(b); };
   const dow = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
   const statusColor = (name) => (statuses.find((x) => x.name === name) || {}).color || "#a3a3a3";
-  const availableTasks = [{ id: "stock", label: "Остаток на складе", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, { id: "inventoryCost", label: "Себестоимость", kind: "inventoryCost" }, { id: "rating", label: "Рейтинг", kind: "rating" }, { id: "logistics", label: "Средняя логистика", kind: "logistics" }, { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" }, ...RNP_TASKS.flatMap(t => t.id === "internal" && marketplace === "ozon" ? [{id:"adViews",label:"Показы РК",kind:"adFunnel"},{id:"adClicks",label:"Клики РК",kind:"adFunnel"},{id:"adOrders",label:"Заказы РК",kind:"adFunnel"},{id:"adCtr",label:"CTR",kind:"adFunnel"},t] : [t])];
+  const availableTasks = [{ id: "stock", label: "Остаток на складе", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, { id: "inventoryCost", label: "Себестоимость", kind: "inventoryCost" }, { id: "rating", label: "Рейтинг", kind: "rating" }, { id: "logistics", label: "Средняя логистика", kind: "logistics" }, { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" }, ...RNP_TASKS.flatMap(t => t.id === "internal" && marketplace === "ozon" ? [{id:"adViews",label:"Показы РК",kind:"adFunnel"},{id:"adClicks",label:"Клики РК",kind:"adFunnel"},{id:"adCtr",label:"CTR",kind:"adFunnel"},t] : [t])];
   availableTasks.sort((a, b) => {
     const rank = (id) => { const index = RNP_OV_DEFAULT_ROWS.indexOf(id); return index < 0 ? RNP_OV_DEFAULT_ROWS.length : index; };
     return rank(a.id) - rank(b.id);
@@ -11031,7 +11031,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   useEffect(()=>{if(!lsGet("rnp.ratingRowAdded",false)){setRows(previous=>previous.includes("rating")?previous:[...previous,"rating"]);lsSet("rnp.ratingRowAdded",true);}},[]);
   useEffect(()=>{if(!lsGet("rnp.buyerPriceRowAdded",false)){setRows(previous=>previous.includes("priceAfter")?previous:[...previous,"priceAfter"]);lsSet("rnp.buyerPriceRowAdded",true);}},[]);
   useEffect(()=>{if(!lsGet("rnp.marketDiscountRowAdded",false)){setRows(previous=>previous.includes("priceDisc")?previous:[...previous,"priceDisc"]);lsSet("rnp.marketDiscountRowAdded",true);}},[]);
-  useEffect(()=>{if(!lsGet("rnp.adFunnelRowsAdded",false)){setRows(previous=>[...previous,...["adViews","adClicks","adOrders","adCtr"].filter(id=>!previous.includes(id))]);lsSet("rnp.adFunnelRowsAdded",true);}},[]);
+  useEffect(()=>{if(!lsGet("rnp.adFunnelRowsAdded",false)){setRows(previous=>[...previous,...["adViews","adClicks","adCtr"].filter(id=>!previous.includes(id))]);lsSet("rnp.adFunnelRowsAdded",true);}},[]);
   const changeRows = setRows;
   const shownTasks = availableTasks.filter((t) => selectedRows.includes(t.id));
   const list = (products || []).filter((p) => p && !p.deletedAt && (marketplace === "ozon" || p.rnp))
@@ -11250,9 +11250,9 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                       if (t.kind === "adFunnel") {
                         const meta=d.key<=todayISO?ozAd?.funnelMeta?.[d.key]:null;
                         const metrics=meta?.complete?(ozAd?.funnel?.[d.key]?.[p.code]||{views:0,clicks:0,orders:0}):null;
-                        const field={adViews:"views",adClicks:"clicks",adOrders:"orders"}[t.id];
+                        const field={adViews:"views",adClicks:"clicks"}[t.id];
                         const value=!metrics?null:t.id==="adCtr"?(metrics.views>0?metrics.clicks/metrics.views*100:null):metrics[field];
-                        const title=meta?.complete?`${t.label} · товарные кампании Ozon по SKU. ${t.id==="adCtr"?`Клики ${metrics.clicks} / показы ${metrics.views} × 100%. `:t.id==="adOrders"?"Заказы рекламируемого SKU по атрибуции Ozon. ":""}Обновлено ${new Date(meta.capturedAt).toLocaleString("ru-RU")}`:"Рекламная статистика загружается в фоне";
+                        const title=meta?.complete?`${t.label} · товарные кампании Ozon по SKU. ${t.id==="adCtr"?`Клики ${metrics.clicks} / показы ${metrics.views} × 100%. `:""}Обновлено ${new Date(meta.capturedAt).toLocaleString("ru-RU")}`:"Рекламная статистика загружается в фоне";
                         return <td key={d.key} title={title} style={{textAlign:"center",fontWeight:600,fontSize:12,height:27,padding:0,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value==null?"—":Number(value).toLocaleString("ru-RU",{maximumFractionDigits:t.id==="adCtr"?2:0})+(t.id==="adCtr"?"%":"")}</td>;
                       }
                       if (marketplace === "ozon" && ["priceAfter", "priceDisc"].includes(t.id)) {
