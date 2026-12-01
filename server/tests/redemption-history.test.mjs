@@ -16,3 +16,7 @@ test('Нет решений — нет коэффициента',()=>{
 test('Повтор возврата отклоняется',()=>{
  assert.throws(()=>redemptionForecast(finance(),{...returns,returns:[...returns.returns,...returns.returns]},{'1':'01'},'2026-11-30','2026-11-30',7),/DUPLICATE/);
 });
+test('Будущие даты не заполняются даже при полном историческом окне',()=>{
+ const days=redemptionForecast(finance(),returns,{'1':'01'},'2026-11-30','2026-12-01',7,'2026-11-30');
+ assert.ok(days['2026-11-30']);assert.equal(days['2026-12-01'],undefined);
+});

@@ -10976,6 +10976,13 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
       .catch((error) => { if (error.name !== "AbortError") setStockError("История остатков временно недоступна"); });
     return () => controller.abort();
   }, [stockScope]);
+  const [buyerHistory,setBuyerHistory]=useState({});
+  useEffect(()=>{
+    if(marketplace!=="ozon")return;
+    const controller=new AbortController();
+    const load=()=>fetch(`/api/buyer-price-history?${new URLSearchParams({project,from:iso(start),to:iso(end)})}`,{credentials:"include",signal:controller.signal}).then(async r=>{if(!r.ok)throw Error("buyer prices");return r.json();}).then(data=>setBuyerHistory({scope:stockScope,...data})).catch(()=>{});
+    void load();const timer=setInterval(load,60000);return()=>{controller.abort();clearInterval(timer);};
+  },[stockScope]);
   const redemptionScope = `${stockScope}:${redemptionWindow}`;
   useEffect(() => {
     const controller = new AbortController();
@@ -11004,6 +11011,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const availableTasks = [{ id: "stock", label: "Остаток на складе", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, { id: "inventoryCost", label: "Себестоимость", kind: "inventoryCost" }, { id: "rating", label: "Рейтинг", kind: "rating" }, { id: "logistics", label: "Средняя логистика", kind: "logistics" }, { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" }, ...RNP_TASKS];
   const selectedRows = rows;
   useEffect(()=>{if(!lsGet("rnp.ratingRowAdded",false)){setRows(previous=>previous.includes("rating")?previous:[...previous,"rating"]);lsSet("rnp.ratingRowAdded",true);}},[]);
+  useEffect(()=>{if(!lsGet("rnp.buyerPriceRowAdded",false)){setRows(previous=>previous.includes("priceAfter")?previous:[...previous,"priceAfter"]);lsSet("rnp.buyerPriceRowAdded",true);}},[]);
   const changeRows = setRows;
   const shownTasks = availableTasks.filter((t) => selectedRows.includes(t.id));
   const hasData = (p) => {
@@ -11199,7 +11207,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                         return <td key={d.key} data-uncertain={cost?.average!=null?"true":undefined} title={title} style={{background: "#fff", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>{cost?.average!=null?Math.round(cost.average).toLocaleString("ru-RU"):"—"}</td>;
                       }
                       if (t.id === "redemptionForecast") {
-                        const forecast = marketplace === "ozon" && redemption.scope === redemptionScope ? redemption.days?.[d.key] : null;
+                        const forecast = d.key <= todayISO && marketplace === "ozon" && redemption.scope === redemptionScope ? redemption.days?.[d.key] : null;
                         const item = forecast?.items?.[p.code];
                         const title = item?.unknown ? "Неопределённый тип возврата Ozon: прогноз пока не рассчитан" : item ? `${forecast.from} – ${forecast.to}: выкуплено ${item.sales}, отказы и возвраты ${item.returns}. ${redemptionWindow} дней, без текущего дня. Самовыкупы автоматически не распознаются.` : "Недостаточно данных о выкупах и возвратах за полное окно";
                         return <td key={d.key} title={title} style={{background: item ? "#EDF0F4" : "#fff", color: "#636877", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>{item?.percent != null ? Math.round(item.percent).toLocaleString("ru-RU") + "%" : "—"}</td>;
@@ -11224,6 +11232,14 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                         if(uncertain) return <td key={d.key} data-uncertain="true" title={`${source}. Неподтверждённое значение на ${d.key}. ${reserved == null && own ? "Наш склад восстановлен по физическому складу МоегоСклада; это не доступность FBS." : ""}`} style={{padding:0,height:27,textAlign:"center",fontWeight:600,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value==null?"—":Number(value).toLocaleString("ru-RU")}</td>;
                         const title = stockError || (value == null ? "Нет сохранённого снимка для товара на эту дату" : (own ? `Наш склад по FBS Ozon: всего ${value}, в резерве ${reserved}, доступно ${available}. Снимок ${new Date(capturedAt).toLocaleString("ru-RU")}` : `Доступно на складах ${marketplace === "wb" ? "WB" : "Ozon"}, шт. Снимок ${new Date(capturedAt).toLocaleString("ru-RU")}`));
                         return <td key={d.key} title={title} style={{background: value == null ? "#fff" : "#EDF0F4", color: "#636877", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>{value == null ? "—" : Number(value).toLocaleString("ru-RU")}</td>;
+                      }
+                      if (marketplace === "ozon" && t.id === "priceAfter") {
+                        const snapshot=buyerHistory.scope===stockScope&&d.key<=todayISO?buyerHistory.days?.[d.key]:null;
+                        const item=snapshot?.items?.[p.code],expected=ozData?.dailyProducts?.[d.key]?.[p.code]?.orders;
+                        const aligned=expected==null||expected===item?.units;
+                        const value=item?.complete&&aligned?item.priceAfter:null;
+                        const title=value!=null?`Цена покупателя Ozon FBO + FBS: ${(item.sumCents/100).toLocaleString("ru-RU")} ₽ / ${item.units} шт. FBO: ${item.schemas?.fbo||0}, FBS: ${item.schemas?.fbs||0}. Обновлено ${new Date(snapshot.capturedAt).toLocaleString("ru-RU")}`:d.key>todayISO?"Будущая дата":!aligned?"Количество заказов обновилось; ожидается обновление цен покупателя":item?`Цена покупателя получена для ${item.pricedUnits} из ${item.units} шт.; ожидаются полные данные в рублях`:snapshot?"Нет заказов с ценой покупателя за этот день":"Цены покупателя загружаются в фоне";
+                        return <td key={d.key} title={title} style={{textAlign:"center",fontWeight:600,fontSize:12,height:27,padding:0,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value==null?"—":Number(value).toLocaleString("ru-RU",{maximumFractionDigits:2})}</td>;
                       }
                       if (marketplace === "ozon") {
                         const day = ozData?.dailyProducts?.[d.key]?.[p.code];

@@ -1,0 +1,103 @@
+import {readFile} from 'node:fs/promises';
+import {historyDay,historyCutoff} from './history-policy.mjs';
+const shift=(day,n)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
+const tableFor=project=>project==='melori'?'settings':'droprise_settings';
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const read=async(pool,table,key)=>(await pool.query('select payload as value from app_private.ozon_buyer_price_cache where project=$1 and key=$2',[table==='settings'?'melori':'droprise',key])).rows[0]?.value;
+const save=async(pool,table,key,value)=>pool.query('insert into app_private.ozon_buyer_price_cache(project,key,payload) values($1,$2,$3::jsonb) on conflict(project,key) do update set payload=excluded.payload,updated_at=now()',[table==='settings'?'melori':'droprise',key,JSON.stringify(value)]);
+const priceKey=(schema,number)=>'ozBuyerPosting:'+schema+':'+number;
+export function buyerLines(posting){
+ if(!Array.isArray(posting.products))throw Error('BUYER_PRODUCTS');
+ const finance=new Map();for(const f of posting.financial_data?.products||[]){const key=String(f.product_id);if(finance.has(key))throw Error('BUYER_DUPLICATE_SKU');finance.set(key,f);}
+ return posting.products.map(p=>{
+  const quantity=Number(p.quantity),code=String(p.offer_id||'').split('_')[0],sku=String(p.sku||'');
+  if(!code||!sku||!Number.isInteger(quantity)||quantity<=0)throw Error('BUYER_QUANTITY');
+  const f=finance.get(sku),raw=f?.customer_price,amount=raw!=null&&typeof raw==='object'?raw.amount:raw,currency=raw!=null&&typeof raw==='object'?raw.currency:f?.customer_currency_code;
+  const price=amount!==''&&amount!=null?Number(amount):NaN;
+  const cents=currency==='RUB'&&Number.isFinite(price)&&price>=0?Math.round(price*100):null;
+  return {code,sku,quantity,cents,currency:currency||null};
+ });
+}
+export function buyerDay(postings,{day,capturedAt=new Date().toISOString()}={}){
+ const items={},seen=new Set();for(const po of postings){
+  const key=po.schema+':'+po.number;if(seen.has(key))throw Error('BUYER_DUPLICATE_POSTING');seen.add(key);
+  for(const line of po.lines){const x=items[line.code]||=( {units:0,pricedUnits:0,sumCents:0,schemas:{},missing:[]} );x.units+=line.quantity;x.schemas[po.schema]=(x.schemas[po.schema]||0)+line.quantity;
+   if(line.cents!=null){x.pricedUnits+=line.quantity;x.sumCents+=line.cents*line.quantity;}else x.missing.push({schema:po.schema,posting:po.number,sku:line.sku,currency:line.currency,quantity:line.quantity});
+  }
+ }
+ for(const x of Object.values(items)){x.complete=x.units===x.pricedUnits;x.priceAfter=x.complete&&x.units>0?x.sumCents/100/x.units:null;}
+ return {version:1,day,capturedAt,complete:Object.values(items).every(x=>x.complete),postings:postings.length,items,source:'Ozon: FBO /v2/posting/fbo/get, FBS /v4/posting/fbs/list; financial_data.products.customer_price; RUB'};
+}
+export async function buyerPriceTick(pool,project,{fetcher=fetch,pause=wait,maxRequests=50,now=new Date()}={}){
+ const table=tableFor(project),today=historyDay(now),cfg=(await pool.query(`select value from ${table} where key='ozCfg'`)).rows[0]?.value;if(!cfg?.clientId||!cfg?.apiKey)return;
+ let job=await read(pool,table,'ozBuyerSync');
+ if(job?.accountId&&job.accountId!==String(cfg.clientId))job=null;
+ if(job?.nextAt>Date.now())return;
+ let requests=0;
+ const call=async(path,body)=>{
+  if(requests>=maxRequests)return null;
+  if(requests)await pause(500);requests++;
+  const r=await fetcher('https://api-seller.ozon.ru'+path,{method:'POST',headers:{'Client-Id':String(cfg.clientId),'Api-Key':cfg.apiKey,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
+  if(!r.ok){const error=Error('BUYER_HTTP_'+r.status);error.retryAfter=Math.max(300000,Number(r.headers.get('retry-after')||300)*1000);throw error;}return r.json();
+ };
+ try{
+  while(requests<maxRequests){
+   if(!job||job.phase==='done'){
+    const stored=(await pool.query("select key,payload as value from app_private.ozon_buyer_price_cache where project=$1 and key like 'ozBuyerDay:%'",[project])).rows;
+    const days=new Map(stored.map(x=>[x.key.slice(11),x.value]));let day;
+    for(let i=0;i<31;i++){const d=shift(today,-i),saved=days.get(d);if(saved?.accountId===String(cfg.clientId)&&((d<historyCutoff(today)&&saved.complete)||(Date.now()-Date.parse(saved.capturedAt)<(d===today?3600000:6*3600000))))continue;day=d;break;}
+    if(!day){job={phase:'done',accountId:String(cfg.clientId),nextAt:Date.now()+3600000};break;}
+    job={accountId:String(cfg.clientId),day,phase:'fbo',cursor:'',postings:[],results:[],index:0,startedAt:new Date().toISOString()};
+   }
+   if(job.phase==='fbo'||job.phase==='fbs'){
+    const schema=job.phase,body={dir:'ASC',filter:{since:shift(job.day,-1)+'T21:00:00.000Z',to:new Date(Math.min(Date.parse(job.day+'T20:59:59.999Z'),now.getTime())).toISOString()},limit:100,with:{financial_data:schema==='fbs',analytics_data:false},...(job.cursor?{cursor:job.cursor}:{})};
+    const data=await call(schema==='fbo'?'/v3/posting/fbo/list':'/v4/posting/fbs/list',body);if(!data)break;
+    const response=data.result||data,rows=response.postings;
+    if(!Array.isArray(rows)||typeof response.has_next!=='boolean')throw Error('BUYER_LIST_RESPONSE');
+    const seen=new Set(job.postings.map(x=>x.schema+':'+x.number));
+    for(const po of rows){const number=String(po.posting_number||'');if(!number||seen.has(schema+':'+number))throw Error('BUYER_LIST_DUPLICATE');seen.add(schema+':'+number);
+     if(po.status==='cancelled')continue;
+     const created=po.created_at||po.in_process_at;if(!created||!Number.isFinite(Date.parse(created)))throw Error('BUYER_ORDER_DATE');
+     if(historyDay(new Date(created))!==job.day)continue;
+     const lines=buyerLines(po);job.postings.push({schema,number,lines});
+    }
+    if(response.has_next){if(!rows.length||!response.cursor||response.cursor===job.cursor)throw Error('BUYER_CURSOR');job.cursor=response.cursor;}
+    else{job.phase=schema==='fbo'?'fbs':'details';job.cursor='';}
+   }else if(job.phase==='details'){
+    if(job.index>=job.postings.length){job.phase='commit';continue;}
+    const po=job.postings[job.index];let lines=po.lines;
+    if(po.schema==='fbo'||lines.some(x=>x.cents==null)){
+     const cached=await read(pool,table,priceKey(po.schema,po.number));
+     const usable=cached?.accountId===String(cfg.clientId)&&Date.now()-Date.parse(cached.capturedAt)<24*3600000;
+     if(usable)lines=cached.lines;
+     else{
+      const data=await call(po.schema==='fbo'?'/v2/posting/fbo/get':'/v3/posting/fbs/get',{posting_number:po.number,with:{financial_data:true,analytics_data:false}});if(!data)break;
+      const detail=data.result||data;if(String(detail.posting_number)!==po.number)throw Error('BUYER_DETAIL_ID');lines=buyerLines(detail);
+      
+     }
+     const signature=list=>JSON.stringify(list.map(x=>[x.sku,x.code,x.quantity]).sort((a,b)=>a[0].localeCompare(b[0])));
+     if(signature(lines)!==signature(po.lines))throw Error('BUYER_DETAIL_QUANTITY');
+     if(!usable&&lines.every(x=>x.cents!=null))await save(pool,table,priceKey(po.schema,po.number),{accountId:String(cfg.clientId),capturedAt:new Date().toISOString(),lines});
+    }
+    job.results.push({schema:po.schema,number:po.number,lines});job.index++;
+   }else if(job.phase==='commit'){
+    if(job.results.length!==job.postings.length)throw Error('BUYER_INCOMPLETE');
+    const value={...buyerDay(job.results,{day:job.day}),accountId:String(cfg.clientId)},old=await read(pool,table,'ozBuyerDay:'+job.day);
+    if(old?.accountId===String(cfg.clientId)&&job.day<historyCutoff(today)){
+     for(const [code,item] of Object.entries(old.items||{}))if(item.complete)value.items[code]=item;
+     value.complete=Object.values(value.items).every(x=>x.complete);
+    }
+    await save(pool,table,'ozBuyerDay:'+job.day,value);job={phase:'done',accountId:String(cfg.clientId)};
+   }else throw Error('BUYER_PHASE');
+   job.error=null;job.nextAt=0;await save(pool,table,'ozBuyerSync',job);
+  }
+  job.nextAt=Math.max(job.nextAt||0,Date.now()+60000);
+ }catch(error){job||={phase:'done',accountId:String(cfg.clientId)};job.error=/^BUYER_[A-Z_0-9]+$/.test(error.message)?error.message:'BUYER_SYNC_FAILED';job.nextAt=Date.now()+Math.max(error.retryAfter||300000,60000);if(['BUYER_DETAIL_QUANTITY','BUYER_CURSOR','BUYER_LIST_DUPLICATE','BUYER_LIST_RESPONSE'].includes(job.error))job={phase:'done',accountId:String(cfg.clientId),error:job.error,nextAt:job.nextAt};}
+ await save(pool,table,'ozBuyerSync',job);
+ return {project,phase:job.phase,day:job.day,index:job.index,total:job.postings?.length,error:job.error||null,requests};
+}
+export async function startBuyerPriceHistory(pool){
+ await pool.query(await readFile(new URL('./sql/008-buyer-price-history.sql',import.meta.url),'utf8'));
+ let running=false;const tick=async()=>{if(running)return;running=true;let c;try{c=await pool.connect();if(!(await c.query('select pg_try_advisory_lock(74380923) as locked')).rows[0].locked)return;try{for(const project of ['melori','droprise'])await buyerPriceTick(pool,project);}finally{await c.query('select pg_advisory_unlock(74380923)');}}catch{console.error('buyer_price_history_failed');}finally{c?.release();running=false;}};
+ void tick();const timer=setInterval(()=>void tick(),60000);timer.unref();return()=>clearInterval(timer);
+}

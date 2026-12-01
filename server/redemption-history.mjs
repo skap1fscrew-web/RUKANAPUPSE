@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {moscowDay} from './stock-history.mjs';
 import {isFrozenDay,historyCutoff} from './history-policy.mjs';
 export const shiftDay=(day,n)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
-export function redemptionForecast(finance,returns,skuMap,from,to,window=7){
+export function redemptionForecast(finance,returns,skuMap,from,to,window=7,today=moscowDay()){
  const sales={},refusals={},unknown={},seenSales=new Set(),seenReturns=new Set();
  const add=(bag,day,code,n)=>{(bag[day]??={})[code]=((bag[day]||{})[code]||0)+n;};
  for(const row of finance)for(const r of row.payload.accruals||[])for(const product of r.posting?.products||[]){
@@ -20,7 +20,7 @@ export function redemptionForecast(finance,returns,skuMap,from,to,window=7){
   if(code&&n>0)add(['Cancellation','FullReturn','ClientReturn','PartialReturn'].includes(r.type)?refusals:unknown,day,code,n);
  }
  const coverage=new Set(finance.map(x=>String(x.accrual_day).slice(0,10))),days={};
- for(let day=from;day<=to;day=shiftDay(day,1)){
+ for(let day=from;day<=to&&day<=today;day=shiftDay(day,1)){
   const start=shiftDay(day,-window),end=shiftDay(day,-1);
   if(!returns.from||start<returns.from||end>returns.to)continue;
   const totals={};let complete=true;

@@ -3,7 +3,7 @@ import {fetchYandexCommission} from './yandex-tariff.mjs';
 import {redemptionForecast,shiftDay} from './redemption-history.mjs';
 import {priceHistoryView} from './price-history.mjs';
 import {stockHistoryView} from './stock-history-view.mjs';
-import {isFrozenDay,historyCutoff} from './history-policy.mjs';
+import {isFrozenDay,historyCutoff,historyDay} from './history-policy.mjs';
 import {ApiError,runQuery,changes} from './data.mjs';
 import {login,session,logout,sessionCookie,requireCsrf,requestReset,resetPassword,sameSecret,rateLimit,sha} from './auth.mjs';
 import {legacyRest} from './legacy-rest.mjs';
@@ -122,17 +122,27 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
     const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to'),window=Number(url.searchParams.get('window')||7);
     const valid=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
     if(!['melori','droprise'].includes(project)||!valid(from)||!valid(to)||from>to||Date.parse(to)-Date.parse(from)>62*86400000||![7,28].includes(window))throw new ApiError(400,'Некорректный период');
+    if(from>historyDay())return json({days:{},window});
     const finance=(await pool.query('select distinct on (accrual_day) accrual_day::text,payload from (select accrual_day,payload,updated_at from app_private.ozon_logistics_days where project=$1 and accrual_day between $2 and $3 union all select accrual_day,payload,updated_at from app_private.ozon_redemption_finance_days where project=$1 and accrual_day between $2 and $3) s order by accrual_day,updated_at desc',[project,shiftDay(from,-window),shiftDay(to,-1)])).rows;
     const returns=(await pool.query('select payload from app_private.ozon_returns_history where project=$1',[project])).rows[0]?.payload||{};
     const products=(await pool.query("select payload->'products' as products from app_private.stock_snapshots where project=$1 and marketplace='ozon' order by snapshot_day desc limit 1",[project])).rows[0]?.products||[];
     const skuMap={};for(const p of products)for(const sku of [p.sku,...(p.sources||[]).map(x=>x.sku)])if(sku)skuMap[String(sku)]=String(p.offer_id).split('_')[0];
     const days=redemptionForecast(finance,returns,skuMap,from,to,window),table=project==='melori'?'settings':'droprise_settings';
     const saved=(await pool.query(`select key,value from ${table} where key >= $1 and key <= $2`,[`redemptionForecast:${window}:${from}`,`redemptionForecast:${window}:${to}`])).rows;
-    for(const row of saved){const day=row.key.split(':').at(-1);if(isFrozenDay(day))days[day]=row.value;}
+    for(const row of saved){const day=row.key.split(':').at(-1);if(day<=historyDay()&&isFrozenDay(day))days[day]=row.value;}
     if(!readOnly)for(const [day,value] of Object.entries(days))if(Object.keys(value.items||{}).length&&Object.values(value.items).every(x=>x.percent!=null)){
      await pool.query(`insert into ${table}(key,value) values($1,$2::jsonb) on conflict(key) do update set value=excluded.value where ${table}.key >= $3`,[`redemptionForecast:${window}:${day}`,JSON.stringify(value),`redemptionForecast:${window}:${historyCutoff()}`]);
     }
     return json({days,window});
+   }
+   if(path==='/api/buyer-price-history'&&request.method==='GET') {
+    const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to');
+    const valid=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+    if(!['melori','droprise'].includes(project)||!valid(from)||!valid(to)||from>to||Date.parse(to)-Date.parse(from)>62*86400000)throw new ApiError(400,'Некорректный период');
+    const table=project==='melori'?'settings':'droprise_settings',cfg=(await pool.query(`select value from ${table} where key='ozCfg'`)).rows[0]?.value;
+    const rows=(await pool.query('select key,payload as value from app_private.ozon_buyer_price_cache where project=$1 and key >= $2 and key <= $3',[project,'ozBuyerDay:'+from,'ozBuyerDay:'+to])).rows;
+    const state=(await pool.query("select payload as value from app_private.ozon_buyer_price_cache where project=$1 and key='ozBuyerSync'",[project])).rows[0]?.value;
+    return json({days:Object.fromEntries(rows.filter(r=>r.key.slice(11)<=historyDay()&&r.value.accountId===String(cfg?.clientId)).map(r=>[r.key.slice(11),r.value])),sync:{phase:state?.phase||'queued',day:state?.day,error:!!state?.error}});
    }
    if(path==='/api/market-availability'&&request.method==='GET') {
     const project=url.searchParams.get('project');if(!['melori','droprise'].includes(project))throw new ApiError(400,'Некорректный проект');
