@@ -10908,6 +10908,14 @@ function SummaryTab({ products = [], wbOrders = {}, way = null, wayLoading = fal
   );
 }
 
+// Порядок метрик в обзоре и настройках РНП. Дополнительные строки идут после основных.
+const RNP_OV_DEFAULT_ROWS = [
+  "orders", "orderSum", "priceBefore", "priceAfter", "priceDisc",
+  "internal", "drr", "adViews", "adClicks", "adOrders", "adCtr",
+  "stock", "ownStock", "inventoryCost", "logistics", "rating",
+  "redemptionForecast", "sales",
+];
+
 function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, purchaseBatches = [], onOpen, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds }) {
   const [marketplace, setMarketplace] = useState(() => lsGet(project + ":rnp.marketplace", "wb") === "ozon" ? "ozon" : "wb");
   useEffect(() => lsSet(project + ":rnp.marketplace", marketplace), [project, marketplace]);
@@ -10925,7 +10933,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const [endOff, setEndOff] = useState(0); // сдвиг конца периода от сегодня, дней
   const [fundColumns, setFundColumns] = useState(() => ({droprise: lsGet("droprise:rnp.showFund", false), melori: lsGet("melori:rnp.showFund", true)}));
   const showFund = fundColumns[project] ?? true;
-  const [rows, setRows] = useState(() => lsGet("rnp.ovRows.v6", [...lsGet("rnp.ovRows.v5", [...lsGet("rnp.ovRows.v4", [...lsGet("rnp.ovRows.v3", [...lsGet("rnp.ovRows.v2", [...lsGet("rnp.ovRows", ["orders", "bloggers", "razdachi"]), "stock"]), "ownStock"]), "logistics"]), "redemptionForecast"]), "inventoryCost"]));
+  const [rows, setRows] = useState(() => [...new Set(lsGet("rnp.ovRows.v6", [...lsGet("rnp.ovRows.v5", [...lsGet("rnp.ovRows.v4", [...lsGet("rnp.ovRows.v3", [...lsGet("rnp.ovRows.v2", [...lsGet("rnp.ovRows", RNP_OV_DEFAULT_ROWS), "stock"]), "ownStock"]), "logistics"]), "redemptionForecast"]), "inventoryCost"]))]);
   const [marketAvailability,setMarketAvailability]=useState({});
   const [saleFilters,setSaleFilters]=useState({});
   const saleScope=project+":"+marketplace;
@@ -11015,6 +11023,10 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const dow = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
   const statusColor = (name) => (statuses.find((x) => x.name === name) || {}).color || "#a3a3a3";
   const availableTasks = [{ id: "stock", label: "Остаток на складе", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, { id: "inventoryCost", label: "Себестоимость", kind: "inventoryCost" }, { id: "rating", label: "Рейтинг", kind: "rating" }, { id: "logistics", label: "Средняя логистика", kind: "logistics" }, { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" }, ...RNP_TASKS.flatMap(t => t.id === "internal" && marketplace === "ozon" ? [{id:"adViews",label:"Показы РК",kind:"adFunnel"},{id:"adClicks",label:"Клики РК",kind:"adFunnel"},{id:"adOrders",label:"Заказы РК",kind:"adFunnel"},{id:"adCtr",label:"CTR",kind:"adFunnel"},t] : [t])];
+  availableTasks.sort((a, b) => {
+    const rank = (id) => { const index = RNP_OV_DEFAULT_ROWS.indexOf(id); return index < 0 ? RNP_OV_DEFAULT_ROWS.length : index; };
+    return rank(a.id) - rank(b.id);
+  });
   const selectedRows = rows;
   useEffect(()=>{if(!lsGet("rnp.ratingRowAdded",false)){setRows(previous=>previous.includes("rating")?previous:[...previous,"rating"]);lsSet("rnp.ratingRowAdded",true);}},[]);
   useEffect(()=>{if(!lsGet("rnp.buyerPriceRowAdded",false)){setRows(previous=>previous.includes("priceAfter")?previous:[...previous,"priceAfter"]);lsSet("rnp.buyerPriceRowAdded",true);}},[]);
