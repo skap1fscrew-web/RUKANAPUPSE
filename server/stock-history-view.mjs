@@ -1,6 +1,9 @@
+import {moscowDay} from './stock-history.mjs';
 export function stockHistoryView(snapshots,marketplace){
  const days={};
  for(const snapshot of snapshots){
+  const day=String(snapshot.snapshot_day).slice(0,10);
+  if(day===moscowDay()&&Date.parse(snapshot.captured_at)<Date.parse(day+'T20:59:00Z'))continue;
   const items={};
   for(const row of snapshot.payload.rows||[]){
    const key=marketplace==='wb'?String(row.nmId??''):String(row.offer_id||'').split('_')[0];

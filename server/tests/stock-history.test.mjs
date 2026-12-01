@@ -29,3 +29,8 @@ test('Повтор строки Ozon прерывает снимок',async()=>{
   return reply({items:[{sku:10,warehouse_id:1},{sku:10,warehouse_id:1}]});
  }}),/DUPLICATE/);
 });
+test('Остатки собираются только в 23:59 МСК',async()=>{
+ const {isStockClosingTime}=await import('../stock-history.mjs');
+ assert.equal(isStockClosingTime(new Date('2026-12-01T20:59:00Z')),true);
+ for(const time of ['2026-11-30T22:27:00Z','2026-12-01T06:00:00Z','2026-12-01T20:58:59Z','2026-12-01T21:00:00Z'])assert.equal(isStockClosingTime(new Date(time)),false);
+});
