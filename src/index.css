@@ -82,3 +82,7 @@ body { margin: 0; }
 .allplugs-rnp-table tbody td > span {
   color: #646C7C !important;
 }
+.allplugs-rnp-table tbody td.rnp-order-heat {
+  background: var(--order-heat, white) !important;
+  color: #104D3B !important;
+}

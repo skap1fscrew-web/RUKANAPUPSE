@@ -11097,7 +11097,16 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                 const b = rnpBudget(p); const pct = b.allocated > 0 ? Math.min(100, Math.round(b.spent / b.allocated * 100)) : 0; const bar = pct < 70 ? "#16a34a" : pct < 95 ? "#f59e0b" : "#dc2626";
                 const trs = shownTasks.length ? shownTasks : [null];
                 return trs.map((t, ti) => (
-                  <tr key={p.id + ":" + (t ? t.id : "none")} className={focusId && focusId !== p.id && list.some((x) => x.id === focusId) ? "rnp-dim" : ""}>
+                  <tr key={p.id + ":" + (t ? t.id : "none")} ref={node => {
+                    if (!node || t?.id !== "orderSum") return;
+                    const counts = dayList.map(d => Number(marketplace === "ozon" ? ozData?.dailyProducts?.[d.key]?.[p.code]?.orders : rnpDayActivity({id: "orders", kind: "wbOrders"}, p, d.key, wbOrders)?.count) || 0);
+                    const max = Math.max(0, ...counts);
+                    const cells = Array.from(node.children).slice(-dayList.length);
+                    cells.forEach((cell, index) => {
+                      cell.classList.add("rnp-order-heat");
+                      cell.style.setProperty("--order-heat", `rgba(0, 245, 160, ${max > 0 ? counts[index] / max : 0})`);
+                    });
+                  }} className={focusId && focusId !== p.id && list.some((x) => x.id === focusId) ? "rnp-dim" : ""}>
                     {ti === 0 && (
                       <>
                         <td rowSpan={trs.length} style={{ ...stk(0, W_P, "#fff", 2), borderBottom: "1px solid #E0E3EA", borderRight: "1px solid #E0E3EA", verticalAlign: "middle", padding: 0 }}>
