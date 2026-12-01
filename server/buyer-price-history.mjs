@@ -1,5 +1,5 @@
 import {readFile} from 'node:fs/promises';
-import {historyDay,historyCutoff} from './history-policy.mjs';
+import {historyDay,historyCutoff,mergeMetricSetting} from './history-policy.mjs';
 const shift=(day,n)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
 const tableFor=project=>project==='melori'?'settings':'droprise_settings';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -15,8 +15,22 @@ export function buyerLines(posting){
   const f=finance.get(sku),raw=f?.customer_price,amount=raw!=null&&typeof raw==='object'?raw.amount:raw,currency=raw!=null&&typeof raw==='object'?raw.currency:f?.customer_currency_code;
   const price=amount!==''&&amount!=null?Number(amount):NaN;
   const cents=currency==='RUB'&&Number.isFinite(price)&&price>=0?Math.round(price*100):null;
-  return {code,sku,quantity,cents,currency:currency||null};
+  const rawSeller=p.price!=null&&typeof p.price==='object'?p.price.amount:p.price;
+  const seller=rawSeller!==''&&rawSeller!=null?Number(rawSeller):NaN;
+  const sellerCurrency=(p.price!=null&&typeof p.price==='object'?p.price.currency:p.currency_code)||f?.currency_code||'RUB';
+  return {code,sku,quantity,cents,currency:currency||null,name:String(p.name||code).slice(0,80),sellerCents:sellerCurrency==='RUB'&&Number.isFinite(seller)&&seller>=0?Math.round(seller*100):null};
  });
+}
+export function buyerOrderDay(postings){
+ const dailyProducts={},names={};let units=0,sumCents=0;
+ for(const po of postings)for(const line of po.lines){
+  if(line.sellerCents==null)return null;
+  const item=dailyProducts[line.code]||=( {orders:0,orderSum:0} );item.orders+=line.quantity;item.orderSum+=line.sellerCents*line.quantity;
+  const name=names[line.name||line.code]||=( {n:0,sum:0} );name.n+=line.quantity;name.sum+=line.sellerCents*line.quantity;
+  units+=line.quantity;sumCents+=line.sellerCents*line.quantity;
+ }
+ for(const x of Object.values(dailyProducts))x.orderSum/=100;for(const x of Object.values(names))x.sum/=100;
+ return {dailyProducts,orders:{n:units,sum:sumCents/100,p:names}};
 }
 export function buyerDay(postings,{day,capturedAt=new Date().toISOString()}={}){
  const items={},seen=new Set();for(const po of postings){
@@ -86,6 +100,12 @@ export async function buyerPriceTick(pool,project,{fetcher=fetch,pause=wait,maxR
     if(old?.accountId===String(cfg.clientId)&&job.day<historyCutoff(today)){
      for(const [code,item] of Object.entries(old.items||{}))if(item.complete)value.items[code]=item;
      value.complete=Object.values(value.items).every(x=>x.complete);
+    }
+    const facts=buyerOrderDay(job.postings);
+    if(facts&&job.day>=historyCutoff(today)){
+     const previous=(await pool.query(`select value from ${table} where key='ozSum'`)).rows[0]?.value||{};
+     const merged=mergeMetricSetting('ozSum',previous,{ordersComplete:true,updatedAt:new Date().toISOString(),dailyProducts:{[job.day]:facts.dailyProducts},orders:{[job.day]:facts.orders}});
+     await pool.query(`insert into ${table}(key,value) values('ozSum',$1::jsonb) on conflict(key) do update set value=excluded.value,updated_at=now()`,[JSON.stringify(merged)]);
     }
     await save(pool,table,'ozBuyerDay:'+job.day,value);job={phase:'done',accountId:String(cfg.clientId)};
    }else throw Error('BUYER_PHASE');

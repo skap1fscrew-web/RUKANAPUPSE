@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buyerLines,buyerDay,buyerPriceTick} from '../buyer-price-history.mjs';
+import {buyerLines,buyerDay,buyerPriceTick,buyerOrderDay} from '../buyer-price-history.mjs';
 const posting=(quantity=2,customer_price=100.25,currency='RUB')=>({posting_number:'a',products:[{sku:1,offer_id:'05589_XL',quantity}],financial_data:{products:[{product_id:1,customer_price,customer_currency_code:currency}]}});
 test('Поддерживаются цена FBO числом и цена FBS объектом; валюта проверяется',()=>{
  assert.equal(buyerLines(posting())[0].cents,10025);
@@ -24,15 +24,26 @@ test('Очередь переживает остановку между загр
  const today=new Date(Date.now()+3*3600000).toISOString().slice(0,10),values=new Map(),calls=[];
  const pool={query:async(sql,params)=>{
   if(sql.includes("key='ozCfg'"))return {rows:[{value:{clientId:'1',apiKey:'test'}}]};
+  if(sql.includes("key='ozSum'"))return {rows:[{value:values.get('ozSum')||{}}]};
+  if(sql.startsWith('insert into droprise_settings')){values.set('ozSum',JSON.parse(params[0]));return {rows:[]};}
   if(sql.startsWith('select payload as value'))return {rows:values.has(params[1])?[{value:structuredClone(values.get(params[1]))}]:[]};
   if(sql.startsWith('select key,payload'))return {rows:[...values.entries()].filter(([k])=>k.startsWith('ozBuyerDay:')).map(([key,value])=>({key,value:structuredClone(value)}))};
   if(sql.startsWith('insert')){values.set(params[1],JSON.parse(params[2]));return {rows:[]};}throw Error(sql);
  }};
- const po={...posting(),created_at:today+'T08:00:00Z',status:'delivered'};
+ const po={...posting(),created_at:today+'T08:00:00Z',status:'delivered'};po.products[0].price='200';
  const fetcher=async(url)=>{calls.push(url);return Response.json(url.endsWith('/get')?{result:po}:url.includes('/fbo/list')?{postings:[po],has_next:false}:{result:{postings:[],has_next:false}});};
  await buyerPriceTick(pool,'droprise',{fetcher,pause:async()=>{},maxRequests:3});assert.equal(values.get('ozBuyerSync').index,1);
  values.get('ozBuyerSync').nextAt=0;
  await buyerPriceTick(pool,'droprise',{fetcher,pause:async()=>{},maxRequests:1});
  assert.equal(values.get('ozBuyerDay:'+today).items['05589'].priceAfter,100.25);
  assert.equal(calls.filter(x=>x.endsWith('/get')).length,1);
+ assert.deepEqual(values.get('ozSum').dailyProducts[today]['05589'],{orders:2,orderSum:400});
+});
+
+test('Свежие заказы и суммы берутся из того же набора отправлений, без подстановки цены покупателя',()=>{
+ const po=posting(3,10);po.products[0].price='100.25';po.products[0].name='Товар';
+ const result=buyerOrderDay([{lines:buyerLines(po)}]);
+ assert.deepEqual(result.dailyProducts['05589'],{orders:3,orderSum:300.75});
+ assert.equal(result.orders.sum,300.75);assert.equal(result.orders.n,3);
+ assert.equal(buyerOrderDay([{lines:buyerLines(posting())}]),null);
 });
