@@ -1,5 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import {moscowDay} from './stock-history.mjs';
+import {isFrozenDay,historyCutoff} from './history-policy.mjs';
 export const shiftDay=(day,n)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
 export function redemptionForecast(finance,returns,skuMap,from,to,window=7){
  const sales={},refusals={},unknown={},seenSales=new Set(),seenReturns=new Set();
@@ -37,14 +38,17 @@ export function redemptionForecast(finance,returns,skuMap,from,to,window=7){
 export async function syncReturns(pool,project,{from='2026-10-04',to=moscowDay(),fetcher=fetch}={}){
  const table=project==='droprise'?'droprise_settings':project==='melori'?'settings':null;if(!table)throw new Error('PROJECT');
  const cfg=(await pool.query(`select value from ${table} where key='ozCfg'`)).rows[0]?.value;if(!cfg?.clientId||!cfg?.apiKey)throw new Error('RETURN_CREDENTIALS');
+ const previous=(await pool.query('select payload from app_private.ozon_returns_history where project=$1',[project])).rows[0]?.payload;
+ const requestFrom=previous?.to&&previous?.from<=from?[shiftDay(previous.to,1),historyCutoff()].sort()[0]:from;
  const returns=[],seen=new Set();let last=0;
  for(let page=0;page<10000;page++){
-  const r=await fetcher('https://api-seller.ozon.ru/v1/returns/list',{method:'POST',headers:{'Client-Id':String(cfg.clientId),'Api-Key':cfg.apiKey,'Content-Type':'application/json'},body:JSON.stringify({filter:{logistic_return_date:{time_from:shiftDay(from,-1)+'T21:00:00Z',time_to:to+'T20:59:59Z'}},limit:500,last_id:last}),signal:AbortSignal.timeout(60000)});
+  const r=await fetcher('https://api-seller.ozon.ru/v1/returns/list',{method:'POST',headers:{'Client-Id':String(cfg.clientId),'Api-Key':cfg.apiKey,'Content-Type':'application/json'},body:JSON.stringify({filter:{logistic_return_date:{time_from:shiftDay(requestFrom,-1)+'T21:00:00Z',time_to:to+'T20:59:59Z'}},limit:500,last_id:last}),signal:AbortSignal.timeout(60000)});
   if(!r.ok)throw new Error('RETURNS_HTTP_'+r.status);
   const data=await r.json();if(!Array.isArray(data.returns))throw new Error('RETURNS_RESPONSE');
   for(const item of data.returns){if(seen.has(String(item.id)))throw new Error('RETURNS_DUPLICATE');seen.add(String(item.id));returns.push(item);}
   if(!data.has_next){
-   const payload={from,to,returns};await pool.query('insert into app_private.ozon_returns_history(project,payload) values($1,$2) on conflict(project) do update set payload=excluded.payload,updated_at=now()',[project,JSON.stringify(payload)]);return {count:returns.length,types:[...new Set(returns.map(x=>x.type))]};
+   const combined=new Map((previous?.returns||[]).map(r=>[String(r.id),r]));for(const row of returns){const old=combined.get(String(row.id)),timestamp=old?.logistic?.return_date;const day=timestamp&&Number.isFinite(Date.parse(timestamp))?moscowDay(new Date(timestamp)):null;if(!old||!day||!isFrozenDay(day))combined.set(String(row.id),row);}
+   const payload={from:previous?.from&&previous.from<from?previous.from:from,to,returns:[...combined.values()]};await pool.query('insert into app_private.ozon_returns_history(project,payload) values($1,$2) on conflict(project) do update set payload=excluded.payload,updated_at=now()',[project,JSON.stringify(payload)]);return {count:payload.returns.length,types:[...new Set(payload.returns.map(x=>x.type))]};
   }
   const next=Number(data.returns.at(-1)?.id);if(!next||next<=last)throw new Error('RETURNS_CURSOR');last=next;
  }
@@ -54,6 +58,7 @@ export async function syncRedemptionFinance(pool,project,from,to,{fetcher=fetch}
  const table=project==='droprise'?'droprise_settings':project==='melori'?'settings':null;if(!table)throw new Error('PROJECT');
  const cfg=(await pool.query(`select value from ${table} where key='ozCfg'`)).rows[0]?.value;if(!cfg?.clientId||!cfg?.apiKey)throw new Error('REDEMPTION_CREDENTIALS');
  for(let day=from;day<=to;day=shiftDay(day,1)){
+  if(isFrozenDay(day)&&(await pool.query('select 1 from app_private.ozon_redemption_finance_days where project=$1 and accrual_day=$2',[project,day])).rowCount)continue;
   const accruals=[],seen=new Set();let cursor='';
   for(let page=0;page<10000;page++){
    const r=await fetcher('https://api-seller.ozon.ru/v1/finance/accrual/by-day',{method:'POST',headers:{'Client-Id':String(cfg.clientId),'Api-Key':cfg.apiKey,'Content-Type':'application/json'},body:JSON.stringify({date:day,last_id:cursor}),signal:AbortSignal.timeout(60000)});

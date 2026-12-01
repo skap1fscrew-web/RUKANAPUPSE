@@ -1,5 +1,6 @@
 import { ozonEconomics } from "./lib/ozonEconomics";
 import { yandexEconomics } from "./lib/yandexEconomics";
+import {mergeMetricSetting, historyCutoff} from "./lib/historyPolicy";
 import { createPortal } from "react-dom";
 import { invokeFunction, isTimeweb } from "./lib/supabase";
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, memo, Fragment } from "react";
@@ -1271,21 +1272,21 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     if (!c.clientId || !c.apiKey) { setOzMsg("Нет ключей Озона (Настройки → Озон)"); return; }
     setOzLoading(true); setOzMsg("");
     try {
-      const resp = await invokeFunction("oz-sum", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId: c.clientId, apiKey: c.apiKey, days: 30 }) });
+      const resp = await invokeFunction("oz-sum", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId: c.clientId, apiKey: c.apiKey, days: 7 }) });
       const data = await resp.json().catch(() => null);
       if (!resp.ok) throw new Error((data && data.error) || ("oz-sum " + resp.status));
       if (!data || !data.orders) throw new Error("пустой ответ");
-      const merged = { ...data, buyouts: data.buyouts ?? ozData?.buyouts ?? null };
+      const merged = mergeMetricSetting("ozSum", ozData, data);
       setOzData(merged);
       try { await upsertSetting("ozSum", merged); } catch (_) {}
       if (data.errors && data.errors.length) setOzMsg("Частично: " + String(data.errors[0]).slice(0, 140));
     } catch (e) { setOzMsg("Озон: " + (e.message || e)); }
     if (c.perfId && c.perfSecret) {
       try {
-        const resp = await invokeFunction("oz-adv", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId: c.perfId, clientSecret: c.perfSecret, sellerClientId: c.clientId, sellerApiKey: c.apiKey, days: 30 }) });
+        const resp = await invokeFunction("oz-adv", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId: c.perfId, clientSecret: c.perfSecret, sellerClientId: c.clientId, sellerApiKey: c.apiKey, days: 7 }) });
         const data = await resp.json().catch(() => null);
         if (!resp.ok) throw new Error((data && data.error) || ("oz-adv " + resp.status));
-        if (data && data.ad) { setOzAd(data); try { await upsertSetting("ozAd", data); } catch (_) {} if (data.errors?.length) setOzMsg("Реклама загружена частично: " + data.errors[0]); }
+        if (data && data.ad) { const merged=mergeMetricSetting("ozAd",ozAd,data); setOzAd(merged); if(data.sync?.phase&&data.sync.phase!=="done")setOzMsg(data.sync.error?"Реклама: повтор отложен из-за ограничения API; сохранённые значения доступны":"Реклама обновляется в фоне; сохранённые значения доступны");else if (data.errors?.length) setOzMsg("Реклама загружена частично: " + data.errors[0]); }
       } catch (e) { setOzMsg((m) => m || ("Реклама Озон: " + (e.message || e))); }
     }
     setOzLoading(false);
@@ -2079,7 +2080,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     const addD = (ds, n) => { const d = new Date(ds + "T00:00:00"); d.setDate(d.getDate() + n); return iso(d); };
     const today = new Date(); today.setHours(0, 0, 0, 0); const todayStr = iso(today);
     const allDays = []; { const cur = new Date(rnpStartDate + "T00:00:00"); for (let i = 0; i < rnpDays && cur <= today; i++) { allDays.push(iso(cur)); cur.setDate(cur.getDate() + 1); } }
-    const todo = allDays.filter((day) => !(wbSalesMeta[day] && wbSalesMeta[day] >= addD(day, 3)));
+    const todo = allDays.filter((day) => !(day < historyCutoff(todayStr) && wbSalesMeta[day]));
     if (!todo.length) return;
     const dateFrom = todo[0];
     try {
@@ -2092,7 +2093,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
       }
       if (!data) return;
       const next = {}; for (const [k, v] of Object.entries(wbSales)) { if ((k.split(":")[1] || "") < dateFrom) next[k] = v; }
-      Object.assign(next, data);
+      Object.assign(next, mergeMetricSetting("wbSales",wbSales,data,todayStr));
       const meta = { ...wbSalesMeta }; for (const d of allDays) if (d >= dateFrom) meta[d] = todayStr;
       setWbSales(next); setWbSalesMeta(meta);
       try { await Promise.all([upsertSetting("wbSales", next), upsertSetting("wbSalesMeta", meta)]); syncedRef.current.settings.wbSales = stableJson(next); syncedRef.current.settings.wbSalesMeta = stableJson(meta); } catch (_) {}
@@ -2108,7 +2109,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     const today = new Date(); today.setHours(0, 0, 0, 0); const todayStr = iso(today);
     const allDays = []; { const cur = new Date(rnpStartDate + "T00:00:00"); for (let i = 0; i < rnpDays && cur <= today; i++) { allDays.push(iso(cur)); cur.setDate(cur.getDate() + 1); } }
     const oldFmt = wbOrdSumMeta.__v !== 3; // v3: сумма и число заказов из аналитики WB (как в кабинете) — один раз перезагружаем весь период
-    const todo = allDays.filter((day) => oldFmt || !(wbOrdSumMeta[day] && wbOrdSumMeta[day] >= addD(day, 3)));
+    const todo = allDays.filter((day) => !(day < historyCutoff(todayStr) && wbOrdSumMeta[day]));
     if (!todo.length) return;
     const dateFrom = todo[0];
     try {
@@ -2143,7 +2144,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         }
       } catch (e) { console.warn("[WB] воронка заказов не загрузилась:", e); }
       const next = {}; for (const [k, v] of Object.entries(wbOrdSum)) { if ((k.split(":")[1] || "") < dateFrom) next[k] = v; }
-      Object.assign(next, data);
+      Object.assign(next, mergeMetricSetting("wbOrdSum",wbOrdSum,data,todayStr));
       const meta = { ...wbOrdSumMeta }; if (funnelOk) meta.__v = 3; /* v3 только если воронка загрузилась */ for (const d of allDays) if (d >= dateFrom) meta[d] = todayStr;
       setWbOrdSum(next); setWbOrdSumMeta(meta);
       try { await Promise.all([upsertSetting("wbOrdSum", next), upsertSetting("wbOrdSumMeta", meta)]); syncedRef.current.settings.wbOrdSum = stableJson(next); syncedRef.current.settings.wbOrdSumMeta = stableJson(meta); } catch (_) {}
@@ -2182,7 +2183,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
 
     // Сколько дней после даты заказа WB считается «дозаполняющим»
     // статистику. Пока не прошло — день не финальный.
-    const STALE_DAYS = 3;
+    const STALE_DAYS = 7;
 
     // День финальный (можно доверять кешу навсегда), только если:
     //  1) он есть в кеше,
@@ -2191,6 +2192,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     // перезапросится хоть через день, хоть через месяц — до тех пор,
     // пока не будет получен «созревшим».
     const isFinal = (day) => {
+      if(day < historyCutoff(todayStr) && meta[day])return true;
       if (nmIdList.some((nm) => merged[`${nm}:${day}`] === undefined)) return false;
       const fetchedOn = meta[day];
       if (!fetchedOn) return false; // старый кеш без метки — перепроверить
@@ -2224,7 +2226,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             });
             if (resp.status === 429) { await new Promise((r) => setTimeout(r, 2500)); continue; }
             if (resp.ok) {
-              Object.assign(merged, await resp.json());
+              Object.assign(merged, mergeMetricSetting("wbOrders",merged,await resp.json(),todayStr));
               meta[day] = todayStr;
               setWbOrders({ ...merged });
               ok = true;
@@ -2278,7 +2280,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     const today = new Date(); today.setHours(0, 0, 0, 0); const todayStr = iso(today);
     const allDays = []; { const cur = new Date(rnpStartDate + "T00:00:00"); for (let i = 0; i < rnpDays && cur <= today; i++) { allDays.push(iso(cur)); cur.setDate(cur.getDate() + 1); } }
     // день «созрел», если забрали его не раньше чем через 3 дня после даты
-    const todo = allDays.filter((day) => !(wbAdMeta[day] && wbAdMeta[day] >= addD(day, 3)));
+    const todo = allDays.filter((day) => !(day < historyCutoff(todayStr) && wbAdMeta[day]));
     if (!todo.length) { setWbAdMsg("Всё актуально"); return; }
     setWbAdLoading(true); setWbAdMsg("Загружаю…");
     const FN = "wb-adv";
@@ -2308,7 +2310,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         }
         const dset = new Set(); for (let d = from; d <= to; d = addD(d, 1)) dset.add(d);
         for (const k of Object.keys(spend)) if (dset.has(k.split(":")[1])) delete spend[k];
-        Object.assign(spend, acc); for (const d of dset) meta[d] = todayStr;
+        Object.assign(spend, mergeMetricSetting("wbAdSpend",wbAdSpend,acc,todayStr)); for (const d of dset) meta[d] = todayStr;
         setWbAdSpend({ ...spend }); setWbAdMeta({ ...meta });
       }
       try { await Promise.all([upsertSetting("wbAdSpend", spend), upsertSetting("wbAdMeta", meta)]); syncedRef.current.settings.wbAdSpend = stableJson(spend); syncedRef.current.settings.wbAdMeta = stableJson(meta); } catch (_) {}

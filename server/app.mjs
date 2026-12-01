@@ -3,6 +3,7 @@ import {fetchYandexCommission} from './yandex-tariff.mjs';
 import {redemptionForecast,shiftDay} from './redemption-history.mjs';
 import {priceHistoryView} from './price-history.mjs';
 import {stockHistoryView} from './stock-history-view.mjs';
+import {isFrozenDay,historyCutoff} from './history-policy.mjs';
 import {ApiError,runQuery,changes} from './data.mjs';
 import {login,session,logout,sessionCookie,requireCsrf,requestReset,resetPassword,sameSecret,rateLimit,sha} from './auth.mjs';
 import {legacyRest} from './legacy-rest.mjs';
@@ -33,6 +34,17 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
      const user=await session(pool,request);if(!user)throw new ApiError(401,'Войдите в сервис');
      if(request.method!=='POST')throw new ApiError(405,'Метод недоступен');
      requireCsrf(request,user);await rateLimit(pool,'integration:'+sha(user.id),60,1);
+    }
+    if(name==='oz-adv'){
+     const body=await request.json();
+     for(const table of ['settings','droprise_settings']){
+      const cfg=(await pool.query(`select value from ${table} where key='ozCfg'`)).rows[0]?.value;
+      if(!cfg?.perfId||String(cfg.perfId)!==String(body.clientId))continue;
+      const value=(await pool.query(`select value from ${table} where key='ozAd'`)).rows[0]?.value||{ad:{},dailyProducts:{},bySku:{},partial:true,errors:['Реклама загружается в фоне']};
+      const state=(await pool.query(`select value from ${table} where key='ozAdSync'`)).rows[0]?.value;
+      return json({...value,sync:{phase:state?.phase||'queued',error:state?.error||null,nextAt:state?.nextAt||null}});
+     }
+     throw new ApiError(400,'Не найдены настройки рекламы проекта');
     }
     return await (await loadFunction(name))(request);
    }
@@ -114,7 +126,13 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
     const returns=(await pool.query('select payload from app_private.ozon_returns_history where project=$1',[project])).rows[0]?.payload||{};
     const products=(await pool.query("select payload->'products' as products from app_private.stock_snapshots where project=$1 and marketplace='ozon' order by snapshot_day desc limit 1",[project])).rows[0]?.products||[];
     const skuMap={};for(const p of products)for(const sku of [p.sku,...(p.sources||[]).map(x=>x.sku)])if(sku)skuMap[String(sku)]=String(p.offer_id).split('_')[0];
-    return json({days:redemptionForecast(finance,returns,skuMap,from,to,window),window});
+    const days=redemptionForecast(finance,returns,skuMap,from,to,window),table=project==='melori'?'settings':'droprise_settings';
+    const saved=(await pool.query(`select key,value from ${table} where key >= $1 and key <= $2`,[`redemptionForecast:${window}:${from}`,`redemptionForecast:${window}:${to}`])).rows;
+    for(const row of saved){const day=row.key.split(':').at(-1);if(isFrozenDay(day))days[day]=row.value;}
+    if(!readOnly)for(const [day,value] of Object.entries(days))if(Object.keys(value.items||{}).length&&Object.values(value.items).every(x=>x.percent!=null)){
+     await pool.query(`insert into ${table}(key,value) values($1,$2::jsonb) on conflict(key) do update set value=excluded.value where ${table}.key >= $3`,[`redemptionForecast:${window}:${day}`,JSON.stringify(value),`redemptionForecast:${window}:${historyCutoff()}`]);
+    }
+    return json({days,window});
    }
    if(path==='/api/stock-history'&&request.method==='GET') {
     const project=url.searchParams.get('project'),marketplace=url.searchParams.get('marketplace');

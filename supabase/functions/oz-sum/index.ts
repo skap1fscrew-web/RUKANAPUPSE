@@ -26,7 +26,7 @@ serve(async (req) => {
   try {
     const { clientId, apiKey, days, includeBuyouts = true } = await req.json();
     if (!clientId || !apiKey) return json({ error: "нужны Client-Id и Api-Key Озона" }, 400);
-    const span = Math.min(Math.max(Number(days) || 30, 1), 62);
+    const span = Math.min(Math.max(Number(days) || 7, 1), 7);
     const H = { "Client-Id": String(clientId).trim(), "Api-Key": String(apiKey).trim(), "Content-Type": "application/json" };
     const errors: string[] = [];
     const notes: string[] = [];
@@ -79,6 +79,7 @@ serve(async (req) => {
       }
     } catch (e) { errors.push((e as Error).message); }
     dbg.fbsTotal = fbs.length;
+    const ordersComplete = errors.length === 0;
 
     type Bag = { n: number; sum: number; items: Record<string, { n: number; sum: number }>; codes: Record<string, number> };
     const bag = (): Bag => ({ n: 0, sum: 0, items: {}, codes: {} });
@@ -190,7 +191,11 @@ serve(async (req) => {
       }
       buyouts = combined;
     } catch (e) { errors.push("Выкупы: " + (e as Error).message); }
-    return json({ v: 2, updatedAt: new Date().toISOString(), span, orders, dailyProducts, buyouts, way, stock, errors, notes, dbg, retStatuses });
+    for(let d=spanFrom;d<=dayMsk(nowIso);d=new Date(Date.parse(d+'T12:00:00Z')+864e5).toISOString().slice(0,10)){
+      if(ordersComplete){orders[d]??={n:0,sum:0,p:{}};dailyProducts[d]??={};}
+      if(buyouts)buyouts[d]??={};
+    }
+    return json({ v: 2, updatedAt: new Date().toISOString(), span, ordersComplete, orders, dailyProducts, buyouts, way, stock, errors, notes, dbg, retStatuses });
   } catch (e) {
     return json({ error: (e as Error).message }, 500);
   }

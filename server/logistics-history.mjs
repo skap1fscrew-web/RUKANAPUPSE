@@ -1,5 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import {moscowDay} from './stock-history.mjs';
+import {isFrozenDay} from './history-policy.mjs';
 // Справочник /v1/finance/accrual/types. Хранение, комиссия, эквайринг, маркетинг исключены.
 export const LOGISTICS_TYPES=new Set([16,17,29,32,45,59,98]);
 export function moneyCents(value){
@@ -59,6 +60,7 @@ export async function syncLogistics(pool,project,days,{logger=console,fetcher=fe
  if(!snapshot?.products?.length)throw new Error('LOGISTICS_NO_CATALOGUE');
  const skuMap={};for(const p of snapshot.products)for(const sku of [p.sku,...(p.sources||[]).map(x=>x.sku)])if(sku){const code=String(p.offer_id).split('_')[0];if(skuMap[String(sku)]&&skuMap[String(sku)]!==code)throw new Error('LOGISTICS_SKU_CONFLICT');skuMap[String(sku)]=code;}
  for(const day of days){
+  if(isFrozenDay(day)&&(await pool.query('select 1 from app_private.ozon_logistics_days where project=$1 and accrual_day=$2',[project,day])).rowCount)continue;
   const rows=[],cursors=new Set();let cursor='';
   for(let page=0;page<10000;page++){
    const data=await api('/v1/finance/accrual/by-day',{date:day,last_id:cursor});

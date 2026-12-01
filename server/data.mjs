@@ -1,3 +1,4 @@
+import {mergeMetricSetting} from './history-policy.mjs';
 export const TABLES = Object.freeze({
  products: { key: 'id', json: 'data' }, jobs: { key: 'id', json: 'data' }, settings: { key: 'key', json: 'value' },
  droprise_products: { key: 'id', json: 'data' }, droprise_jobs: { key: 'id', json: 'data' }, droprise_settings: { key: 'key', json: 'value' },
@@ -60,7 +61,16 @@ export async function runQuery(pool,input,actor,service=false) {
  const q=compileQuery(input,service);
  if(input.operation==='select'||!input.operation)return (await pool.query(q.text,q.values)).rows;
  const client=await pool.connect();
- try {await client.query('BEGIN');await client.query("select set_config('app.actor',$1,true)",[actor]);const result=await client.query(q.text,q.values);await client.query('COMMIT');return result.rows;}
+ try {
+  await client.query('BEGIN');await client.query("select set_config('app.actor',$1,true)",[actor]);
+  let actual=q;
+  const key=input.row?.key||input.filters?.find(f=>f.column==='key'&&f.operator==='eq')?.value;
+  if(['settings','droprise_settings'].includes(input.table)&&input.row?.value&&['ozAd','ozSum','wbOrders','wbSales','wbOrdSum','wbAdSpend'].includes(key)){
+   const old=(await client.query(`select value from public.${input.table} where key=$1 for update`,[key])).rows[0]?.value;
+   actual=compileQuery({...input,row:{...input.row,value:mergeMetricSetting(key,old,input.row.value)}},service);
+  }
+  const result=await client.query(actual.text,actual.values);await client.query('COMMIT');return result.rows;
+ }
  catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
 }
 export async function changes(pool,after,limit=200) {
