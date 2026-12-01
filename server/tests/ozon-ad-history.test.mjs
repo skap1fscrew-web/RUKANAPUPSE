@@ -71,3 +71,12 @@ test('Пропуски нулевых показов и кликов допус�
  campaign.report.totals.views='9640';assert.throws(()=>reportFunnel({one:campaign}),/INVALID/);
  campaign.report.totals.views='9639';campaign.report.totals.clicks='801';assert.throws(()=>reportFunnel({one:campaign}),/INVALID/);
 });
+
+
+test('Нулевые счётчики без итогов подтверждаются дневной статистикой той же кампании и периода',()=>{
+ const report={'43876832':{report:{rows:[{date:'02.11.2026',sku:5670580206,orders:'1',ordersMoney:'7500,00'}],totals:{orders:'1'}}}};
+ const context={from:'2026-11-01',to:'2026-11-30',dailyRows:[{id:'43876832',date:'2026-11-02',views:'0',clicks:'0'}]};
+ assert.deepEqual(reportFunnel(report,context)['2026-11-02']['5670580206'],{views:0,clicks:0,orders:1});
+ assert.throws(()=>reportFunnel(report),/INVALID/);
+ for(const row of [{id:'other',date:'2026-11-02',views:0,clicks:0},{id:'43876832',date:'2026-10-31',views:0,clicks:0},{id:'43876832',date:'2026-11-02',views:1,clicks:0}])assert.throws(()=>reportFunnel(report,{...context,dailyRows:[row]}),/INVALID/);
+});

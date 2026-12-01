@@ -13,14 +13,19 @@ export function reportRows(report){
   const values=result[day]||=( {} );values[sku]=(values[sku]||0)+spend;
  }if(!Object.keys(result).length){const reports=Object.values(report);if(!reports.length||!reports.every(c=>Array.isArray(c?.report?.rows)&&c.report.rows.length===0&&c.report.totals?.moneySpent!=null&&amount(c.report.totals.moneySpent)===0))throw Error('AD_EMPTY_REPORT');}return result;
 }
-export function reportFunnel(report){
+export function reportFunnel(report,{dailyRows=[],from,to}={}){
  const result={};let rows=0;
- for(const campaign of Object.values(report)){
+ for(const [campaignId,campaign] of Object.entries(report)){
   if(!Array.isArray(campaign?.report?.rows))throw Error('AD_INVALID_FUNNEL');
   // Ozon опускает нулевые счётчики даже в строках с отложенными заказами.
   // Принимаем пропуск за ноль только после сверки всей кампании с её итогом.
   const zeroOmitted=key=>{
-   const total=campaign.report.totals?.[key],known=campaign.report.rows.filter(r=>r[key]!=null).map(r=>amount(r[key]));
+   let total=campaign.report.totals?.[key];
+   if(total==null&&from&&to){
+    const daily=dailyRows.filter(r=>String(r.id)===campaignId&&dateKey(r.date)>=from&&dateKey(r.date)<=to);
+    if(daily.length&&daily.every(r=>r[key]!=null&&Number.isSafeInteger(amount(r[key]))&&amount(r[key])>=0))total=daily.reduce((sum,r)=>sum+amount(r[key]),0);
+   }
+   const known=campaign.report.rows.filter(r=>r[key]!=null).map(r=>amount(r[key]));
    return total!=null&&Number.isSafeInteger(amount(total))&&amount(total)>=0&&known.every(x=>Number.isSafeInteger(x)&&x>=0)&&known.reduce((sum,x)=>sum+x,0)===amount(total);
   };
   const omitted={views:zeroOmitted('views'),clicks:zeroOmitted('clicks')};
@@ -101,7 +106,7 @@ export async function advertisingTick(pool,project){
  const consume=async()=>{
   const task=state.tasks[state.reportIndex],report=await request('/api/client/statistics/report?'+new URLSearchParams({UUID:state.uuid}));
   if(!task.campaigns.every(id=>Array.isArray(report[String(id)]?.report?.rows)))throw Error('AD_MISSING_CAMPAIGN');
-  const spend=state.mode!=='funnelOnly'?reportRows(report):null,funnel=state.funnelVersion===1?reportFunnel(report):null;
+  const spend=state.mode!=='funnelOnly'?reportRows(report):null,funnel=state.funnelVersion===1?reportFunnel(report,{dailyRows:state.dailyRows,...task}):null;
   if(spend)for(const [day,items] of Object.entries(spend)){const target=state.bySku[day]||={};for(const [sku,value] of Object.entries(items))target[sku]=(target[sku]||0)+value;}
   if(funnel)for(const [day,items] of Object.entries(funnel)){const target=(state.funnelBySku[day]||={});for(const [sku,metrics]of Object.entries(items)){const item=target[sku]||={views:0,clicks:0,orders:0};for(const key of ['views','clicks','orders'])item[key]+=metrics[key];}}
   state.reportIndex++;delete state.uuid;state.phase=state.reportIndex<state.tasks.length?'create':state.mode==='funnelOnly'?'funnelCommit':'commit';
