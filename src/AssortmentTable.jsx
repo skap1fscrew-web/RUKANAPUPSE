@@ -10857,7 +10857,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const todayISO = iso(new Date());
   const SPAN = 14;
   const [endOff, setEndOff] = useState(0); // сдвиг конца периода от сегодня, дней
-  const [rows, setRows] = useState(() => lsGet("rnp.ovRows.v5", [...lsGet("rnp.ovRows.v4", [...lsGet("rnp.ovRows.v3", [...lsGet("rnp.ovRows.v2", [...lsGet("rnp.ovRows", ["orders", "bloggers", "razdachi"]), "stock"]), "ownStock"]), "logistics"]), "redemptionForecast"]));
+  const [rows, setRows] = useState(() => lsGet("rnp.ovRows.v6", [...lsGet("rnp.ovRows.v5", [...lsGet("rnp.ovRows.v4", [...lsGet("rnp.ovRows.v3", [...lsGet("rnp.ovRows.v2", [...lsGet("rnp.ovRows", ["orders", "bloggers", "razdachi"]), "stock"]), "ownStock"]), "logistics"]), "redemptionForecast"]), "inventoryCost"]));
   const [onlyData, setOnlyData] = useState(() => lsGet("rnp.ovOnly", true));
   const [st, setSt] = useState("");
   const [pur, setPur] = useState(""); // фильтр по закупке (партии)
@@ -10870,7 +10870,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   // длинный статус из нескольких слов: первое слово целиком, остальные — первыми буквами («Образцы п. р.»)
   const shortStatus = (name) => { const w = String(name || "").trim().split(/\s+/); return w.length > 1 && String(name).length > 12 ? w[0] + " " + w.slice(1).map((x) => x[0] + ".").join(" ") : name; };
   const [q, setQ] = useState("");
-  useEffect(() => { lsSet("rnp.ovRows", rows); lsSet("rnp.ovRows.v2", rows); lsSet("rnp.ovRows.v3", rows); lsSet("rnp.ovRows.v4", rows); lsSet("rnp.ovRows.v5", rows); }, [rows]);
+  useEffect(() => { lsSet("rnp.ovRows", rows); lsSet("rnp.ovRows.v2", rows); lsSet("rnp.ovRows.v3", rows); lsSet("rnp.ovRows.v4", rows); lsSet("rnp.ovRows.v5", rows); lsSet("rnp.ovRows.v6", rows); }, [rows]);
   useEffect(() => lsSet("rnp.ovOnly", onlyData), [onlyData]);
   const end = new Date(); end.setHours(0, 0, 0, 0); end.setDate(end.getDate() + endOff);
   const start = new Date(end); start.setDate(start.getDate() - (SPAN - 1));
@@ -10909,7 +10909,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const fmtRange = (a, b) => { const f = (d) => d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }); return f(a) + " – " + f(b); };
   const dow = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
   const statusColor = (name) => (statuses.find((x) => x.name === name) || {}).color || "#a3a3a3";
-  const availableTasks = [{ id: "stock", label: "Остаток на складе", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, { id: "logistics", label: "Средняя логистика", kind: "logistics" }, { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" }, ...RNP_TASKS];
+  const availableTasks = [{ id: "stock", label: "Остаток на складе", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, ...(project === "droprise" ? [{ id: "inventoryCost", label: "Себестоимость", kind: "inventoryCost" }] : []), { id: "logistics", label: "Средняя логистика", kind: "logistics" }, { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" }, ...RNP_TASKS];
   const selectedRows = rows;
   const changeRows = setRows;
   const shownTasks = availableTasks.filter((t) => selectedRows.includes(t.id));
@@ -11067,6 +11067,9 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                     )}
                     <td style={{ ...stk(W_P + W_F, W_L, "#fff", 2), padding: 0, fontWeight: 400, color: "#1E2023", fontSize: 12, whiteSpace: "nowrap", borderRight: "1px solid #E0E3EA", borderBottom: ti === trs.length - 1 ? "1px solid #E0E3EA" : "1px solid #E0E3EA" }}>{t ? ((t.kind === "twoRow" || t.kind === "rangeTask") ? <button onClick={() => onOpenDB && onOpenDB(p.id, t)} title="Все записи по строке" className="h-full w-full px-3 text-left font-normal hover:bg-neutral-50 hover:text-neutral-900">{t.label}</button> : <span className="px-2.5">{t.label}</span>) : ""}</td>
                     {t ? dayList.map((d) => {
+                      if (t.id === "inventoryCost") {
+                        return <td key={d.key} title="Средняя себестоимость остатка по FIFO, ₽/шт. На эту дату ещё не рассчитана." style={{background: "#fff", color: "#1E2023", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>—</td>;
+                      }
                       if (t.id === "redemptionForecast") {
                         const forecast = marketplace === "ozon" && redemption.scope === redemptionScope ? redemption.days?.[d.key] : null;
                         const item = forecast?.items?.[p.code];
