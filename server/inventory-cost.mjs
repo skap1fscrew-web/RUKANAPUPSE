@@ -32,7 +32,7 @@ export async function calculateCostDay(pool,project,day){
  const moment=day===moscowDay()?new Date(Date.now()+3*3600000).toISOString().slice(0,19).replace('T',' '):day+' 23:59:59';
  for(const [kind,id] of Object.entries(stores)){
   if(direct&&kind!=='own'){stock[kind]=sourceStock[kind];continue;}
-  stock[kind]={};const rows=await pages('/report/stock/all',{moment,filter:`store=${BASE}/entity/store/${id};quantityMode=all${direct?'':';stockMode=nonEmpty'}`});
+  stock[kind]={};const rows=await pages('/report/stock/all',{filter:`moment=${moment};store=${BASE}/entity/store/${id};quantityMode=all${direct?'':';stockMode=nonEmpty'}`});
   for(const row of rows){const code=String(row.code||'').split('_')[0];if(!codes.has(code))continue;const qty=Number(row.stock),transit=Number(row.inTransit||0);if(!Number.isFinite(qty)||!Number.isFinite(transit))throw Error('MS_QUANTITY');stock[kind][code]=(stock[kind][code]||0)+qty;
    const key=identity(row.meta?.href);if(!key)continue;const entry=ids[key]||(ids[key]={code,quantity:0});entry.quantity+=qty+(direct?0:transit);
   }
@@ -60,7 +60,7 @@ export async function calculateCostDay(pool,project,day){
  }
  if(direct)for(const [code,quantity] of Object.entries(directTotals))if(quantity>0){const layers=(directLayers[code]||[]).sort((a,b)=>b.moment.localeCompare(a.moment)||b.receipt.localeCompare(a.receipt));byCode[code]={...valueLayers(quantity,layers),uncertain:true};}
  if(!direct)for(const [code,item] of Object.entries(byCode)){item.average=item.reason?null:item.total/item.quantity;delete item.total;}
- const payload={day,direct,calculatedAt:new Date().toISOString(),source:direct?'Прямые снимки API WB, Ozon и ЯМ; физический склад и приёмки — МойСклад. Себестоимость предварительная: межскладские перемещения и приёмка требуют отдельного подтверждения':'МойСклад: исторический учётный остаток выбранных складов, включая inTransit; проведённые приёмки основного склада от новых к старым',uncertain:true,stock,items:byCode};
+ const payload={version:2,day,direct,stockMoment:moment,calculatedAt:new Date().toISOString(),source:direct?'Прямые снимки API WB, Ozon и ЯМ; физический склад и приёмки — МойСклад. Себестоимость предварительная: межскладские перемещения и приёмка требуют отдельного подтверждения':'МойСклад: исторический учётный остаток выбранных складов, включая inTransit; проведённые приёмки основного склада от новых к старым',uncertain:true,stock,items:byCode};
  await pool.query(`insert into ${table}(key,value) values($1,$2::jsonb) on conflict(key) do update set value=excluded.value`,['inventoryCost:'+day,JSON.stringify(payload)]);
  return {project,day,calculated:Object.values(byCode).filter(x=>x.average!=null).length,missing:Object.values(byCode).filter(x=>x.reason).length};
 }
