@@ -9,6 +9,7 @@ import nodemailer from 'nodemailer';
 import {createApp} from './app.mjs';
 import {startStockHistory} from './stock-history.mjs';
 import {calculateCostDay} from './inventory-cost.mjs';
+import {startYandexStock} from './direct-stock.mjs';
 const port=Number(process.env.PORT||3000), origin=process.env.APP_ORIGIN;
 if(!process.env.DATABASE_URL)throw new Error('Не задан DATABASE_URL');
 const tls=process.env.PGSSL==='true'?{rejectUnauthorized:true,...(process.env.PGSSLROOTCERT?{ca:await readFile(process.env.PGSSLROOTCERT,'utf8')}:{})}:undefined;
@@ -55,11 +56,12 @@ const timer=setInterval(async()=>{
  }catch{console.error('tick_failed');}finally{connection?.release();tickRunning=false;}
 },60000);timer.unref();
 const stopStockHistory=await startStockHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.STOCK_HISTORY_ENABLED!=='false'});
+const stopYandexStock=process.env.APP_READ_ONLY!=='true'&&process.env.STOCK_HISTORY_ENABLED!=='false'?startYandexStock(pool):()=>{};
 let costRunning=false;
 const costTimer=setInterval(async()=>{
  if(costRunning||process.env.APP_READ_ONLY==='true')return;
  costRunning=true;
- try{const day=new Date(Date.now()+3*3600000-86400000).toISOString().slice(0,10);for(const project of ['melori','droprise']){const table=project==='melori'?'settings':'droprise_settings';if(!(await pool.query(`select 1 from ${table} where key=$1`,['inventoryCost:'+day])).rowCount)await calculateCostDay(pool,project,day);}}
+ try{const day=new Date(Date.now()+3*3600000-86400000).toISOString().slice(0,10);for(const project of ['melori','droprise']){const table=project==='melori'?'settings':'droprise_settings';if(!(await pool.query(`select 1 from ${table} where key=$1 and ($2::date < '2026-12-01'::date or value->>'direct'='true')`,['inventoryCost:'+day,day])).rowCount)await calculateCostDay(pool,project,day);}}
  catch{console.error('inventory_cost_failed');}finally{costRunning=false;}
 },3600000);costTimer.unref();
 const stopPriceHistory=await startPriceHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.PRICE_HISTORY_ENABLED!=='false'});

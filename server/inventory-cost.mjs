@@ -1,4 +1,5 @@
 import {moscowDay} from './stock-history.mjs';
+import {DIRECT_STOCK_FROM,directQuantities} from './direct-stock.mjs';
 const BASE='https://api.moysklad.ru/api/remap/1.2';
 const STORES={
  droprise:{own:'c77ced7f-5a34-11ed-0a80-09e60001cf68',ozon:'26d2d638-3fc7-11f1-0a80-00a7000b2d5e',wb:'6569d39d-eafa-11f0-0a80-15ae0081b761',ym:'7b7f3027-fb26-11ed-0a80-0db00000d836'},
@@ -19,15 +20,28 @@ export async function calculateCostDay(pool,project,day){
  const pages=async(path,params={})=>{const rows=[];for(let offset=0;;){const d=await call(path,{...params,limit:1000,offset});if(!Array.isArray(d.rows))throw Error('MS_ROWS');rows.push(...d.rows);offset+=d.rows.length;if(offset>=d.meta.size)return rows;if(!d.rows.length)throw Error('MS_INCOMPLETE');}};
  const products=(await pool.query(`select data from ${project==='melori'?'products':'droprise_products'}`)).rows.map(x=>x.data).filter(x=>!x.deletedAt&&x.code);
  const codes=new Set(products.map(x=>String(x.code))),byCode={},ids={},stock={};
+ const direct=day>=DIRECT_STOCK_FROM;
+ let sourceStock=null;
+ if(direct){
+  const rows=(await pool.query('select marketplace,captured_at,payload from app_private.stock_snapshots where project=$1 and snapshot_day=$2',[project,day])).rows;
+  const snapshots=Object.fromEntries(rows.filter(x=>Date.parse(x.captured_at)>=Date.parse(day+'T20:59:00Z')&&moscowDay(new Date(x.captured_at))===day).map(x=>[x.marketplace,x]));
+  const ym=project==='droprise'?(await pool.query("select value from droprise_settings where key=$1",['directYmStock:'+day])).rows[0]?.value:null;
+  if(!snapshots.wb||!snapshots.ozon||(project==='droprise'&&!ym))throw Error('DIRECT_STOCK_SNAPSHOT_MISSING');
+  sourceStock=directQuantities(products,snapshots,ym);
+ }
  const moment=day===moscowDay()?new Date(Date.now()+3*3600000).toISOString().slice(0,19).replace('T',' '):day+' 23:59:59';
  for(const [kind,id] of Object.entries(stores)){
-  stock[kind]={};const rows=await pages('/report/stock/all',{moment,filter:`store=${BASE}/entity/store/${id};quantityMode=all;stockMode=nonEmpty`});
+  if(direct&&kind!=='own'){stock[kind]=sourceStock[kind];continue;}
+  stock[kind]={};const rows=await pages('/report/stock/all',{moment,filter:`store=${BASE}/entity/store/${id};quantityMode=all${direct?'':';stockMode=nonEmpty'}`});
   for(const row of rows){const code=String(row.code||'').split('_')[0];if(!codes.has(code))continue;const qty=Number(row.stock),transit=Number(row.inTransit||0);if(!Number.isFinite(qty)||!Number.isFinite(transit))throw Error('MS_QUANTITY');stock[kind][code]=(stock[kind][code]||0)+qty;
-   const key=identity(row.meta?.href);if(!key)continue;const entry=ids[key]||(ids[key]={code,quantity:0});entry.quantity+=qty+transit;
+   const key=identity(row.meta?.href);if(!key)continue;const entry=ids[key]||(ids[key]={code,quantity:0});entry.quantity+=qty+(direct?0:transit);
   }
  }
  const currencies=await pages('/entity/currency');const rubles=new Set(currencies.filter(x=>String(x.code)==='643'||x.isoCode==='RUB').map(x=>identity(x.meta.href)));
+ const directTotals=direct?Object.fromEntries([...codes].map(code=>[code,Object.values(stock).reduce((sum,map)=>sum+Number(map?.[code]||0),0)])):null;
+ const directLayers={};
  for(const [href,item] of Object.entries(ids)){
+  if(direct)item.quantity=directTotals[item.code];
   if(!(item.quantity>0)){if(item.quantity<0)byCode[item.code]={quantity:item.quantity,reason:'Отрицательный учётный остаток',uncertain:true};continue;}
   const cached=(layerCache.get(project+':'+href)||[]).filter(x=>x.moment<=moment);
   const reusable=cached.reduce((sum,x)=>sum+x.quantity,0)>=item.quantity;
@@ -41,10 +55,12 @@ export async function calculateCostDay(pool,project,day){
    offset+=receipts.rows.length;if(offset>=receipts.meta.size)break;if(!receipts.rows.length)throw Error('MS_RECEIPTS_INCOMPLETE');
   }
   if(!reusable)layerCache.set(project+':'+href,layers);
+  if(direct){(directLayers[item.code]||=([])).push(...layers);continue;}
   const result=valueLayers(item.quantity,layers);const group=byCode[item.code]||(byCode[item.code]={quantity:0,total:0,layers:[],uncertain:true});group.layers ||= [];group.total ||= 0;group.quantity+=item.quantity;if(result.average==null){group.reason=result.reason;group.missing=(group.missing||0)+(result.missing||0);}else{group.total+=result.average*item.quantity;group.layers.push(...result.layers);}
  }
- for(const [code,item] of Object.entries(byCode)){item.average=item.reason?null:item.total/item.quantity;delete item.total;}
- const payload={day,calculatedAt:new Date().toISOString(),source:'МойСклад: исторический учётный остаток выбранных складов, включая inTransit; проведённые приёмки основного склада от новых к старым',uncertain:true,stock,items:byCode};
+ if(direct)for(const [code,quantity] of Object.entries(directTotals))if(quantity>0){const layers=(directLayers[code]||[]).sort((a,b)=>b.moment.localeCompare(a.moment)||b.receipt.localeCompare(a.receipt));byCode[code]={...valueLayers(quantity,layers),uncertain:true};}
+ if(!direct)for(const [code,item] of Object.entries(byCode)){item.average=item.reason?null:item.total/item.quantity;delete item.total;}
+ const payload={day,direct,calculatedAt:new Date().toISOString(),source:direct?'Прямые снимки API WB, Ozon и ЯМ; физический склад и приёмки — МойСклад. Себестоимость предварительная: межскладские перемещения и приёмка требуют отдельного подтверждения':'МойСклад: исторический учётный остаток выбранных складов, включая inTransit; проведённые приёмки основного склада от новых к старым',uncertain:true,stock,items:byCode};
  await pool.query(`insert into ${table}(key,value) values($1,$2::jsonb) on conflict(key) do update set value=excluded.value`,['inventoryCost:'+day,JSON.stringify(payload)]);
  return {project,day,calculated:Object.values(byCode).filter(x=>x.average!=null).length,missing:Object.values(byCode).filter(x=>x.reason).length};
 }

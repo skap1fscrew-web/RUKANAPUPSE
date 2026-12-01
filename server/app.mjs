@@ -70,7 +70,7 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
     if(!['melori','droprise'].includes(project)||!/^\d{4}-\d{2}-\d{2}$/.test(from||'')||!/^\d{4}-\d{2}-\d{2}$/.test(to||'')||from>to)throw new ApiError(400,'Некорректный период');
     const table=project==='melori'?'settings':'droprise_settings';
     const rows=(await pool.query(`select value from ${table} where key >= $1 and key <= $2`,['inventoryCost:'+from,'inventoryCost:'+to])).rows;
-    return json({days:Object.fromEntries(rows.map(x=>[x.value.day,x.value]))});
+    return json({days:Object.fromEntries(rows.filter(x=>x.value.day<'2026-12-01'||x.value.direct).map(x=>[x.value.day,x.value]))});
    }
    if(path==='/api/yandex-connection'&&request.method==='GET') {
     const project=url.searchParams.get('project');

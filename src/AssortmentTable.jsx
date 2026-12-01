@@ -10975,6 +10975,10 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
     const key = !own && marketplace === "wb" ? String(p.wb || "") : String(p.code || "");
     const confirmedValue = own ? snapshot?.ownItems?.[key]?.quantity : snapshot?.items?.[key];
     const historical = inventoryHistory.scope === inventoryScope ? inventoryHistory.days?.[day] : null;
+    if(day >= "2026-12-01") {
+      if(own)return {value:historical?.direct?historical.stock?.own?.[String(p.code)]:undefined,capturedAt:historical?.calculatedAt};
+      if(confirmedValue==null)return {};
+    }
     if (confirmedValue == null && historical) return {value:historical.stock?.[own ? "own" : marketplace]?.[String(p.code)],uncertain:true,capturedAt:historical.calculatedAt,source:historical.source};
     const preliminary = snapshot?.capturedAt && Date.parse(snapshot.capturedAt) < Date.parse(day + "T20:59:00Z");
     return {value: own ? snapshot?.ownItems?.[key]?.quantity : snapshot?.items?.[key], reserved: snapshot?.ownItems?.[key]?.reserved, available: snapshot?.ownItems?.[key]?.available, capturedAt: snapshot?.capturedAt, uncertain:preliminary, source:preliminary ? "Предварительный снимок API от " + new Date(snapshot.capturedAt).toLocaleString("ru-RU") + ". Получен раньше окончательной фиксации остатков" : undefined};
@@ -11159,7 +11163,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                       if (t.id === "inventoryCost") {
                         const history=inventoryHistory.scope===inventoryScope?inventoryHistory.days?.[d.key]:null;
                         const cost=history?.items?.[p.code];
-                        const title=cost ? `${history.source}. Остаток ${cost.quantity} шт. ${cost.reason || "Восстановленные учётные остатки: фактическое наличие площадок не подтверждено"}. Рассчитано ${new Date(history.calculatedAt).toLocaleString("ru-RU")}. ${cost.layers?.map(x=>`${x.moment}: ${x.quantity} шт. × ${x.price.toFixed(2)} ₽, приёмка ${x.receipt}`).join("; ") || ""}` : "Нет расчёта или положительного остатка на дату";
+                        const title=cost ? `${history.source}. Остаток ${cost.quantity} шт. ${cost.reason || (history.direct ? "Перемещения и приёмка ещё не подтверждены" : "Восстановленные учётные остатки: фактическое наличие площадок не подтверждено")}. Рассчитано ${new Date(history.calculatedAt).toLocaleString("ru-RU")}. ${cost.layers?.map(x=>`${x.moment}: ${x.quantity} шт. × ${x.price.toFixed(2)} ₽, приёмка ${x.receipt}`).join("; ") || ""}` : "Нет расчёта или положительного остатка на дату";
                         return <td key={d.key} data-uncertain={cost?.average!=null?"true":undefined} title={title} style={{background: "#fff", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>{cost?.average!=null?Math.round(cost.average).toLocaleString("ru-RU"):"—"}</td>;
                       }
                       if (t.id === "redemptionForecast") {
