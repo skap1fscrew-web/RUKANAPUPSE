@@ -86,24 +86,3 @@ body { margin: 0; }
   background: var(--order-heat, white) !important;
   color: #104D3B !important;
 }
-.rnp-grid-extension {
-  container-type: inline-size;
-}
-.allplugs-rnp-table tbody tr > td:last-child {
-  position: relative;
-}
-.allplugs-rnp-table tr > :last-child::after {
-  content: "";
-  position: absolute;
-  pointer-events: none;
-  left: 100%;
-  top: 0;
-  bottom: 0;
-  width: max(0px, calc(100cqw - var(--grid-width)));
-  box-sizing: border-box;
-  border-bottom: 1px solid #E0E3EA;
-}
-.allplugs-rnp-table thead tr > :last-child::after {
-  background: #F6F7F9;
-  border-bottom-color: #CBCFD8;
-}

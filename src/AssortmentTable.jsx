@@ -11092,12 +11092,13 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
       </div>
       {(
         <div ref={tableScrollRef} className="rnp-grid-extension overflow-auto border-t border-[#CBCFD8]" style={{ maxHeight: "calc(100vh / " + 0.8 + " - 190px)" }}>
-          <table className="allplugs-rnp-table border-separate text-xs" style={{ "--grid-width": (W_P + W_F + W_L + dayList.length * W_D) + "px", borderSpacing: 0, tableLayout: "fixed", width: W_P + W_F + W_L + dayList.length * W_D }}>
-            <colgroup><col style={{ width: W_P }} />{showFund && <col style={{ width: W_F }} />}<col style={{ width: W_L }} />{dayList.map((d) => <col key={d.key} style={{ width: W_D }} />)}</colgroup>
+          <table className="allplugs-rnp-table border-separate text-xs" style={{ borderSpacing: 0, tableLayout: "fixed", width: "100%", minWidth: W_P + W_F + W_L + dayList.length * W_D }}>
+            <colgroup><col style={{ width: W_P }} />{showFund && <col style={{ width: W_F }} />}<col style={{ width: W_L }} />{dayList.map((d) => <col key={d.key} style={{ width: W_D }} />)}<col /></colgroup>
             <thead>
               <tr>
                 {[["ТОВАР", 0, W_P], ...(showFund ? [["ФОНД", W_P, W_F]] : []), ["МЕТРИКИ", W_P + W_F, W_L]].map(([label, left, width]) => <th key={label} style={{ ...stk(left, width, "#F6F7F9", 5), top: 0, textAlign: "left", height: HEADER_H, padding: "4px 10px", color: "#646C7C", fontSize: 12, fontWeight: 600, borderBottom: "1px solid #CBCFD8" }}>{label}</th>)}
                 {dayList.map((d) => { const dt = new Date(d.key + "T00:00:00"); const tdy = d.key === todayISO; return <th key={d.key} style={{ position: "sticky", top: 0, zIndex: 4, background: tdy ? "#1E2023" : "#F6F7F9", width: W_D, minWidth: W_D, height: HEADER_H, padding: "3px 0", borderLeft: tdy ? "1px solid #1E2023" : undefined, borderRight: tdy ? "1px solid #1E2023" : undefined, textAlign: "center", borderBottom: "1px solid #CBCFD8", color: tdy ? "#CBCFD8" : "#959DAD", fontWeight: 600 }}><div style={{ fontSize: 12, fontWeight: 800, color: tdy ? "#fff" : "#1E2023" }}>{dt.getDate()}</div><div style={{ fontSize: 11 }}>{dow[dt.getDay()]}</div></th>; })}
+                <th aria-hidden="true" style={{position: "sticky", top: 0, background: "#F6F7F9", padding: 0, borderBottom: "1px solid #CBCFD8"}} />
               </tr>
             </thead>
             <tbody>
@@ -11109,7 +11110,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                     if (!node || !["orders", "orderSum"].includes(t?.id)) return;
                     const counts = dayList.map(d => Number(marketplace === "ozon" ? ozData?.dailyProducts?.[d.key]?.[p.code]?.orders : rnpDayActivity({id: "orders", kind: "wbOrders"}, p, d.key, wbOrders)?.count) || 0);
                     const max = Math.max(0, ...counts);
-                    const cells = Array.from(node.children).slice(-dayList.length);
+                    const cells = Array.from(node.children).filter(cell => !cell.classList.contains("rnp-spacer")).slice(-dayList.length);
                     cells.forEach((cell, index) => {
                       cell.classList.add("rnp-order-heat");
                       cell.style.setProperty("--order-heat", `rgba(0, 245, 160, ${max > 0 ? counts[index] / max : 0})`);
@@ -11217,6 +11218,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                       const open = () => (t.kind === "rangeTask" ? (onOpenDB && onOpenDB(p.id, t)) : (onOpenPopup && onOpenPopup(p.id, t, d.key)));
                       return <td key={d.key} onClick={open} title={t.label + (arr.length ? " · записей: " + arr.length : "") + " — клик: открыть записи"} className="group cursor-pointer" style={base}>{cellTxt(t, v)}{!v && <span className="text-[13px] font-bold text-neutral-300 opacity-0 transition group-hover:opacity-100">+</span>}</td>;
                     }) : <td colSpan={dayList.length} style={{ borderBottom: "1px solid #E0E3EA", color: "#a3a3a3", padding: "0 12px" }}>Включите строки РНП выше</td>}
+                    <td className="rnp-spacer" aria-hidden="true" style={{padding: 0, borderBottom: "1px solid #E0E3EA"}} />
                   </tr>
                 ));
               })}
