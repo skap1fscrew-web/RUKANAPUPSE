@@ -11092,7 +11092,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
       </div>
       {(
         <div ref={tableScrollRef} className="rnp-grid-extension overflow-auto border-t border-[#CBCFD8]" style={{ maxHeight: "calc(100vh / " + 0.8 + " - 190px)" }}>
-          <table className="allplugs-rnp-table border-separate text-xs" style={{ borderSpacing: 0, tableLayout: "fixed", width: W_P + W_F + W_L + dayList.length * W_D }}>
+          <table className="allplugs-rnp-table border-separate text-xs" style={{ "--grid-width": (W_P + W_F + W_L + dayList.length * W_D) + "px", borderSpacing: 0, tableLayout: "fixed", width: W_P + W_F + W_L + dayList.length * W_D }}>
             <colgroup><col style={{ width: W_P }} />{showFund && <col style={{ width: W_F }} />}<col style={{ width: W_L }} />{dayList.map((d) => <col key={d.key} style={{ width: W_D }} />)}</colgroup>
             <thead>
               <tr>
