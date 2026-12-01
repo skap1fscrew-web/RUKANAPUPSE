@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {moscowDay} from './stock-history.mjs';
 // Справочник /v1/finance/accrual/types. Хранение, комиссия, эквайринг, маркетинг исключены.
-export const LOGISTICS_TYPES=new Set([2,6,9,12,13,16,17,21,28,29,30,32,38,39,40,42,43,44,45,53,56,58,59,64,65,67,71,73,77,82,84,85,86,97,98,99,100,101,106,107,108,109,110,111,112,113,114,115,120,121,142,143,144,145,146]);
+export const LOGISTICS_TYPES=new Set([16,17,29,32,45,59,98]);
 export function moneyCents(value){
  if(value?.currency!=='RUB')throw new Error('LOGISTICS_CURRENCY');
  const text=String(value.amount),match=/^(-?)(\d+)(?:\.(\d+))?$/.exec(text);
@@ -12,21 +12,28 @@ export function moneyCents(value){
 }
 export function summarizeLogistics(rows,skuMap){
  const buckets={},seen=new Set(),unmapped=new Set(),unknown=new Set();
+ const bucketFor=code=>buckets[code]??={expenseCents:0,units:0,soldUnits:0,returnedUnits:0,services:{},postings:{}};
  const add=(row,product,services,schema)=>{
   const selected=services.filter(s=>LOGISTICS_TYPES.has(s.type_id));if(!selected.length)return;
   const code=skuMap[String(product.sku)];if(!code){unmapped.add(String(product.sku));return;}
   const quantity=Number(product.quantity);
   if(!Number.isSafeInteger(quantity)||quantity<=0)throw new Error('LOGISTICS_QUANTITY');
   if(!row.unit_number)throw new Error('LOGISTICS_POSTING');
-  const bucket=buckets[code]??={expenseCents:0,units:0,services:{},postings:{}};
+  const bucket=bucketFor(code);
   const identity=`${row.unit_number}:${product.sku}`;
   const event=bucket.postings[identity]??={posting:row.unit_number,sku:product.sku,quantity,schema,expenseCents:0};
-  if(event.quantity!==quantity)throw new Error('LOGISTICS_QUANTITY_MISMATCH');
+  event.quantity=Math.max(event.quantity,quantity);
   for(const service of selected){const amount=-moneyCents(service.accrued);bucket.expenseCents+=amount;event.expenseCents+=amount;bucket.services[service.type_id]=(bucket.services[service.type_id]||0)+amount;}
  };
  for(const row of rows){
   if(seen.has(String(row.accrual_id)))throw new Error('LOGISTICS_DUPLICATE');seen.add(String(row.accrual_id));
   for(const product of row.posting?.products||[]){
+   const amount=product.commission?.sale_amount;
+   if(amount&&moneyCents(amount)!==0){
+    const code=skuMap[String(product.sku)],n=Number(product.quantity);
+    if(!Number.isSafeInteger(n)||n<=0)throw new Error('LOGISTICS_QUANTITY');
+    if(code){const bucket=bucketFor(code);if(moneyCents(amount)>0)bucket.soldUnits+=n;else bucket.returnedUnits+=n;}else unmapped.add(String(product.sku));
+   }
    const services=product.delivery?.services||[];
    for(const service of services)if(!LOGISTICS_TYPES.has(service.type_id)&&![46,60,78,79,102].includes(service.type_id))unknown.add(service.type_id);
    add(row,product,services,row.posting.delivery_schema);
@@ -34,8 +41,8 @@ export function summarizeLogistics(rows,skuMap){
   for(const product of row.item_fees?.fees||[])add(row,product,product.fees||[],null);
  }
  for(const bucket of Object.values(buckets)){
-  bucket.units=Object.values(bucket.postings).reduce((sum,p)=>sum+p.quantity,0);
-  bucket.average=bucket.units?Math.round(bucket.expenseCents/bucket.units)/100:null;
+  bucket.units=bucket.soldUnits-bucket.returnedUnits;
+  bucket.average=bucket.units>0&&Object.keys(bucket.services).length?Math.round(bucket.expenseCents/bucket.units)/100:null;
  }
  return {items:buckets,unmappedSkus:[...unmapped],unknownDeliveryTypes:[...unknown],accrualCount:rows.length};
 }
@@ -61,7 +68,7 @@ export async function syncLogistics(pool,project,days,{logger=console,fetcher=fe
    cursor=data.last_id;cursors.add(cursor);
   }
   const summary=summarizeLogistics(rows,skuMap);
-  await pool.query('insert into app_private.ozon_logistics_days(project,accrual_day,payload) values($1,$2,$3) on conflict(project,accrual_day) do update set payload=excluded.payload,updated_at=now()',[project,day,JSON.stringify({v:1,source:'/v1/finance/accrual/by-day',accountId:String(cfg.clientId),...summary,accruals:rows})]);
+  await pool.query('insert into app_private.ozon_logistics_days(project,accrual_day,payload) values($1,$2,$3) on conflict(project,accrual_day) do update set payload=excluded.payload,updated_at=now()',[project,day,JSON.stringify({v:2,source:'/v1/finance/accrual/by-day',accountId:String(cfg.clientId),...summary,accruals:rows})]);
   logger.info('logistics_day_saved',{project,day,products:Object.keys(summary.items).length,unmapped:summary.unmappedSkus.length,unknownTypes:summary.unknownDeliveryTypes});
  }
 }
