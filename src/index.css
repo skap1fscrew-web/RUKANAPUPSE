@@ -86,3 +86,22 @@ body { margin: 0; }
   background: var(--order-heat, white) !important;
   color: #104D3B !important;
 }
+.product-detail-restyled {
+  background: #EDF0F4 !important;
+}
+.product-detail-restyled section,
+.product-detail-restyled button.flex.h-full,
+.product-detail-restyled button.group.h-full {
+  background: #fff !important;
+  border-color: transparent !important;
+  border-radius: 22px;
+  box-shadow: none !important;
+}
+.product-detail-restyled h3,
+.product-detail-restyled .uppercase.tracking-wide {
+  color: #636877 !important;
+}
+.product-detail-restyled .uppercase.tracking-wide > span.rounded-full,
+.product-detail-restyled .uppercase.tracking-wide > svg {
+  display: none;
+}

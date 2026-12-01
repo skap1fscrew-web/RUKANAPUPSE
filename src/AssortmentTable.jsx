@@ -7319,7 +7319,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-neutral-50" onClick={(e) => e.stopPropagation()}>
+    <div className="product-detail-restyled fixed inset-0 z-50 flex flex-col bg-neutral-50" onClick={(e) => e.stopPropagation()}>
       {/* Шапка */}
       <div className="flex items-stretch gap-3.5 border-b border-neutral-200 bg-white px-5 py-2 sm:px-8">
         <input ref={photoRef} type="file" accept="image/*" className="hidden" onChange={onPhoto} />
@@ -7379,6 +7379,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
           </div>
         </div>
         {(() => {
+          return null;
           // заказы за последние 7 дней (сегодня — последний столбик) и сравнение с предыдущими 7
           const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
           const dayN = (off) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - off); return d; };
@@ -7602,27 +7603,26 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
               <button onClick={() => setFullBlock("promo")} className="group relative flex h-full flex-col rounded-2xl border border-neutral-200 bg-white p-4 text-left transition hover:border-orange-300 hover:shadow-sm">
                 <Maximize2 size={13} className="absolute right-3 top-3 text-neutral-300 transition group-hover:text-orange-500" />
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-400"><span className="h-2 w-2 rounded-full bg-orange-400" /> РНП</div>
-                <div className="mt-3 text-2xl font-bold tabular-nums text-neutral-900">{(RNP_TASKS || []).filter((t) => !hiddenTasks[t.id]).length}<span className="ml-1 text-base font-semibold text-neutral-400">строк</span></div>
-                <div className="text-[11px] text-neutral-400">план продвижения</div>
+                {(() => {
+                  const days = Array.from({length: 7}, (_, i) => { const date = new Date(); date.setDate(date.getDate() - 6 + i); const key = `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`; return {key, label: `${date.getDate()}.${String(date.getMonth()+1).padStart(2,"0")}`, value: (Number(rnpWbCount(RNP_TASKS[0], product, key, wbOrders || {})) || 0) + (Number(ozStockData?.dailyProducts?.[key]?.[product.code]?.orders) || 0)}; });
+                  const max = Math.max(1, ...days.map(d => d.value));
+                  return <><div className="mt-3 text-lg font-bold">{days.reduce((sum,d) => sum+d.value,0)} <span className="text-xs font-normal text-[#636877]">заказов · 7 дней</span></div><div className="mt-3 flex h-28 items-end gap-1.5">{days.map(d => <div key={d.key} className="flex min-w-0 flex-1 flex-col items-center justify-end" title={`${d.key}: ${d.value}`}><span className="text-xs text-[#636877]">{d.value}</span><div className="w-full rounded-t-lg" style={{height: Math.max(2,d.value/max*70), background: `rgba(0,245,160,${d.value ? .2+.8*d.value/max : .08})`}} /><span className="mt-1 text-[9px] text-[#636877]">{d.label}</span></div>)}</div><span className="mt-2 text-[10px] text-[#636877]">Все подключённые маркетплейсы · WB + Ozon</span></>;
+                })()}
               </button>
 
               <div className="group relative h-full">
                 <button onClick={() => setFullBlock("purchase")} className="flex h-full w-full flex-col rounded-2xl border border-neutral-200 bg-white p-4 text-left transition hover:border-sky-300 hover:shadow-sm">
                   <Maximize2 size={13} className="absolute right-3 top-3 text-neutral-300 transition group-hover:text-sky-500" />
                   <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-400"><span className="h-2 w-2 rounded-full bg-sky-400" /> Закупка</div>
-                  <div className="mt-3 text-2xl font-bold tabular-nums text-neutral-900">{isNaN(puRubPerUnit) ? "—" : money(puRubPerUnit)}</div>
-                  <div className="text-[11px] text-neutral-400">цена за единицу</div>
+                  {mktBatches.length === 0 && <div className="mt-3 text-xs text-[#636877]">Нет партий с товаром</div>}
                   {mktBatches.length > 0 && (
                     <div className="mt-3 border-t border-neutral-100 pt-2.5">
                       <div className="mb-2 text-[11px] font-semibold text-neutral-500">{mktBatches.length} {pluralRu(mktBatches.length, "партия", "партии", "партий")} с товаром</div>
                       <div className="space-y-1.5">
                         {mktBatches.slice(0, 3).map((b) => { const ci = batchCycleInfo(b); const segs = ci.started ? ci.stages : [0, 1, 2, 3, 4]; return (
                           <div key={b.id} className="flex items-center gap-2">
-                            <span className="w-5 shrink-0 text-[10px] font-bold text-neutral-400">{batchShort(b.name)}</span>
-                            <span className="flex min-w-0 flex-1 gap-[3px]">
-                              {segs.map((s, i) => { const bg = !ci.started ? "#e7e7ec" : ci.stages[i].done ? "#10b981" : i === ci.curIdx ? "#0ea5e9" : "#e7e7ec"; return <span key={i} className="h-[5px] flex-1 rounded-[3px]" style={{ background: bg }} />; })}
-                            </span>
-                            <span className={"shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase " + ci.st.cls}>{ci.st.label}</span>
+                            <span className="min-w-0 flex-1 truncate text-sm text-[#1E2023]">{b.name || "Без названия"}</span>
+                            <span className="shrink-0 rounded-lg bg-[#FF6B32] px-2 py-1 text-[10px] font-semibold text-white">{ci.started ? (ci.stages[ci.curIdx]?.name || ci.st.label) : ci.st.label}</span>
                           </div>
                         ); })}
                         {mktBatches.length > 3 && <div className="pl-7 text-[10px] text-neutral-400">ещё {mktBatches.length - 3}</div>}
