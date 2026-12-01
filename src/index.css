@@ -117,3 +117,8 @@ body { margin: 0; }
   background: var(--order-heat, white) !important;
   color: #3F3159 !important;
 }
+
+.allplugs-rnp-table tbody tr.rnp-product-end > td,
+.allplugs-rnp-table tbody td[rowspan] {
+  border-bottom-width: 2px !important;
+}

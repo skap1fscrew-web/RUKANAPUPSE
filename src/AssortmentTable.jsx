@@ -11133,7 +11133,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                       cell.classList.add(isAdvertising ? "rnp-ad-heat" : "rnp-order-heat");
                       cell.style.setProperty("--order-heat", `rgba(${isAdvertising ? "165, 128, 237" : "0, 245, 160"}, ${max > 0 ? counts[index] / max : 0})`);
                     });
-                  }} className={focusId && focusId !== p.id && list.some((x) => x.id === focusId) ? "rnp-dim" : ""}>
+                  }} className={(ti === trs.length - 1 ? "rnp-product-end " : "") + (focusId && focusId !== p.id && list.some((x) => x.id === focusId) ? "rnp-dim" : "")}>
                     {ti === 0 && (
                       <>
                         <td rowSpan={trs.length} style={{ ...stk(0, W_P, "#fff", 2), borderBottom: "1px solid #E0E3EA", borderRight: "1px solid #E0E3EA", verticalAlign: "middle", padding: 0 }}>
