@@ -10942,6 +10942,9 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const start = new Date(end); start.setDate(start.getDate() - (SPAN - 1));
   const dayList = buildDays(iso(start), SPAN);
   const [stockHistory, setStockHistory] = useState({});
+  const [inventoryHistory, setInventoryHistory] = useState({});
+  const inventoryScope = `${project}:${iso(start)}:${iso(end)}`;
+  useEffect(() => { const controller=new AbortController(); fetch(`/api/inventory-cost-history?${new URLSearchParams({project,from:iso(start),to:iso(end)})}`,{credentials:"include",signal:controller.signal}).then(async r=>{if(!r.ok)throw Error("history");return r.json();}).then(data=>setInventoryHistory({scope:inventoryScope,days:data.days||{}})).catch(()=>{});return()=>controller.abort(); },[inventoryScope]);
   const [redemptionWindow, setRedemptionWindow] = useState(() => lsGet("rnp.redemptionWindow", 7) === 28 ? 28 : 7);
   const [redemption, setRedemption] = useState({});
   useEffect(() => lsSet("rnp.redemptionWindow", redemptionWindow), [redemptionWindow]);
@@ -10970,12 +10973,15 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const stockDay = (p, day, own = false) => {
     const snapshot = stockHistory.scope === stockScope ? (own ? stockHistory.ownDays?.[day] : stockHistory.days?.[day]) : null;
     const key = !own && marketplace === "wb" ? String(p.wb || "") : String(p.code || "");
+    const confirmedValue = own ? snapshot?.ownItems?.[key]?.quantity : snapshot?.items?.[key];
+    const historical = inventoryHistory.scope === inventoryScope ? inventoryHistory.days?.[day] : null;
+    if (confirmedValue == null && historical) return {value:historical.stock?.[own ? "own" : marketplace]?.[String(p.code)],uncertain:true,capturedAt:historical.calculatedAt,source:historical.source};
     return {value: own ? snapshot?.ownItems?.[key]?.quantity : snapshot?.items?.[key], reserved: snapshot?.ownItems?.[key]?.reserved, available: snapshot?.ownItems?.[key]?.available, capturedAt: snapshot?.capturedAt};
   };
   const fmtRange = (a, b) => { const f = (d) => d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }); return f(a) + " – " + f(b); };
   const dow = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
   const statusColor = (name) => (statuses.find((x) => x.name === name) || {}).color || "#a3a3a3";
-  const availableTasks = [{ id: "stock", label: "Остаток на складе", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, ...(project === "droprise" ? [{ id: "inventoryCost", label: "Себестоимость", kind: "inventoryCost" }] : []), { id: "logistics", label: "Средняя логистика", kind: "logistics" }, { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" }, ...RNP_TASKS];
+  const availableTasks = [{ id: "stock", label: "Остаток на складе", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, { id: "inventoryCost", label: "Себестоимость", kind: "inventoryCost" }, { id: "logistics", label: "Средняя логистика", kind: "logistics" }, { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" }, ...RNP_TASKS];
   const selectedRows = rows;
   const changeRows = setRows;
   const shownTasks = availableTasks.filter((t) => selectedRows.includes(t.id));
@@ -11150,7 +11156,10 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                     <td title={t?.id === "logistics" ? (() => { const values = dayList.map(d => stockHistory.scope === stockScope ? stockHistory.logisticsDays?.[d.key]?.items?.[p.code]?.average : null).map(Number).filter(v => Number.isFinite(v) && v > 0); return values.length ? `Средняя логистика за период: ${Math.round(values.reduce((a, b) => a + b, 0) / values.length)} ₽ (${values.length} дн.)` : "Нет данных о логистике за период"; })() : t?.id === "redemptionForecast" ? (() => { const values = dayList.map(d => redemption.scope === redemptionScope ? redemption.days?.[d.key]?.items?.[p.code]?.percent : null).map(Number).filter(v => Number.isFinite(v) && v >= 0); return values.length ? `Средний прогноз выкупа за период: ${Math.round(values.reduce((a, b) => a + b, 0) / values.length)}% (${values.length} дн.)` : "Нет прогноза выкупа за период"; })() : undefined} style={{ ...stk(W_P + W_F, W_L, "#fff", 2), padding: 0, fontWeight: 400, color: "#1E2023", fontSize: 12, whiteSpace: "nowrap", borderRight: "1px solid #E0E3EA", borderBottom: "1px solid #E0E3EA" }}>{t ? ((t.kind === "twoRow" || t.kind === "rangeTask") ? <button onClick={() => onOpenDB && onOpenDB(p.id, t)} title="Все записи по строке" className="h-full w-full px-3 text-left font-normal hover:bg-neutral-50 hover:text-neutral-900">{t.label}</button> : <span className="px-2.5">{t.label}</span>) : ""}</td>
                     {t ? dayList.map((d) => {
                       if (t.id === "inventoryCost") {
-                        return <td key={d.key} title="Средняя себестоимость остатка по FIFO, ₽/шт. На эту дату ещё не рассчитана." style={{background: "#fff", color: "#1E2023", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>—</td>;
+                        const history=inventoryHistory.scope===inventoryScope?inventoryHistory.days?.[d.key]:null;
+                        const cost=history?.items?.[p.code];
+                        const title=cost ? `${history.source}. Остаток ${cost.quantity} шт. ${cost.reason || "Восстановленные учётные остатки: фактическое наличие площадок не подтверждено"}. Рассчитано ${new Date(history.calculatedAt).toLocaleString("ru-RU")}. ${cost.layers?.map(x=>`${x.moment}: ${x.quantity} шт. × ${x.price.toFixed(2)} ₽, приёмка ${x.receipt}`).join("; ") || ""}` : "Нет расчёта или положительного остатка на дату";
+                        return <td key={d.key} data-uncertain={cost?.average!=null?"true":undefined} title={title} style={{background: "#fff", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>{cost?.average!=null?Math.round(cost.average).toLocaleString("ru-RU"):"—"}</td>;
                       }
                       if (t.id === "redemptionForecast") {
                         const forecast = marketplace === "ozon" && redemption.scope === redemptionScope ? redemption.days?.[d.key] : null;
@@ -11174,7 +11183,8 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                       }
                       if (t.kind === "stock") {
                         const own = t.id === "ownStock";
-                        const {value, reserved, available, capturedAt} = stockDay(p, d.key, own);
+                        const {value, reserved, available, capturedAt, uncertain, source} = stockDay(p, d.key, own);
+                        if(uncertain) return <td key={d.key} data-uncertain="true" title={`${source}. Восстановленный учётный остаток на ${d.key}; фактический снимок площадки отсутствует. Наш склад — физический склад МоегоСклада, не доступность FBS.`} style={{padding:0,height:27,textAlign:"center",fontWeight:600,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value==null?"—":Number(value).toLocaleString("ru-RU")}</td>;
                         const title = stockError || (value == null ? "Нет сохранённого снимка для товара на эту дату" : (own ? `Наш склад по FBS Ozon: всего ${value}, в резерве ${reserved}, доступно ${available}. Снимок ${new Date(capturedAt).toLocaleString("ru-RU")}` : `Доступно на складах ${marketplace === "wb" ? "WB" : "Ozon"}, шт. Снимок ${new Date(capturedAt).toLocaleString("ru-RU")}`));
                         return <td key={d.key} title={title} style={{background: value == null ? "#fff" : "#EDF0F4", color: "#636877", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>{value == null ? "—" : Number(value).toLocaleString("ru-RU")}</td>;
                       }

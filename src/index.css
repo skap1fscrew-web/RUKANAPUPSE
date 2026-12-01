@@ -105,3 +105,6 @@ body { margin: 0; }
 .product-detail-restyled .uppercase.tracking-wide > svg {
   display: none;
 }
+.allplugs-rnp-table tbody td[data-uncertain="true"] {
+  color: #C76B6B !important;
+}

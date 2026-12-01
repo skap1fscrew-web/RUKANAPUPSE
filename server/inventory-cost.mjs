@@ -1,0 +1,50 @@
+import {moscowDay} from './stock-history.mjs';
+const BASE='https://api.moysklad.ru/api/remap/1.2';
+const STORES={
+ droprise:{own:'c77ced7f-5a34-11ed-0a80-09e60001cf68',ozon:'26d2d638-3fc7-11f1-0a80-00a7000b2d5e',wb:'6569d39d-eafa-11f0-0a80-15ae0081b761',ym:'7b7f3027-fb26-11ed-0a80-0db00000d836'},
+ melori:{own:'bbe5af03-3f62-11ef-0a80-0c8d000a772e',ozon:'f8ebad46-dc3d-11f1-0a80-19b00054fd72',wb:'e8f5d46a-b137-11f1-0a80-0d3a0021cdf3'}
+};
+const identity=x=>x?.split('?')[0];
+const layerCache=new Map();
+export function valueLayers(quantity,layers){
+ let remaining=quantity,total=0;const used=[];
+ for(const layer of layers){if(remaining<=0)break;const n=Math.min(remaining,layer.quantity);if(n<=0)continue;if(!Number.isFinite(layer.price)||layer.price<0)return {quantity,reason:'Валюта или цена приёмки не поддерживается'};total+=n*layer.price;remaining-=n;used.push({...layer,quantity:n});}
+ return remaining>0?{quantity,missing:remaining,reason:'Не хватает проведённых приёмок'}:{quantity,average:quantity>0?total/quantity:null,layers:used};
+}
+export async function calculateCostDay(pool,project,day){
+ const table=project==='melori'?'settings':'droprise_settings',stores=STORES[project];if(!stores)throw Error('PROJECT');
+ const configs=(await pool.query("select value from settings where key='msCfg' union all select value from droprise_settings where key='msCfg'")).rows;
+ const token=configs.find(x=>x.value?.token)?.value.token;if(!token)throw Error('MS_NO_TOKEN');
+ const call=async(path,params={})=>{for(let attempt=0;attempt<4;attempt++){const r=await fetch(BASE+path+'?'+new URLSearchParams(params),{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(60000)});if((r.status===429||r.status>=500)&&attempt<3){await new Promise(r=>setTimeout(r,2000*(attempt+1)));continue;}if(!r.ok)throw Error('MS_HTTP_'+r.status);return r.json();}throw Error('MS_RETRY');};
+ const pages=async(path,params={})=>{const rows=[];for(let offset=0;;){const d=await call(path,{...params,limit:1000,offset});if(!Array.isArray(d.rows))throw Error('MS_ROWS');rows.push(...d.rows);offset+=d.rows.length;if(offset>=d.meta.size)return rows;if(!d.rows.length)throw Error('MS_INCOMPLETE');}};
+ const products=(await pool.query(`select data from ${project==='melori'?'products':'droprise_products'}`)).rows.map(x=>x.data).filter(x=>!x.deletedAt&&x.code);
+ const codes=new Set(products.map(x=>String(x.code))),byCode={},ids={},stock={};
+ const moment=day===moscowDay()?new Date(Date.now()+3*3600000).toISOString().slice(0,19).replace('T',' '):day+' 23:59:59';
+ for(const [kind,id] of Object.entries(stores)){
+  stock[kind]={};const rows=await pages('/report/stock/all',{moment,filter:`store=${BASE}/entity/store/${id};quantityMode=all`});
+  for(const row of rows){const code=String(row.code||'').split('_')[0];if(!codes.has(code))continue;const qty=Number(row.stock),transit=Number(row.inTransit||0);if(!Number.isFinite(qty)||!Number.isFinite(transit))throw Error('MS_QUANTITY');stock[kind][code]=(stock[kind][code]||0)+qty;
+   const key=identity(row.meta?.href);if(!key)continue;const entry=ids[key]||(ids[key]={code,quantity:0});entry.quantity+=qty+transit;
+  }
+ }
+ const currencies=await pages('/entity/currency');const rubles=new Set(currencies.filter(x=>String(x.code)==='643'||x.isoCode==='RUB').map(x=>identity(x.meta.href)));
+ for(const [href,item] of Object.entries(ids)){
+  if(!(item.quantity>0)){if(item.quantity<0)byCode[item.code]={quantity:item.quantity,reason:'Отрицательный учётный остаток',uncertain:true};continue;}
+  const cached=(layerCache.get(project+':'+href)||[]).filter(x=>x.moment<=moment);
+  const reusable=cached.reduce((sum,x)=>sum+x.quantity,0)>=item.quantity;
+  const layers=reusable?cached:[];let covered=reusable?item.quantity:0;
+  for(let offset=0;covered<item.quantity;){
+   const receipts=await call('/entity/supply',{filter:`applicable=true;store=${BASE}/entity/store/${stores.own};moment<=${moment};assortment=${href}`,expand:'positions',order:'moment,desc;id,desc',limit:50,offset});
+   if(!Array.isArray(receipts.rows))throw Error('MS_RECEIPTS');
+   for(const receipt of receipts.rows){const positions=receipt.positions?.rows?.length===receipt.positions?.meta?.size?receipt.positions.rows:await pages(`/entity/supply/${receipt.id}/positions`);
+    for(const pos of positions)if(identity(pos.assortment?.meta?.href)===href&&pos.quantity>0){const price=rubles.has(identity(receipt.rate?.currency?.meta?.href))?Number(pos.price)*(1-Number(pos.discount||0)/100)/100:NaN;layers.push({quantity:Number(pos.quantity),price,receipt:receipt.id,moment:receipt.moment});covered+=Number(pos.quantity);}
+   }
+   offset+=receipts.rows.length;if(offset>=receipts.meta.size)break;if(!receipts.rows.length)throw Error('MS_RECEIPTS_INCOMPLETE');
+  }
+  if(!reusable)layerCache.set(project+':'+href,layers);
+  const result=valueLayers(item.quantity,layers);const group=byCode[item.code]||(byCode[item.code]={quantity:0,total:0,layers:[],uncertain:true});group.layers ||= [];group.total ||= 0;group.quantity+=item.quantity;if(result.average==null){group.reason=result.reason;group.missing=(group.missing||0)+(result.missing||0);}else{group.total+=result.average*item.quantity;group.layers.push(...result.layers);}
+ }
+ for(const [code,item] of Object.entries(byCode)){item.average=item.reason?null:item.total/item.quantity;delete item.total;}
+ const payload={day,calculatedAt:new Date().toISOString(),source:'МойСклад: исторический учётный остаток выбранных складов, включая inTransit; проведённые приёмки основного склада от новых к старым',uncertain:true,stock,items:byCode};
+ await pool.query(`insert into ${table}(key,value) values($1,$2::jsonb) on conflict(key) do update set value=excluded.value`,['inventoryCost:'+day,JSON.stringify(payload)]);
+ return {project,day,calculated:Object.values(byCode).filter(x=>x.average!=null).length,missing:Object.values(byCode).filter(x=>x.reason).length};
+}
