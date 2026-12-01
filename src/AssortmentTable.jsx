@@ -11098,7 +11098,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                 const trs = shownTasks.length ? shownTasks : [null];
                 return trs.map((t, ti) => (
                   <tr key={p.id + ":" + (t ? t.id : "none")} ref={node => {
-                    if (!node || t?.id !== "orderSum") return;
+                    if (!node || !["orders", "orderSum"].includes(t?.id)) return;
                     const counts = dayList.map(d => Number(marketplace === "ozon" ? ozData?.dailyProducts?.[d.key]?.[p.code]?.orders : rnpDayActivity({id: "orders", kind: "wbOrders"}, p, d.key, wbOrders)?.count) || 0);
                     const max = Math.max(0, ...counts);
                     const cells = Array.from(node.children).slice(-dayList.length);
