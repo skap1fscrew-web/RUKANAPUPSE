@@ -65,6 +65,13 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
     let value;try{value=await fetchOzonCommission(cfg,offers);}catch{throw new ApiError(502,'Не удалось получить комиссию FBO Ozon');}
     tariffCache.set(cacheKey,{time:Date.now(),value});return json(value);
    }
+   if(path==='/api/rating-history'&&request.method==='GET') {
+    const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to');
+    if(!['melori','droprise'].includes(project)||!/^\d{4}-\d{2}-\d{2}$/.test(from||'')||!/^\d{4}-\d{2}-\d{2}$/.test(to||'')||from>to)throw new ApiError(400,'Некорректный период');
+    const table=project==='melori'?'settings':'droprise_settings';
+    const rows=(await pool.query(`select value from ${table} where key >= $1 and key <= $2`,['ratingHistory:'+from,'ratingHistory:'+to])).rows;
+    return json({days:Object.fromEntries(rows.map(x=>[x.value.day,x.value]))});
+   }
    if(path==='/api/inventory-cost-history'&&request.method==='GET') {
     const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to');
     if(!['melori','droprise'].includes(project)||!/^\d{4}-\d{2}-\d{2}$/.test(from||'')||!/^\d{4}-\d{2}-\d{2}$/.test(to||'')||from>to)throw new ApiError(400,'Некорректный период');

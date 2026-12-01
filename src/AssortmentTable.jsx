@@ -10944,6 +10944,8 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const [stockHistory, setStockHistory] = useState({});
   const [inventoryHistory, setInventoryHistory] = useState({});
   const inventoryScope = `${project}:${iso(start)}:${iso(end)}`;
+  const [ratingHistory,setRatingHistory]=useState({});
+  useEffect(()=>{const controller=new AbortController();fetch(`/api/rating-history?${new URLSearchParams({project,from:iso(start),to:iso(end)})}`,{credentials:"include",signal:controller.signal}).then(async r=>{if(!r.ok)throw Error("ratings");return r.json();}).then(data=>setRatingHistory({scope:inventoryScope,days:data.days||{}})).catch(()=>{});return()=>controller.abort();},[inventoryScope]);
   useEffect(() => { const controller=new AbortController(); fetch(`/api/inventory-cost-history?${new URLSearchParams({project,from:iso(start),to:iso(end)})}`,{credentials:"include",signal:controller.signal}).then(async r=>{if(!r.ok)throw Error("history");return r.json();}).then(data=>setInventoryHistory({scope:inventoryScope,days:data.days||{}})).catch(()=>{});return()=>controller.abort(); },[inventoryScope]);
   const [redemptionWindow, setRedemptionWindow] = useState(() => lsGet("rnp.redemptionWindow", 7) === 28 ? 28 : 7);
   const [redemption, setRedemption] = useState({});
@@ -10986,8 +10988,9 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const fmtRange = (a, b) => { const f = (d) => d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }); return f(a) + " – " + f(b); };
   const dow = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
   const statusColor = (name) => (statuses.find((x) => x.name === name) || {}).color || "#a3a3a3";
-  const availableTasks = [{ id: "stock", label: "Остаток на складе", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, { id: "inventoryCost", label: "Себестоимость", kind: "inventoryCost" }, { id: "logistics", label: "Средняя логистика", kind: "logistics" }, { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" }, ...RNP_TASKS];
+  const availableTasks = [{ id: "stock", label: "Остаток на складе", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, { id: "inventoryCost", label: "Себестоимость", kind: "inventoryCost" }, { id: "rating", label: "Рейтинг", kind: "rating" }, { id: "logistics", label: "Средняя логистика", kind: "logistics" }, { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" }, ...RNP_TASKS];
   const selectedRows = rows;
+  useEffect(()=>{if(!lsGet("rnp.ratingRowAdded",false)){setRows(previous=>previous.includes("rating")?previous:[...previous,"rating"]);lsSet("rnp.ratingRowAdded",true);}},[]);
   const changeRows = setRows;
   const shownTasks = availableTasks.filter((t) => selectedRows.includes(t.id));
   const hasData = (p) => {
@@ -11160,6 +11163,11 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                     )}
                     <td title={t?.id === "logistics" ? (() => { const values = dayList.map(d => stockHistory.scope === stockScope ? stockHistory.logisticsDays?.[d.key]?.items?.[p.code]?.average : null).map(Number).filter(v => Number.isFinite(v) && v > 0); return values.length ? `Средняя логистика за период: ${Math.round(values.reduce((a, b) => a + b, 0) / values.length)} ₽ (${values.length} дн.)` : "Нет данных о логистике за период"; })() : t?.id === "redemptionForecast" ? (() => { const values = dayList.map(d => redemption.scope === redemptionScope ? redemption.days?.[d.key]?.items?.[p.code]?.percent : null).map(Number).filter(v => Number.isFinite(v) && v >= 0); return values.length ? `Средний прогноз выкупа за период: ${Math.round(values.reduce((a, b) => a + b, 0) / values.length)}% (${values.length} дн.)` : "Нет прогноза выкупа за период"; })() : undefined} style={{ ...stk(W_P + W_F, W_L, "#fff", 2), padding: 0, fontWeight: 400, color: "#1E2023", fontSize: 12, whiteSpace: "nowrap", borderRight: "1px solid #E0E3EA", borderBottom: "1px solid #E0E3EA" }}>{t ? ((t.kind === "twoRow" || t.kind === "rangeTask") ? <button onClick={() => onOpenDB && onOpenDB(p.id, t)} title="Все записи по строке" className="h-full w-full px-3 text-left font-normal hover:bg-neutral-50 hover:text-neutral-900">{t.label}</button> : <span className="px-2.5">{t.label}</span>) : ""}</td>
                     {t ? dayList.map((d) => {
+                      if (t.id === "rating") {
+                        const snapshot=ratingHistory.scope===inventoryScope?ratingHistory.days?.[d.key]?.[marketplace]:null;
+                        const value=snapshot?.items?.[p.code];
+                        return <td key={d.key} title={value?`${value.source}. Получено ${new Date(value.capturedAt).toLocaleString("ru-RU")}. ${value.count} отзывов`:snapshot?.error||"Нет сохранённого рейтинга на эту дату"} style={{padding:0,height:27,textAlign:"center",fontWeight:600,fontSize:11,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value?`★ ${value.rating.toLocaleString("ru-RU",{minimumFractionDigits:1,maximumFractionDigits:1})} · ${value.count.toLocaleString("ru-RU")}`:"—"}</td>;
+                      }
                       if (t.id === "inventoryCost") {
                         const history=inventoryHistory.scope===inventoryScope?inventoryHistory.days?.[d.key]:null;
                         const cost=history?.items?.[p.code];
