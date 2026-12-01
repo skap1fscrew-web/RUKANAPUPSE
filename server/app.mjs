@@ -1,4 +1,5 @@
 import {fetchOzonCommission} from './ozon-tariff.mjs';
+import {fetchYandexCommission} from './yandex-tariff.mjs';
 import {redemptionForecast,shiftDay} from './redemption-history.mjs';
 import {priceHistoryView} from './price-history.mjs';
 import {stockHistoryView} from './stock-history-view.mjs';
@@ -62,6 +63,20 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
     const offers=[...new Set(products.filter(p=>String(p.offer_id).split('_')[0]===code).map(p=>p.offer_id))];
     if(!offers.length)offers.push(code);
     let value;try{value=await fetchOzonCommission(cfg,offers);}catch{throw new ApiError(502,'Не удалось получить комиссию FBO Ozon');}
+    tariffCache.set(cacheKey,{time:Date.now(),value});return json(value);
+   }
+   if(path==='/api/yandex-commission'&&request.method==='GET') {
+    const project=url.searchParams.get('project'),code=url.searchParams.get('code'),price=Number(url.searchParams.get('price'));
+    if(!['melori','droprise'].includes(project)||!code||code.length>100||!(price>0))throw new ApiError(400,'Некорректный товар или цена');
+    const cacheKey=`ym:${project}:${code}:${price}`,cached=tariffCache.get(cacheKey);
+    if(cached&&Date.now()-cached.time<300000&&url.searchParams.get('refresh')!=='1')return json(cached.value);
+    const table=project==='melori'?'settings':'droprise_settings';
+    const cfg=(await pool.query(`select value from ${table} where key='ymCfg'`)).rows[0]?.value;
+    if(!cfg?.apiKey||!cfg.businessId||!cfg.campaignId)throw new ApiError(400,'Подключите Яндекс Маркет в настройках проекта');
+    let value;try{value=await fetchYandexCommission(cfg,code,price);}catch(error){
+     if(error.message==='YANDEX_PRODUCT_PARAMETERS')throw new ApiError(400,'У товара на Яндекс Маркете не заполнены категория или габариты');
+     throw new ApiError(502,'Не удалось получить комиссию Яндекс Маркета');
+    }
     tariffCache.set(cacheKey,{time:Date.now(),value});return json(value);
    }
    if(path==='/api/redemption-forecast'&&request.method==='GET') {

@@ -1,4 +1,5 @@
 import { ozonEconomics } from "./lib/ozonEconomics";
+import { yandexEconomics } from "./lib/yandexEconomics";
 import { invokeFunction, isTimeweb } from "./lib/supabase";
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, memo, Fragment } from "react";
 import ReconciliationBoard from "./ReconciliationBoard";
@@ -569,6 +570,26 @@ const GROUPS = [
           const pr = prCol ? prCol.fn(p, cols) : NaN;
           return (!isNaN(pr) && !isNaN(price) && price > 0) ? (pr / price) * 100 : NaN;
         } },
+    ],
+  },
+  {
+    id: "unitym",
+    label: "Юнит ЯМ",
+    accent: "#facc15",
+    tab: "card",
+    kind: "columns",
+    columns: [
+      { id: "priceYm", label: "Цена", field: "priceYm", type: "priceStack", w: 72,
+        sub: (p) => { const pr = toNum(p.priceYm), sp = toNum(p.sppYm); return isNaN(pr) ? NaN : (isNaN(sp) ? pr : pr * (1 - sp / 100)); } },
+      { id: "sppYm", label: "СПП, %", field: "sppYm", type: "input", suffix: "%" },
+      { id: "commissionYm", label: "Комиссия, %", field: "commissionYm", type: "input", suffix: "%" },
+      { id: "buybackYm", label: "% выкупа", field: "buybackYm", type: "input", suffix: "%" },
+      { id: "drrYm", label: "ДРР, %", field: "drrYm", type: "input", suffix: "%" },
+      { id: "logisticsFullYm", label: "Итоговая логистика", type: "calc", fn: (p) => yandexEconomics(p).logistics },
+      { id: "totalCostsYm", label: "Общие затраты", type: "calc", fn: (p) => yandexEconomics(p).total },
+      { id: "profitYm", label: "ЧП", type: "calc", fn: (p) => yandexEconomics(p).profit },
+      { id: "rentaYm", label: "Рента", type: "calc", suffix: "%", fn: (p) => yandexEconomics(p).roi },
+      { id: "marginYm", label: "Маржа", type: "calc", suffix: "%", fn: (p) => yandexEconomics(p).margin },
     ],
   },
   {
@@ -7073,11 +7094,15 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
   const puLotRub = !isNaN(puRubPerUnit) && !isNaN(puQty) ? puRubPerUnit * puQty : NaN;
   const puLotCny = !isNaN(puPriceCny) && !isNaN(puQty) ? puPriceCny * puQty : NaN;
   const yuan = (n) => (isNaN(n) ? "—" : Math.round(n * 100) / 100 === Math.round(n) ? Math.round(n).toLocaleString("ru-RU") + " ¥" : (Math.round(n * 100) / 100).toLocaleString("ru-RU") + " ¥");
-  const [mp, setMp] = useState("wb"); // маркетплейс для юнит-экономики: wb | oz
+  const [mp, setMp] = useState("wb"); // маркетплейс для юнит-экономики: wb | oz | ym
   const [ozCommission, setOzCommission] = useState(null);
   const [ozCommissionError, setOzCommissionError] = useState("");
   const [ozCommissionLoading, setOzCommissionLoading] = useState(false);
   const [commissionRefresh, setCommissionRefresh] = useState(0);
+  const [ymCommission, setYmCommission] = useState(null);
+  const [ymCommissionError, setYmCommissionError] = useState("");
+  const [ymCommissionLoading, setYmCommissionLoading] = useState(false);
+  const [ymCommissionRefresh, setYmCommissionRefresh] = useState(0);
   const setFieldRef = useRef(onSetField);
   setFieldRef.current = onSetField;
   useEffect(() => {
@@ -7096,6 +7121,17 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
       .finally(() => { if (!controller.signal.aborted) setOzCommissionLoading(false); });
     return () => controller.abort();
   }, [mp, project, product.code, commissionRefresh]);
+  useEffect(() => {
+    if (mp !== "ym" || !project || !product.code || !(toNum(product.priceYm) > 0)) return;
+    const controller = new AbortController();
+    setYmCommission(null); setYmCommissionError(""); setYmCommissionLoading(true);
+    fetch(`/api/yandex-commission?${new URLSearchParams({project, code: String(product.code), price: String(product.priceYm), refresh: ymCommissionRefresh ? "1" : "0"})}`, {credentials: "include", signal: controller.signal})
+      .then(async (response) => { const data = await response.json(); if (!response.ok) throw new Error(data.error || "Не удалось получить комиссию"); return data; })
+      .then((data) => { if (!controller.signal.aborted) { setYmCommission(data); setFieldRef.current?.("commissionYm", String(data.percent)); } })
+      .catch((error) => { if (!controller.signal.aborted) setYmCommissionError(error.message); })
+      .finally(() => { if (!controller.signal.aborted) setYmCommissionLoading(false); });
+    return () => controller.abort();
+  }, [mp, project, product.code, product.priceYm, ymCommissionRefresh]);
 
   const promoBudget = rnpBudget(product);
 
@@ -7185,7 +7221,9 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
   // --- дашборды: юнит-экономика (переключатель ВБ / Озон) ---
   const MP = mp === "oz"
     ? { gid: "unitoz", f: { price: "priceOz", spp: "sppOz", drr: "drrOz", commission: "commissionOz", buyback: "buybackOz", logistics: "logisticsOz" }, c: { logisticsFull: "logisticsFullOz", totalCosts: "totalCostsOz", profit: "profitOz", renta: "rentaOz", margin: "marginOz" } }
-    : { gid: "unit",   f: { price: "price",   spp: "spp",   drr: "drr",   commission: "commission",   buyback: "buyback",   logistics: "logistics"   }, c: { logisticsFull: "logisticsFull",   totalCosts: "totalCosts",   profit: "profit",   renta: "renta",   margin: "margin"   } };
+    : mp === "ym"
+      ? { gid: "unitym", f: { price: "priceYm", spp: "sppYm", drr: "drrYm", commission: "commissionYm", buyback: "buybackYm", logistics: "lastMileYm" }, c: { logisticsFull: "logisticsFullYm", totalCosts: "totalCostsYm", profit: "profitYm", renta: "rentaYm", margin: "marginYm" } }
+      : { gid: "unit", f: { price: "price", spp: "spp", drr: "drr", commission: "commission", buyback: "buyback", logistics: "logistics" }, c: { logisticsFull: "logisticsFull", totalCosts: "totalCosts", profit: "profit", renta: "renta", margin: "margin" } };
   const unitCols = (GROUPS.find((g) => g.id === MP.gid) || {}).columns || [];
   const cv = (id) => {
     const c = unitCols.find((x) => x.id === id);
@@ -7194,7 +7232,9 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
   };
   const price = cv(MP.f.price), cost = toNum(product.cost);
   const ozCalc = ozonEconomics(product);
+  const ymCalc = yandexEconomics(product);
   const manualOzLogistics = product.ozLogisticsMode === "manual";
+  const manualYmLogistics = product.ymLogisticsMode === "manual";
   const sppVal = toNum(product[MP.f.spp]);
   const afterSpp = isNaN(price) ? NaN : (isNaN(sppVal) ? price : price * (1 - sppVal / 100));
   const profit = cv(MP.c.profit), margin = cv(MP.c.margin), renta = cv(MP.c.renta);
@@ -7210,8 +7250,8 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
     const comm = toNum(product[MP.f.commission]) || 0;
     const sppv = toNum(product[MP.f.spp]) || 0;
     const drrv = toNum(product[MP.f.drr]) || 0;
-    const acqv = toNum(product[mp === "oz" ? "acquiringOz" : "acquiring"]) || 0;
-    const taxv = toNum(product[mp === "oz" ? "taxRateOz" : "taxRate"]) || 0;
+    const acqv = toNum(product[mp === "oz" ? "acquiringOz" : mp === "ym" ? "acquiringYm" : "acquiring"]) || 0;
+    const taxv = toNum(product[mp === "oz" ? "taxRateOz" : mp === "ym" ? "taxRateYm" : "taxRate"]) || 0;
     const af = 1 - sppv / 100;
     return mp === "oz"
       ? comm / 100 + drrv / 100 + af * acqv / 100 + af * taxv / 100  // Озон: эквайринг от цены после СПП
@@ -7219,6 +7259,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
   })();
   const targetPrice = (R) => {
     if (mp === "oz") return ozCalc.targetPrice(R);
+    if (mp === "ym") return ymCalc.targetPrice(R);
     const logF = isNaN(logRub) ? 0 : logRub;
     if (isNaN(cost) || !(1 - kVar > 0)) return NaN;
     return (cost * (1 + R) + logF) / (1 - kVar);
@@ -7429,12 +7470,12 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                   <h3 className="text-sm font-semibold text-neutral-800">Юнит-экономика</h3>
                 </button>
                 <div className="inline-flex rounded-lg border border-neutral-200 p-0.5">
-                  {[["wb", "ВБ", "#7c3aed"], ["oz", "Озон", "#2563eb"]].map(([id, lbl, col]) => (
+                  {[["wb", "ВБ", "#7c3aed"], ["oz", "Озон", "#2563eb"], ["ym", "ЯМ", "#facc15"]].map(([id, lbl, col]) => (
                     <button
                       key={id}
                       onClick={() => setMp(id)}
                       className="rounded-md px-2.5 py-0.5 text-xs font-semibold transition"
-                      style={mp === id ? { background: col, color: "#fff" } : { color: "#737373" }}
+                      style={mp === id ? { background: col, color: id === "ym" ? "#1E2023" : "#fff" } : { color: "#737373" }}
                     >
                       {lbl}
                     </button>
@@ -7456,7 +7497,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                   </div>
                   {unitField("СПП, %", MP.f.spp, "%")}
                   {unitField("ДРР, %", MP.f.drr, "%")}
-                  {mp === "oz" && unitField("Себестоимость", "cost", "₽")}
+                  {(mp === "oz" || mp === "ym") && unitField("Себестоимость", "cost", "₽")}
                 </div>
                 <div className="flex flex-col justify-center gap-2 rounded-xl border border-neutral-100 bg-neutral-50/60 px-3 py-2.5">
                   {resRow("Чистая прибыль", money(profit), isNaN(profit) ? undefined : profit)}
@@ -7469,12 +7510,12 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
               {(() => { const sppMul = (!isNaN(sppVal) && sppVal > 0) ? (1 - sppVal / 100) : null; return (
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs text-neutral-400">Цена для рента:{sppMul != null && <span className="rounded bg-sky-100 px-1.5 text-[9px] font-bold uppercase tracking-wide text-sky-600">с СПП</span>}</span>
-                {(mp === "oz" ? (project === "droprise" ? [20, 35, 50] : [35, 50, 75, 100, 125]) : [50, 75, 100, 150, 200]).map((r) => {
+                {((mp === "oz" || mp === "ym") ? (project === "droprise" ? [20, 35, 50] : [35, 50, 75, 100, 125]) : [50, 75, 100, 150, 200]).map((r) => {
                   const v = targetPrice(r / 100);
                   return (
                     <button
                       key={r}
-                      onClick={() => !isNaN(v) && onSetField && onSetField(MP.f.price, String(mp === "oz" ? Math.ceil(v) : Math.round(v)))}
+                      onClick={() => !isNaN(v) && onSetField && onSetField(MP.f.price, String(mp === "oz" || mp === "ym" ? Math.ceil(v) : Math.round(v)))}
                       disabled={isNaN(v)}
                       title={isNaN(v) ? "Заполните себестоимость" : "Поставить эту цену"}
                       className="flex flex-col rounded-lg border border-neutral-100 bg-neutral-50/60 px-2 py-1 text-xs transition hover:border-sky-300 hover:bg-sky-50/50 disabled:cursor-default disabled:opacity-60 disabled:hover:border-neutral-100 disabled:hover:bg-neutral-50/60"
@@ -7492,12 +7533,16 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                 <div className="mt-3 border-t border-neutral-100 pt-3">
                   <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-neutral-400">Параметры товара</p>
                   <div className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
-                    {mp !== "oz" && unitField("Себестоимость", "cost")}
+                    {mp === "wb" && unitField("Себестоимость", "cost")}
                     <div>
-                      {unitField("Комиссия, %", MP.f.commission, "%", mp === "oz" ? {hint: "FBO", readOnly: ozCommission?.percent != null} : { readOnly: true, hint: "из предмета" })}
+                      {unitField("Комиссия, %", MP.f.commission, "%", mp === "oz" ? {hint: "FBO", readOnly: ozCommission?.percent != null} : mp === "ym" ? {hint: "ЯМ", readOnly: ymCommission?.percent != null} : { readOnly: true, hint: "из предмета" })}
                       {mp === "oz" && <div className="mt-1 flex items-center gap-2 text-[10px] text-[#636877]">
                         <span title={ozCommission?.updatedAt ? "Получено " + new Date(ozCommission.updatedAt).toLocaleString("ru-RU") : undefined}>{ozCommissionLoading ? "Загружаем тариф FBO…" : ozCommissionError || (ozCommission ? `Тариф FBO Ozon: ${ozCommission.percent}% при текущей цене на площадке` : "")}</span>
                         <button onClick={() => setCommissionRefresh((n) => n + 1)} disabled={ozCommissionLoading} className="ml-auto shrink-0 rounded px-1 hover:bg-[#EDF0F4]" title="Обновить комиссию FBO"><Repeat size={12} /></button>
+                      </div>}
+                      {mp === "ym" && <div className="mt-1 flex items-center gap-2 text-[10px] text-[#636877]">
+                        <span title={ymCommission?.updatedAt ? "Получено " + new Date(ymCommission.updatedAt).toLocaleString("ru-RU") : undefined}>{ymCommissionLoading ? "Загружаем тариф ЯМ…" : ymCommissionError || (ymCommission ? `Размещение на Яндекс Маркете: ${ymCommission.percent}% при введённой цене` : "")}</span>
+                        <button onClick={() => setYmCommissionRefresh((n) => n + 1)} disabled={ymCommissionLoading} className="ml-auto shrink-0 rounded px-1 hover:bg-[#EDF0F4]" title="Обновить комиссию Яндекс Маркета"><Repeat size={12} /></button>
                       </div>}
                     </div>
                     {mp === "oz" ? <>
@@ -7520,6 +7565,24 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                       <div>{unitField("Продвижение бренда", "brandPromotionOz", "%")}<div className="mt-1 text-[10px] text-[#636877]">От цены до СПП · {money(ozCalc.expenses.brand)}</div></div>
                       <div>{unitField("Звёздные товары", "starsOz", "%")}<div className="mt-1 text-[10px] text-[#636877]">От цены до СПП · {money(ozCalc.expenses.stars)}</div></div>
                       {unitField("Упаковка", "packagingOz", "₽")}
+                    </> : mp === "ym" ? <>
+                      <div className="order-first space-y-3 border-b border-[#CBCFD8] pb-3 sm:col-span-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[#1E2023]">Логистика</span>
+                          <div className="inline-flex rounded-lg bg-[#EDF0F4] p-0.5">
+                            {[["calc", "Рассчитать"], ["manual", "Ввести итоговую"]].map(([mode, label]) => <button key={mode} aria-pressed={(manualYmLogistics ? "manual" : "calc") === mode} onClick={() => onSetField?.("ymLogisticsMode", mode)} className={"rounded-md px-2.5 py-1 text-xs font-medium " + ((manualYmLogistics ? "manual" : "calc") === mode ? "bg-white text-[#1E2023]" : "text-[#636877]")}>{label}</button>)}
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
+                          {unitField("Последняя миля", "lastMileYm", "₽", {disabled: manualYmLogistics})}
+                          {unitField("% выкупа", "buybackYm", "%", {disabled: manualYmLogistics})}
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-xs text-[#636877]"><span>Логистика <span className="text-[10px]">5% от цены, максимум 1 000 ₽</span></span><b className="tabular-nums text-[#1E2023]">{money(ymCalc.baseLogistics)}</b></div>
+                        {manualYmLogistics ? unitField("Итоговая логистика", "logisticsManualYm", "₽") : resRow("Итоговая логистика", money(logRub))}
+                        <div className="text-[10px] text-[#636877]">{manualYmLogistics ? "Используется введённая сумма. Последняя миля и % выкупа не влияют на расчёт." : "Последняя миля и 5% логистики рассчитаны с учётом процента выкупа."}</div>
+                      </div>
+                      <div>{unitField("Эквайринг и выплаты", "acquiringYm", "%", {defaultValue: "1.6"})}<div className="mt-1 text-[10px] text-[#636877]">От цены до СПП · {money(ymCalc.expenses.acquiring)}</div></div>
+                      <div>{unitField("Налог", "taxRateYm", "%")}<div className="mt-1 text-[10px] text-[#636877]">От цены после СПП · {money(ymCalc.expenses.tax)}</div></div>
                     </> : <>
                       {unitField("% выкупа", MP.f.buyback, "%")}
                       {unitField("Базовая логистика", MP.f.logistics)}
@@ -7527,8 +7590,8 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                   </div>
                   <p className="mb-2 mt-3 text-[11px] font-medium uppercase tracking-wide text-neutral-400">Результат</p>
                   <div className="grid grid-cols-1 gap-x-6 gap-y-2 rounded-xl border border-neutral-100 bg-neutral-50/60 px-3 py-2.5 sm:grid-cols-2">
-                    {mp !== "oz" && resRow("Итоговая логистика", money(logRub))}
-                    <div className={mp === "oz" ? "sm:col-span-2" : undefined}>{resRow("Общие затраты", money(totalCostsV))}</div>
+                    {mp === "wb" && resRow("Итоговая логистика", money(logRub))}
+                    <div className={mp !== "wb" ? "sm:col-span-2" : undefined}>{resRow("Общие затраты", money(totalCostsV))}</div>
                   </div>
                 </div>
               )}
