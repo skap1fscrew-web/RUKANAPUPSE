@@ -74,7 +74,7 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 const PRIORITIES = {
   high: { label: "Высокий", color: "#ef4444", bg: "#fef0f0", soft: "#fdf5f5" },
   med: { label: "Средний", color: "#f59e0b", bg: "#fef7eb", soft: "#fdf8ef" },
-  low: { label: "Низкий", color: "#a3a3a3", bg: "#fafafa", soft: "#fafafa" },
+  low: { label: "Низкий", color: "#a3a3a3", bg: "#FAFCFF", soft: "#FAFCFF" },
 };
 const KANBAN_DEFAULT = [
   { id: "backlog", name: "Бэклог", color: "#94a3b8" },
@@ -8899,7 +8899,7 @@ function FocusView({ jobs = [], opTypes = [], opDone = {}, onToggleDone, onEditO
   const ProjTile = ({ j }) => {
     const manual = isMain(j); const t = tierOf(j, "project"); const isToday = t !== 0 && j.date === todayStr; const chip = null; const dueTxt = (t === 0 || isToday || !j.date || stageOf(j) === "done") ? null : j.date.slice(8, 10) + "." + j.date.slice(5, 7); const st = STAGES[stageOf(j)]; const overDays = t === 0 ? Math.round((new Date(todayStr) - new Date(j.date)) / 86400000) : 0;
     return (
-      <div onClick={() => onOpen(j)} className={"group relative flex min-h-[101px] cursor-pointer flex-col rounded-xl border p-2.5 transition hover:shadow-sm " + (t === 0 ? "border-[#EA2A5D] bg-[#EA2A5D]" : isToday ? "border-[#FF6633] bg-[#FF6633]" : j.priority === "high" ? "border-red-300 bg-red-50" : j.priority === "med" ? "border-amber-300 bg-amber-50" : "border-[#d4d4d8] bg-neutral-100")}>
+      <div onClick={() => onOpen(j)} className={"group relative flex min-h-[101px] cursor-pointer flex-col rounded-xl border p-2.5 transition hover:shadow-sm " + (t === 0 ? "border-[#EA2A5D] bg-[#EA2A5D]" : isToday ? "border-[#FF6633] bg-[#FF6633]" : j.priority === "high" ? "border-red-300 bg-red-50" : j.priority === "med" ? "border-amber-300 bg-amber-50" : "border-[#d4d4d8] bg-[#FAFCFF]")}>
         {t === 0 && <span className="absolute bottom-2 right-2 rounded-[7px] bg-white inline-flex items-center justify-center px-[10px] py-[5px] text-[11px] font-black leading-none text-[#EA2A5D]">−{overDays} д</span>}
         {dueTxt && <span className="absolute bottom-2 right-2 rounded-[7px] bg-white inline-flex items-center justify-center px-[10px] py-[5px] text-[11px] font-black leading-none text-neutral-700">{dueTxt}</span>}
         {isToday && <span className="absolute bottom-2 right-2 rounded-[7px] bg-white inline-flex items-center justify-center px-[10px] py-[5px] text-[11px] font-black leading-none text-amber-700">сегодня</span>}
@@ -9009,7 +9009,7 @@ function FocusView({ jobs = [], opTypes = [], opDone = {}, onToggleDone, onEditO
                 </div>
                 <div className="mt-1.5 flex gap-[3px]">{stg.map((x, k) => <i key={x.id || k} title={x.name} className={"h-[5px] flex-1 rounded-[3px] " + (x.done ? "bg-[#a7e3b9]" : k === ci ? "bg-orange-400" : "bg-neutral-200")} />)}</div>
                 {tasks.length > 0 && <div className="mt-2 space-y-1">{tasks.map((j) => { const dc = dueChip(j); return (
-                  <div key={j.id} onClick={() => onOpen(j)} className={"flex cursor-pointer items-center gap-2 rounded-[9px] border px-2 py-1.5 transition hover:shadow-sm " + (j.priority === "high" ? "border-red-200 bg-red-50/60" : j.priority === "med" ? "border-amber-200 bg-amber-50/60" : "border-neutral-200 bg-white")}>
+                  <div key={j.id} onClick={() => onOpen(j)} className={"flex cursor-pointer items-center gap-2 rounded-[9px] border px-2 py-1.5 transition hover:shadow-sm " + (j.priority === "high" ? "border-red-200 bg-red-50/60" : j.priority === "med" ? "border-amber-200 bg-amber-50/60" : "border-neutral-200 bg-[#FAFCFF]")}>
                     <StIcon st={stageOf(j)} />
                     <span className="min-w-0 flex-1 truncate text-[12.5px] font-bold text-neutral-800">{(markIcon(j.mark) ? markIcon(j.mark) + " " : "") + j.title}</span>
                     {dc && <span className={"shrink-0 rounded-full px-2 py-px text-[11px] font-extrabold " + dc.cls}>{dc.txt}</span>}
@@ -9261,7 +9261,7 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, tags, ta
   sortedJobs.forEach((j) => { const c = columns.find((c) => c.match(j)); if (c) byCol[c.key].push(j); });
   const moveJob = (id, col) => { const j = jobs.find((x) => x.id === id); if (j && !col.match(j)) onUpdateJob({ ...j, ...col.preset }); };
   const [doneOpen, setDoneOpen] = useState({});
-  const jobCard = (j) => { const prod = prodById[j.productId]; const jtags = (Array.isArray(j.tags) ? j.tags : []).map((id) => tagById[id]).filter(Boolean); const cl = Array.isArray(j.checklist) ? j.checklist : []; const cdone = cl.filter((c) => c.done).length; const open_ = !j.done && stageOf(j) !== "done" && !!j.date; const over = open_ && j.date < todayStr; const tdy = open_ && j.date === todayStr; const bright = over || tdy;  const overDays = over ? Math.round((new Date(todayStr) - new Date(j.date)) / 86400000) : 0; const tone = over ? { bg: "#EA2A5D", bd: "#EA2A5D" } : tdy ? { bg: "#FF6633", bd: "#FF6633" } : j.priority === "high" ? { bg: "#fef2f2", bd: "#fca5a5" } : j.priority === "med" ? { bg: "#fffbeb", bd: "#fcd34d" } : { bg: "#EDF0F4", bd: "#CBCFD8" }; return (
+  const jobCard = (j) => { const prod = prodById[j.productId]; const jtags = (Array.isArray(j.tags) ? j.tags : []).map((id) => tagById[id]).filter(Boolean); const cl = Array.isArray(j.checklist) ? j.checklist : []; const cdone = cl.filter((c) => c.done).length; const open_ = !j.done && stageOf(j) !== "done" && !!j.date; const over = open_ && j.date < todayStr; const tdy = open_ && j.date === todayStr; const bright = over || tdy;  const overDays = over ? Math.round((new Date(todayStr) - new Date(j.date)) / 86400000) : 0; const tone = over ? { bg: "#EA2A5D", bd: "#EA2A5D" } : tdy ? { bg: "#FF6633", bd: "#FF6633" } : j.priority === "high" ? { bg: "#fef2f2", bd: "#fca5a5" } : j.priority === "med" ? { bg: "#fffbeb", bd: "#fcd34d" } : { bg: PRIORITIES.low.bg, bd: "#CBCFD8" }; return (
     <div key={j.id} draggable onDragStart={() => { dragRef.current = j.id; }} onClick={() => onOpen(j)} className="cursor-pointer rounded-xl p-2.5 transition hover:shadow-sm" style={{ background: tone.bg, border: `${!bright && j.priority !== "high" && j.priority !== "med" ? "0.5px" : "1px"} solid ${tone.bd}` }}>
       <div className={"mb-2 min-w-0 [overflow-wrap:anywhere] text-sm font-semibold leading-snug " + (j.done ? "text-neutral-400 line-through" : bright ? "text-white" : "text-neutral-800")}>{(markIcon(j.mark) ? markIcon(j.mark) + " " : "") + (stripProdSuffix(j.title, prod && prod.name) || "Без названия")}</div>
       <div className={"grid h-[22px] grid-cols-[1fr_auto_1fr] items-center gap-1.5" + (bright ? " [&_svg]:stroke-white [&_svg]:opacity-90" : "")}>
