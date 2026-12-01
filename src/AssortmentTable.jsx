@@ -11014,11 +11014,12 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const fmtRange = (a, b) => { const f = (d) => d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }).replace(/\./g, ""); return f(a) + " – " + f(b); };
   const dow = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
   const statusColor = (name) => (statuses.find((x) => x.name === name) || {}).color || "#a3a3a3";
-  const availableTasks = [{ id: "stock", label: "Остаток на складе", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, { id: "inventoryCost", label: "Себестоимость", kind: "inventoryCost" }, { id: "rating", label: "Рейтинг", kind: "rating" }, { id: "logistics", label: "Средняя логистика", kind: "logistics" }, { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" }, ...RNP_TASKS];
+  const availableTasks = [{ id: "stock", label: "Остаток на складе", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, { id: "inventoryCost", label: "Себестоимость", kind: "inventoryCost" }, { id: "rating", label: "Рейтинг", kind: "rating" }, { id: "logistics", label: "Средняя логистика", kind: "logistics" }, { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" }, ...RNP_TASKS.flatMap(t => t.id === "internal" && marketplace === "ozon" ? [{id:"adViews",label:"Показы РК",kind:"adFunnel"},{id:"adClicks",label:"Клики РК",kind:"adFunnel"},{id:"adOrders",label:"Заказы РК",kind:"adFunnel"},{id:"adCtr",label:"CTR",kind:"adFunnel"},t] : [t])];
   const selectedRows = rows;
   useEffect(()=>{if(!lsGet("rnp.ratingRowAdded",false)){setRows(previous=>previous.includes("rating")?previous:[...previous,"rating"]);lsSet("rnp.ratingRowAdded",true);}},[]);
   useEffect(()=>{if(!lsGet("rnp.buyerPriceRowAdded",false)){setRows(previous=>previous.includes("priceAfter")?previous:[...previous,"priceAfter"]);lsSet("rnp.buyerPriceRowAdded",true);}},[]);
   useEffect(()=>{if(!lsGet("rnp.marketDiscountRowAdded",false)){setRows(previous=>previous.includes("priceDisc")?previous:[...previous,"priceDisc"]);lsSet("rnp.marketDiscountRowAdded",true);}},[]);
+  useEffect(()=>{if(!lsGet("rnp.adFunnelRowsAdded",false)){setRows(previous=>[...previous,...["adViews","adClicks","adOrders","adCtr"].filter(id=>!previous.includes(id))]);lsSet("rnp.adFunnelRowsAdded",true);}},[]);
   const changeRows = setRows;
   const shownTasks = availableTasks.filter((t) => selectedRows.includes(t.id));
   const list = (products || []).filter((p) => p && !p.deletedAt && (marketplace === "ozon" || p.rnp))
@@ -11233,6 +11234,14 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                         if(uncertain) return <td key={d.key} data-uncertain="true" title={`${source}. Неподтверждённое значение на ${d.key}. ${reserved == null && own ? "Наш склад восстановлен по физическому складу МоегоСклада; это не доступность FBS." : ""}`} style={{padding:0,height:27,textAlign:"center",fontWeight:600,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value==null?"—":Number(value).toLocaleString("ru-RU")}</td>;
                         const title = stockError || (value == null ? "Нет сохранённого снимка для товара на эту дату" : (own ? `Наш склад по FBS Ozon: всего ${value}, в резерве ${reserved}, доступно ${available}. Снимок ${new Date(capturedAt).toLocaleString("ru-RU")}` : `Доступно на складах ${marketplace === "wb" ? "WB" : "Ozon"}, шт. Снимок ${new Date(capturedAt).toLocaleString("ru-RU")}`));
                         return <td key={d.key} title={title} style={{background: value == null ? "#fff" : "#EDF0F4", color: "#636877", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>{value == null ? "—" : Number(value).toLocaleString("ru-RU")}</td>;
+                      }
+                      if (t.kind === "adFunnel") {
+                        const meta=d.key<=todayISO?ozAd?.funnelMeta?.[d.key]:null;
+                        const metrics=meta?.complete?(ozAd?.funnel?.[d.key]?.[p.code]||{views:0,clicks:0,orders:0}):null;
+                        const field={adViews:"views",adClicks:"clicks",adOrders:"orders"}[t.id];
+                        const value=!metrics?null:t.id==="adCtr"?(metrics.views>0?metrics.clicks/metrics.views*100:null):metrics[field];
+                        const title=meta?.complete?`${t.label} · товарные кампании Ozon по SKU. ${t.id==="adCtr"?`Клики ${metrics.clicks} / показы ${metrics.views} × 100%. `:t.id==="adOrders"?"Заказы рекламируемого SKU по атрибуции Ozon. ":""}Обновлено ${new Date(meta.capturedAt).toLocaleString("ru-RU")}`:"Рекламная статистика загружается в фоне";
+                        return <td key={d.key} title={title} style={{textAlign:"center",fontWeight:600,fontSize:12,height:27,padding:0,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value==null?"—":Number(value).toLocaleString("ru-RU",{maximumFractionDigits:t.id==="adCtr"?2:0})+(t.id==="adCtr"?"%":"")}</td>;
                       }
                       if (marketplace === "ozon" && ["priceAfter", "priceDisc"].includes(t.id)) {
                         const {snapshot,item,aligned,after,before,discount}=buyerMetric(p,d.key);

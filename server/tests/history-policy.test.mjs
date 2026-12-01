@@ -24,3 +24,9 @@ test('Готовая детализация SKU доступна при пред
  const result=mergeMetricSetting('ozAd',{dailyProducts:{}},{partial:true,errors:['1 кампаний другого типа'],dailyProducts:{'2026-11-30':{'01':123}},dayMeta:{'2026-11-30':{complete:true}}},'2026-12-01');
  assert.deepEqual(result.dailyProducts['2026-11-30'],{'01':123});
 });
+
+test('Товарная рекламная статистика сохраняет старые дни и принимает полные новые при предупреждении',()=>{
+ const old={funnel:{'2026-11-20':{'01':{views:100}}}};
+ const next={partial:true,errors:['1 кампаний другого типа'],funnel:{'2026-11-20':{'01':{views:1}},'2026-11-30':{'01':{views:200}}},funnelMeta:{'2026-11-20':{complete:true},'2026-11-30':{complete:true}}};
+ assert.deepEqual(mergeMetricSetting('ozAd',old,next,'2026-12-01').funnel,{'2026-11-20':{'01':{views:100}},'2026-11-30':{'01':{views:200}}});
+});

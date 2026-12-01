@@ -16,12 +16,12 @@ export function mergeMetricSetting(key, previous, incoming, today = historyDay()
   if (!previous || !incoming || typeof incoming !== 'object') return incoming;
   if (key === 'ozAd' || key === 'ozSum') {
     const result = {...previous, ...incoming};
-    const fields = key === 'ozAd' ? ['ad', 'dailyProducts', 'bySku'] : ['orders', 'dailyProducts', 'buyouts'];
+    const fields = key === 'ozAd' ? ['ad', 'dailyProducts', 'bySku', 'funnel'] : ['orders', 'dailyProducts', 'buyouts'];
     for (const field of fields) {
       const successful = key === 'ozAd'
         ? !incoming.partial && !incoming.errors?.length
         : field === 'buyouts' ? incoming.buyouts != null : incoming.ordersComplete ?? !incoming.errors?.length;
-      const accepted = successful ? incoming[field] || {} : key === 'ozAd' ? Object.fromEntries(Object.entries(incoming[field] || {}).filter(([day]) => incoming.dayMeta?.[day]?.complete)) : {};
+      const accepted = successful ? incoming[field] || {} : key === 'ozAd' ? Object.fromEntries(Object.entries(incoming[field] || {}).filter(([day]) => (field === 'funnel' ? incoming.funnelMeta : incoming.dayMeta)?.[day]?.complete)) : {};
       result[field] = mergeDaily(previous[field] || {}, accepted, today);
     }
     return result;
