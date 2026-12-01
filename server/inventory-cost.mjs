@@ -21,7 +21,7 @@ export async function calculateCostDay(pool,project,day){
  const codes=new Set(products.map(x=>String(x.code))),byCode={},ids={},stock={};
  const moment=day===moscowDay()?new Date(Date.now()+3*3600000).toISOString().slice(0,19).replace('T',' '):day+' 23:59:59';
  for(const [kind,id] of Object.entries(stores)){
-  stock[kind]={};const rows=await pages('/report/stock/all',{moment,filter:`store=${BASE}/entity/store/${id};quantityMode=all`});
+  stock[kind]={};const rows=await pages('/report/stock/all',{moment,filter:`store=${BASE}/entity/store/${id};quantityMode=all;stockMode=nonEmpty`});
   for(const row of rows){const code=String(row.code||'').split('_')[0];if(!codes.has(code))continue;const qty=Number(row.stock),transit=Number(row.inTransit||0);if(!Number.isFinite(qty)||!Number.isFinite(transit))throw Error('MS_QUANTITY');stock[kind][code]=(stock[kind][code]||0)+qty;
    const key=identity(row.meta?.href);if(!key)continue;const entry=ids[key]||(ids[key]={code,quantity:0});entry.quantity+=qty+transit;
   }
