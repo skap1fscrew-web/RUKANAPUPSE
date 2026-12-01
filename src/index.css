@@ -98,7 +98,7 @@ body { margin: 0; }
   pointer-events: none;
   left: 100%;
   top: 0;
-  bottom: -1px;
+  bottom: 0;
   width: max(0px, calc(100cqw - var(--grid-width)));
   box-sizing: border-box;
   border-bottom: 1px solid #E0E3EA;
