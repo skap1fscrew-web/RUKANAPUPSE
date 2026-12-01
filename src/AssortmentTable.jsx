@@ -11161,7 +11161,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                     const cells = Array.from(node.children).filter(cell => !cell.classList.contains("rnp-spacer")).slice(-dayList.length);
                     cells.forEach((cell, index) => {
                       cell.classList.add(isAdvertising ? "rnp-ad-heat" : "rnp-order-heat");
-                      cell.style.setProperty("--order-heat", `rgba(${isAdvertising ? "165, 128, 237" : "0, 245, 160"}, ${max > 0 ? counts[index] / max : 0})`);
+                      cell.style.setProperty("--order-heat", `rgba(${isAdvertising ? "176, 144, 239" : "0, 245, 160"}, ${max > 0 ? counts[index] / max : 0})`);
                     });
                   }} className={(ti === trs.length - 1 ? "rnp-product-end " : "") + (focusId && focusId !== p.id && list.some((x) => x.id === focusId) ? "rnp-dim" : "")}>
                     {ti === 0 && (
