@@ -127,3 +127,54 @@ body { margin: 0; }
   background: var(--order-heat, white) !important;
   color: #492A25 !important;
 }
+
+/* Оформление окна задачи; общие компоненты вне окна не затрагиваются. */
+.job-editor-window {
+  border: 1px solid #D6DAE2;
+  border-radius: 22px;
+  color: #1E2023;
+}
+.job-editor-window .job-editor-heading {
+  letter-spacing: 0;
+  color: #636877;
+}
+.job-editor-window .job-editor-aside {
+  background: #F5F6F8;
+}
+.job-editor-window .job-editor-note {
+  min-height: 120px;
+}
+.job-editor-window .job-editor-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #636877;
+}
+.job-editor-window .job-editor-add:hover {
+  background: #EDF0F4;
+}
+.job-editor-window .job-editor-work-chip {
+  background: #EDF0F4;
+  color: #636877;
+  border-radius: 10px;
+}
+.job-editor-window .job-editor-people button {
+  max-width: 100%;
+  border-color: transparent;
+  background: #EBEFF3;
+  color: #636877;
+  overflow-wrap: anywhere;
+}
+.job-editor-window .job-editor-people button[aria-pressed="true"] {
+  background: #1E2023;
+  color: #fff;
+}
+.job-editor-window .job-editor-people button:hover:not(:disabled):not([aria-pressed="true"]) {
+  background: #E0E3EA;
+}

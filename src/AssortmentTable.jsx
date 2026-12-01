@@ -816,7 +816,7 @@ function AssigneePicker({ people = [], value = [], onChange, max = 2 }) {
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap gap-1.5">
         {people.map((pp) => { const on = sel.includes(pp.id); const dis = !on && full && max > 1; return (
-          <button key={pp.id} type="button" onClick={() => toggle(pp.id)} disabled={dis} title={profileLabel(pp)}
+          <button key={pp.id} type="button" onClick={() => toggle(pp.id)} aria-pressed={on} disabled={dis} title={profileLabel(pp)}
             className={"inline-flex items-center gap-1.5 rounded-full border-[1.5px] py-[3px] pl-[3px] pr-2.5 text-[13px] font-semibold transition " + (on ? "border-emerald-500 bg-emerald-50 text-emerald-800" : "border-neutral-200 bg-white text-neutral-600 hover:border-neutral-300") + (dis ? " cursor-not-allowed opacity-40" : "")}>
             <PersonAvatar p={pp} size={22} />{profileLabel(pp)}
           </button>
@@ -10118,7 +10118,7 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
   const checklist = Array.isArray(j.checklist) ? j.checklist : [];
   const tables = Array.isArray(j.tables) ? j.tables : [];
   const openTable = tables.find((x) => x.id === tblOpen) || null;
-  const fieldL = "text-[11px] font-bold uppercase tracking-wide text-neutral-400";
+  const fieldL = "job-editor-heading text-xs font-semibold uppercase text-[#636877]";
   const addTable = () => { const nt = ttNewTable(); set("tables", [...tables, nt]); setTblOpen(nt.id); };
   const work = Array.isArray(j.work) ? j.work : [];
   const addWork = (it) => { set("work", [...work, { id: uid(), ...it }]); setWsMenu(false); setWsPick(null); };
@@ -10126,7 +10126,7 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
   const wsItem = "block w-full rounded-lg px-3 py-2 text-left text-[13px] font-bold text-neutral-700 hover:bg-violet-50";
   const addMenu = (
     <div className="relative">
-      <button onClick={() => { setWsMenu((v) => !v); setWsPick(null); }} className="inline-flex h-7 items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2.5 text-[12px] font-bold text-neutral-600 hover:bg-neutral-50"><Plus size={12} /> Добавить <ChevronDown size={12} /></button>
+      <button onClick={() => { setWsMenu((v) => !v); setWsPick(null); }} className="job-editor-add" aria-label="Добавить в рабочую среду" title="Добавить в рабочую среду"><Plus size={18} /></button>
       {wsMenu && (
         <>
           <div className="fixed inset-0 z-[60]" onClick={() => { setWsMenu(false); setWsPick(null); }} />
@@ -10158,11 +10158,10 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
   );
   const workChips = work.length > 0 ? (
     <div className="mb-3">
-      <div className={fieldL + " mb-1.5"}>Быстрый доступ</div>
-      <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2">
         {work.map((w) => (
-          <span key={w.id} className="group inline-flex items-center overflow-hidden rounded-xl border border-neutral-200 bg-white text-[13px] font-bold text-neutral-700">
-            <button onClick={() => onOpenWork && onOpenWork(w)} className="inline-flex items-center gap-1.5 px-3 py-2 hover:bg-violet-50">{w.kind === "map" ? "◇" : "⧉"} {w.title}<span className="text-violet-500">⤢</span></button>
+          <span key={w.id} className="job-editor-work-chip group inline-flex items-center overflow-hidden text-[13px] font-semibold">
+            <button onClick={() => onOpenWork && onOpenWork(w)} className="inline-flex items-center gap-1.5 px-3 py-2 hover:bg-violet-50">{w.kind === "map" ? "◇" : "⧉"} {w.title}<span className="text-[#636877]">⤢</span></button>
             <button onClick={() => delWork(w.id)} title="Убрать из задачи" className="px-2 py-2 text-neutral-300 hover:bg-red-50 hover:text-red-500">×</button>
           </span>
         ))}
@@ -10291,12 +10290,12 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-neutral-900/40 p-4" onClick={onClose}>
       {openTable && <TaskTableEditor table={openTable} people={people} onChange={updateTable} onClose={() => setTblOpen(null)} onDelete={() => { set("tables", tables.filter((x) => x.id !== openTable.id)); setTblOpen(null); }} />}
-      <div className={"flex w-full flex-col overflow-hidden rounded-2xl bg-white shadow-xl " + (big ? "h-full max-h-full max-w-none" : expanded ? "max-w-5xl max-h-[94vh]" : "max-w-2xl max-h-[88vh]")} onClick={(e) => e.stopPropagation()}>
+      <div className={"job-editor-window flex w-full flex-col overflow-hidden bg-white shadow-xl " + (big ? "h-full max-h-full max-w-none" : expanded ? "max-w-5xl max-h-[94vh]" : "max-w-3xl max-h-[88vh]")} onClick={(e) => e.stopPropagation()}>
         {/* Шапка: компактный переключатель типа + создано + действия */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-neutral-100 px-3.5 py-2.5">
+        <div className="job-editor-header flex flex-wrap items-center gap-2 border-b border-[#E0E3EA] px-4 py-3">
           {/* тип выбирается только при создании; у созданной задачи — справочный бейдж без смены */}
-          {!job._new ? (() => { const m = TASK_TYPE_META.find((x) => x.key === curType) || TASK_TYPE_META[0]; const MI = m.Icon; return (
-            <span title="Тип задачи (после создания не меняется)" className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold" style={{ background: m.bg, color: m.tint }}><MI size={13} />{m.label}</span>
+          {!job._new ? (() => { const m = TASK_TYPE_META.find((x) => x.key === curType) || TASK_TYPE_META[0]; return (
+            <span title="Тип задачи (после создания не меняется)" className="inline-flex items-center gap-1.5 rounded-[10px] px-3 py-2 text-[13px] font-semibold" style={{ background: curType === "project" ? "#F2DFFA" : m.bg, color: curType === "project" ? "#74477F" : m.tint }}>{m.label}</span>
           ); })() : (
           <div className="inline-flex rounded-xl bg-neutral-100 p-0.5">
             {TASK_TYPE_META.map(({ key, label, short, Icon, tint, bg }) => { const on = curType === key; return (
@@ -10320,18 +10319,18 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
         </div>
 
         {showLog ? renderLog() : curType === "op" ? (
-          <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto sm:grid-cols-[1fr_300px]">
-            <div className="flex min-w-0 flex-col gap-5 border-b border-neutral-100 p-5 sm:border-b-0 sm:border-r">
+          <div className="job-editor-layout grid min-h-0 flex-1 grid-cols-1 overflow-y-auto sm:grid-cols-[minmax(0,1fr)_250px]">
+            <div className="job-editor-main flex min-w-0 flex-col gap-6 border-b border-[#E0E3EA] p-6 sm:border-b-0 sm:border-r">
               <textarea aria-label="Название операционной задачи" value={j.title} rows={2} onChange={(event) => set("title", event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} placeholder="Название операционной задачи…" autoFocus
-                className="w-full resize-none break-words border-none bg-transparent text-lg font-bold leading-snug text-neutral-900 placeholder:text-neutral-300 focus:outline-none" />
+                className="job-editor-title w-full resize-none break-words border-none bg-transparent text-[22px] font-semibold leading-snug text-[#1E2023] placeholder:text-neutral-300 focus:outline-none" />
               <label className={fieldL}>Заметка
                 <textarea aria-label="Заметка операционной задачи" value={j.note || ""} onChange={(event) => set("note", event.target.value)} placeholder="Добавьте описание, контекст, ссылки…" rows={6}
-                  className="mt-1.5 w-full resize-y rounded-xl border border-neutral-200 px-3 py-2 text-sm font-normal normal-case leading-relaxed tracking-normal text-neutral-700 placeholder:text-neutral-300 focus:border-neutral-400 focus:outline-none focus:ring-2 focus:ring-orange-200" />
+                  className="job-editor-note mt-1.5 w-full resize-y rounded-[20px] border border-[#E0E3EA] px-4 py-3 text-sm font-normal normal-case leading-relaxed tracking-normal text-[#1E2023] placeholder:text-neutral-300 focus:border-[#A4A9B5] focus:outline-none focus:ring-2 focus:ring-[#EDF0F4]" />
               </label>
             </div>
-            <aside className="flex min-w-0 flex-col gap-5 p-5">
+            <aside className="job-editor-aside flex min-w-0 flex-col gap-6 p-5">
               <RecurEditor compact recur={normRecur(j.recur)} onChange={(recur) => set("recur", recur)} />
-              <div className="flex flex-col gap-1.5">
+              <div className="job-editor-people flex flex-col gap-3">
                 <span className={fieldL}>Исполнитель</span>
                 <AssigneePicker people={people || []} max={1} value={jobAssignees(j)} onChange={(arr) => setJ((old) => ({ ...old, assignees: arr, assignee: arr[0] || null }))} />
                 {!people.length && <span className="text-[11px] text-neutral-400">Профили появляются после входа пользователей.</span>}
@@ -10340,21 +10339,21 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
             </aside>
           </div>
         ) : (
-        <div className={"grid flex-1 grid-cols-1 overflow-y-auto " + (big ? "sm:grid-cols-[442px_1fr_300px]" : "sm:grid-cols-[1fr_300px]")}>
+        <div className={"job-editor-layout grid min-h-0 flex-1 grid-cols-1 overflow-y-auto " + (big ? "sm:grid-cols-[442px_minmax(0,1fr)_300px]" : expanded ? "sm:grid-cols-[minmax(0,1fr)_280px]" : "sm:grid-cols-[minmax(0,1fr)_250px]")}>
           {/* ЛЕВО: название · заметка · подзадачи */}
-          <div className="flex flex-col gap-5 border-b border-neutral-100 p-5 sm:border-b-0 sm:border-r">
+          <div className="job-editor-main flex min-w-0 flex-col gap-6 border-b border-[#E0E3EA] p-6 sm:border-b-0 sm:border-r">
             <textarea value={j.title} rows={1} onChange={(e) => set("title", e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} placeholder="Название задачи…" autoFocus
               ref={(el) => { if (el) { el.style.height = "auto"; const lh = parseFloat(getComputedStyle(el).lineHeight) || 24; const max = lh * 3; el.style.height = Math.min(el.scrollHeight, max) + "px"; el.style.overflowY = el.scrollHeight > max + 1 ? "auto" : "hidden"; } }}
               onInput={(e) => { const el = e.target; el.style.height = "auto"; const lh = parseFloat(getComputedStyle(el).lineHeight) || 24; const max = lh * 3; el.style.height = Math.min(el.scrollHeight, max) + "px"; el.style.overflowY = el.scrollHeight > max + 1 ? "auto" : "hidden"; }}
-              className="w-full resize-none break-words border-none bg-transparent text-lg font-bold leading-snug text-neutral-900 placeholder:text-neutral-300 focus:outline-none" />
+              className="job-editor-title w-full resize-none break-words border-none bg-transparent text-[22px] font-semibold leading-snug text-[#1E2023] placeholder:text-neutral-300 focus:outline-none" />
             <div>
               <div className={fieldL + " mb-1.5"}>Заметка</div>
               <textarea value={j.note || ""} onChange={(e) => set("note", e.target.value)} placeholder="Добавьте описание, контекст, ссылки…" rows={1}
                 ref={noteRef} onInput={sizeNote}
-                className="w-full resize-none rounded-xl border border-neutral-200 px-3 py-2 text-sm leading-relaxed text-neutral-700 placeholder:text-neutral-300 focus:border-neutral-400 focus:outline-none focus:ring-2 focus:ring-orange-200" />
+                className="job-editor-note w-full resize-none rounded-[20px] border border-[#E0E3EA] px-4 py-3 text-sm leading-relaxed text-[#1E2023] placeholder:text-neutral-300 focus:border-[#A4A9B5] focus:outline-none focus:ring-2 focus:ring-[#EDF0F4]" />
             </div>
             <div>
-              <div className="mb-2 flex items-center gap-2"><div className={fieldL}>Подзадачи</div>{checklist.length > 0 && <span className={"rounded-full px-2 py-0.5 text-[12px] font-extrabold " + (cdone === checklist.length ? "bg-green-100 text-green-700" : "bg-neutral-100 text-neutral-500")}>{cdone}/{checklist.length}</span>}<span className="flex-1" /><button onClick={addCheck} className="inline-flex h-7 items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2.5 text-[12px] font-bold text-neutral-600 hover:bg-neutral-50"><Plus size={12} /> Подзадача</button></div>
+              <div className="mb-2 flex items-center gap-2"><div className={fieldL}>Подзадачи</div>{checklist.length > 0 && <span className={"rounded-full px-2 py-0.5 text-[12px] font-extrabold " + (cdone === checklist.length ? "bg-green-100 text-green-700" : "bg-neutral-100 text-neutral-500")}>{cdone}/{checklist.length}</span>}<span className="flex-1" /><button onClick={addCheck} className="job-editor-add" aria-label="Добавить подзадачу" title="Добавить подзадачу"><Plus size={18} /></button></div>
               <div className="flex flex-col">
                 {checklist.filter((c) => !c.done).map((c) => renderSubRow(c))}
               </div>
@@ -10372,7 +10371,7 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
 
             {/* Вложения */}
             <div onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)} onDrop={(e) => { e.preventDefault(); setDragOver(false); addFiles(e.dataTransfer.files); }}>
-              <div className="mb-2 flex items-center gap-2"><div className={fieldL + " flex-1"}>Вложения</div><button onClick={() => fileInputRef.current?.click()} className="inline-flex h-7 items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2.5 text-[12px] font-bold text-neutral-600 hover:bg-neutral-50"><Plus size={12} /> Файл</button></div>
+              <div className="mb-2 flex items-center gap-2"><div className={fieldL + " flex-1"}>Вложения</div><button onClick={() => fileInputRef.current?.click()} className="job-editor-add" aria-label="Прикрепить файл" title="Прикрепить файл"><Plus size={18} /></button></div>
               <input ref={fileInputRef} type="file" multiple className="hidden" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
               <div className="flex flex-wrap items-center gap-2.5">
                 {files.map((f) => (f.isImage ? (
@@ -10400,11 +10399,11 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
 
           {big && <div className="flex flex-col gap-5 border-b border-neutral-100 bg-neutral-50/50 p-5 sm:border-b-0 sm:border-r">{matBlock}</div>}
           {/* ПРАВО: настройки */}
-          <div className="flex flex-col gap-4 bg-neutral-50/50 p-5">
+          <div className="job-editor-aside flex min-w-0 flex-col gap-6 p-5">
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
-                <span className="text-sm text-neutral-600">Даты</span>
-                <button onClick={() => { if (datesOn) setJ((o) => ({ ...o, start: null, date: null })); else set("start", isoYMD(new Date())); }} title={datesOn ? "Убрать даты" : "Задать даты"} className="relative h-[22px] w-[38px] shrink-0 rounded-full transition" style={{ background: datesOn ? "#171717" : "#d4d4d8" }}>
+                <span className={fieldL}>Даты</span>
+                <button onClick={() => { if (datesOn) setJ((o) => ({ ...o, start: null, date: null })); else set("start", isoYMD(new Date())); }} title={datesOn ? "Убрать даты" : "Задать даты"} className="relative h-[22px] w-[38px] shrink-0 rounded-full transition" style={{ background: datesOn ? "#1E2023" : "#A4A9B5" }}>
                   <span className="absolute top-0.5 h-[18px] w-[18px] rounded-full bg-white shadow transition-all" style={{ left: datesOn ? 18 : 2 }} />
                 </button>
               </div>
@@ -10422,36 +10421,36 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
               ) : null}
             </div>
             <div className="flex flex-col gap-1.5">
-              <span className="text-sm text-neutral-600">Статус</span>
-              <div className="inline-flex rounded-lg bg-neutral-100 p-0.5">
+              <span className={fieldL}>Статус</span>
+              <div className="job-editor-segments inline-flex rounded-xl bg-[#EBEFF3] p-[3px]">
                 {STAGE_ORDER.map((k) => { const on = stageOf(j) === k; return (
-                  <button key={k} onClick={() => setJ((o) => applyStage(o, k))} className={"flex-1 whitespace-nowrap rounded-md px-1.5 py-1 text-xs font-semibold " + (on ? "shadow-sm" : "")} style={on ? { background: STAGES[k].bg, color: STAGES[k].color } : { color: "#a3a3a3" }}>{STAGES[k].label}</button>
+                  <button key={k} onClick={() => setJ((o) => applyStage(o, k))} aria-pressed={on} className="flex-1 whitespace-nowrap rounded-[9px] px-1 py-2 text-[11px] font-semibold" style={{ background: on ? "#fff" : "transparent", color: on ? "#636877" : "#9DA4B2" }}>{STAGES[k].label}</button>
                 ); })}
               </div>
             </div>
             <div className="flex flex-col gap-1.5">
-              <span className="text-sm text-neutral-600">Приоритет</span>
-              <div className="inline-flex rounded-lg bg-neutral-100 p-0.5">
+              <span className={fieldL}>Приоритет</span>
+              <div className="job-editor-segments inline-flex rounded-xl bg-[#EBEFF3] p-[3px]">
                 {Object.keys(PRIORITIES).map((k) => (
-                  <button key={k} onClick={() => set("priority", k)} className={"flex-1 rounded-md px-2 py-1 text-xs font-semibold " + (j.priority === k ? "shadow-sm" : "")} style={j.priority === k ? { background: PRIORITIES[k].bg, color: PRIORITIES[k].color } : { color: "#a3a3a3" }}>{PRIORITIES[k].label}</button>
+                  <button key={k} onClick={() => set("priority", k)} aria-pressed={j.priority === k} className="flex-1 rounded-[9px] px-1 py-2 text-[11px] font-semibold" style={{ background: j.priority === k ? "#fff" : "transparent", color: j.priority === k ? "#636877" : "#9DA4B2" }}>{PRIORITIES[k].label}</button>
                 ))}
               </div>
             </div>
             {curType === "project" && (
               <div className="flex flex-col gap-1.5">
-                <span className="text-sm text-neutral-600">Метка</span>
-                <div className="inline-flex w-full rounded-lg bg-neutral-100 p-0.5">
+                <span className={fieldL}>Метка</span>
+                <div className="job-editor-segments inline-flex w-full rounded-xl bg-[#EBEFF3] p-[3px]">
                   {JOB_MARKS.map(([id, ic]) => (
-                    <button key={id} onClick={() => set("mark", j.mark === id ? null : id)} className={"flex flex-1 items-center justify-center rounded-md px-2 py-1.5 text-[17px] leading-none transition " + (j.mark === id ? "bg-white shadow-sm" : "")}>{ic}</button>
+                    <button key={id} onClick={() => set("mark", j.mark === id ? null : id)} aria-pressed={j.mark === id} className={"flex flex-1 items-center justify-center rounded-[9px] px-2 py-2 text-[17px] leading-none transition " + (j.mark === id ? "bg-white" : "")}>{ic}</button>
                   ))}
-                  <button onClick={() => set("mark", null)} className={"flex flex-1 items-center justify-center rounded-md px-2 py-1.5 text-xs font-bold transition " + (!j.mark ? "bg-white text-neutral-700 shadow-sm" : "text-neutral-400")}>нет</button>
+                  <button onClick={() => set("mark", null)} aria-pressed={!j.mark} className={"flex flex-1 items-center justify-center rounded-[9px] px-2 py-2 text-xs font-semibold transition " + (!j.mark ? "bg-white text-[#636877]" : "text-[#9DA4B2]")}>нет</button>
                 </div>
               </div>
             )}
             {curType === "product" && (
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center gap-2">
-                  <span className="text-sm text-neutral-600">Товар</span>
+                  <span className={fieldL}>Товар</span>
                   <button
                     type="button"
                     disabled={!j.productId}
@@ -10467,8 +10466,8 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
               </div>
             )}
             
-            <div className="border-t border-neutral-200/70" />
-            <div className="flex flex-col gap-1.5">
+
+            <div className="job-editor-people flex flex-col gap-3">
               <span className={fieldL}>Исполнители</span>
               <AssigneePicker people={people || []} max={2} value={jobAssignees(j)} onChange={(arr) => setJ((o) => ({ ...o, assignees: arr, assignee: arr[0] || null }))} />
               {(people || []).length === 0 && <span className="text-[11px] text-neutral-400">Профили появляются после входа пользователей.</span>}
