@@ -113,3 +113,7 @@ body { margin: 0; }
 .allplugs-rnp-table tbody td[style*="sticky"] > button.h-full {
   color: #1E2023 !important;
 }
+.allplugs-rnp-table tbody td.rnp-ad-heat {
+  background: var(--order-heat, white) !important;
+  color: #3F3159 !important;
+}
