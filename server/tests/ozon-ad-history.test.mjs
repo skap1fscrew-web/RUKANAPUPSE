@@ -60,3 +60,14 @@ test('Явный нулевой итог готового отчёта отли�
  assert.deepEqual(reportFunnel(report),{});assert.deepEqual(reportRows(report),{});
  assert.throws(()=>reportFunnel({'1':{report:{rows:[],totals:{}}}}),/EMPTY/);
 });
+
+
+test('Пропуски нулевых показов и кликов допускаются только при совпадении итогов кампании',()=>{
+ const campaign={report:{rows:[
+  {date:'27.11.2026',sku:3900438869,views:'9639',clicks:'800',orders:'13',ordersMoney:'69550'},
+  {date:'29.11.2026',sku:3900438869,orders:'1',ordersMoney:'5350'},
+ ],totals:{views:'9639',clicks:'800',orders:'14'}}};
+ assert.deepEqual(reportFunnel({one:campaign})['2026-11-29']['3900438869'],{views:0,clicks:0,orders:1});
+ campaign.report.totals.views='9640';assert.throws(()=>reportFunnel({one:campaign}),/INVALID/);
+ campaign.report.totals.views='9639';campaign.report.totals.clicks='801';assert.throws(()=>reportFunnel({one:campaign}),/INVALID/);
+});

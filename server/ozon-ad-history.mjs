@@ -17,9 +17,16 @@ export function reportFunnel(report){
  const result={};let rows=0;
  for(const campaign of Object.values(report)){
   if(!Array.isArray(campaign?.report?.rows))throw Error('AD_INVALID_FUNNEL');
+  // Ozon опускает нулевые счётчики даже в строках с отложенными заказами.
+  // Принимаем пропуск за ноль только после сверки всей кампании с её итогом.
+  const zeroOmitted=key=>{
+   const total=campaign.report.totals?.[key],known=campaign.report.rows.filter(r=>r[key]!=null).map(r=>amount(r[key]));
+   return total!=null&&Number.isSafeInteger(amount(total))&&amount(total)>=0&&known.every(x=>Number.isSafeInteger(x)&&x>=0)&&known.reduce((sum,x)=>sum+x,0)===amount(total);
+  };
+  const omitted={views:zeroOmitted('views'),clicks:zeroOmitted('clicks')};
   for(const row of campaign.report.rows){
    rows++;const day=dateKey(row.date),sku=String(row.sku||'');
-   const views=row.views==null?NaN:amount(row.views),clicks=row.clicks==null?NaN:amount(row.clicks);
+   const views=row.views==null?(omitted.views?0:NaN):amount(row.views),clicks=row.clicks==null?(omitted.clicks?0:NaN):amount(row.clicks);
    const orders=row.orders!=null?amount(row.orders):row.ordersMoney!=null&&amount(row.ordersMoney)===0?0:NaN;
    if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!sku||![views,clicks,orders].every(x=>Number.isSafeInteger(x)&&x>=0))throw Error('AD_INVALID_FUNNEL');
    const item=((result[day]||={})[sku]||={views:0,clicks:0,orders:0});item.views+=views;item.clicks+=clicks;item.orders+=orders;
