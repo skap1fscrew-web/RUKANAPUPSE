@@ -11065,7 +11065,16 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                       }
                       if (t.id === "logistics") {
                         const entry = marketplace === "ozon" && stockHistory.scope === stockScope ? stockHistory.logisticsDays?.[d.key]?.items?.[p.code] : null;
-                        const title = entry ? `Логистика по дате начисления: ${(entry.expenseCents / 100).toLocaleString("ru-RU")} ₽ / ${entry.units} шт. чистых продаж (продажи минус возвраты). Без хранения и упаковки. FBO + FBS.` : "Нет начислений логистики за этот день";
+                        const logisticsNames = {16: "Обработка Drop-off", 17: "Обработка Drop-off партнёрами", 29: "Доставка до места выдачи", 32: "Логистика", 45: "Обработка возвратов, отмен и невыкупов", 59: "Обратная логистика", 98: "Доставка до места выдачи силами Ozon"};
+                        const exactRub = (cents) => (cents / 100).toLocaleString("ru-RU", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " ₽";
+                        const title = entry?.units > 0 ? [
+                          `Начислено за ${d.key}: ${exactRub(entry.expenseCents)}`,
+                          `Единиц в этих отправлениях: ${entry.units}`,
+                          `Среднее на единицу: ${Number(entry.average).toLocaleString("ru-RU", {minimumFractionDigits: 2, maximumFractionDigits: 2})} ₽`,
+                          "Без хранения и упаковки. Возврат выручки делитель не меняет.",
+                          "", ...Object.entries(entry.services || {}).map(([id, cents]) => `${logisticsNames[id] || "Услуга " + id}: ${exactRub(cents)}`),
+                          "", ...(entry.postings || []).map((p) => `${p.posting} · ${p.schema ? p.schema.toUpperCase() : "схема не указана"} · ${p.quantity} шт. · ${exactRub(p.expenseCents)}`)
+                        ].join("\n") : "Нет начислений логистики за этот день";
                         return <td key={d.key} title={title} style={{background: entry ? "#EDF0F4" : "#fff", color: "#636877", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>{entry?.average == null ? "—" : Math.round(Number(entry.average)).toLocaleString("ru-RU")}</td>;
                       }
                       if (t.kind === "stock") {

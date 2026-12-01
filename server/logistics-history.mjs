@@ -41,7 +41,7 @@ export function summarizeLogistics(rows,skuMap){
   for(const product of row.item_fees?.fees||[])add(row,product,product.fees||[],null);
  }
  for(const bucket of Object.values(buckets)){
-  bucket.units=bucket.soldUnits-bucket.returnedUnits;
+  bucket.units=Object.values(bucket.postings).reduce((sum,event)=>sum+event.quantity,0);
   bucket.average=bucket.units>0&&Object.keys(bucket.services).length?Math.round(bucket.expenseCents/bucket.units)/100:null;
  }
  return {items:buckets,unmappedSkus:[...unmapped],unknownDeliveryTypes:[...unknown],accrualCount:rows.length};
@@ -68,7 +68,7 @@ export async function syncLogistics(pool,project,days,{logger=console,fetcher=fe
    cursor=data.last_id;cursors.add(cursor);
   }
   const summary=summarizeLogistics(rows,skuMap);
-  await pool.query('insert into app_private.ozon_logistics_days(project,accrual_day,payload) values($1,$2,$3) on conflict(project,accrual_day) do update set payload=excluded.payload,updated_at=now()',[project,day,JSON.stringify({v:2,source:'/v1/finance/accrual/by-day',accountId:String(cfg.clientId),...summary,accruals:rows})]);
+  await pool.query('insert into app_private.ozon_logistics_days(project,accrual_day,payload) values($1,$2,$3) on conflict(project,accrual_day) do update set payload=excluded.payload,updated_at=now()',[project,day,JSON.stringify({v:3,source:'/v1/finance/accrual/by-day',accountId:String(cfg.clientId),...summary,accruals:rows})]);
   logger.info('logistics_day_saved',{project,day,products:Object.keys(summary.items).length,unmapped:summary.unmappedSkus.length,unknownTypes:summary.unknownDeliveryTypes});
  }
 }
