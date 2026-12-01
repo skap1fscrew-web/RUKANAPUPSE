@@ -11012,6 +11012,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const selectedRows = rows;
   useEffect(()=>{if(!lsGet("rnp.ratingRowAdded",false)){setRows(previous=>previous.includes("rating")?previous:[...previous,"rating"]);lsSet("rnp.ratingRowAdded",true);}},[]);
   useEffect(()=>{if(!lsGet("rnp.buyerPriceRowAdded",false)){setRows(previous=>previous.includes("priceAfter")?previous:[...previous,"priceAfter"]);lsSet("rnp.buyerPriceRowAdded",true);}},[]);
+  useEffect(()=>{if(!lsGet("rnp.marketDiscountRowAdded",false)){setRows(previous=>previous.includes("priceDisc")?previous:[...previous,"priceDisc"]);lsSet("rnp.marketDiscountRowAdded",true);}},[]);
   const changeRows = setRows;
   const shownTasks = availableTasks.filter((t) => selectedRows.includes(t.id));
   const hasData = (p) => {
@@ -11233,13 +11234,16 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                         const title = stockError || (value == null ? "Нет сохранённого снимка для товара на эту дату" : (own ? `Наш склад по FBS Ozon: всего ${value}, в резерве ${reserved}, доступно ${available}. Снимок ${new Date(capturedAt).toLocaleString("ru-RU")}` : `Доступно на складах ${marketplace === "wb" ? "WB" : "Ozon"}, шт. Снимок ${new Date(capturedAt).toLocaleString("ru-RU")}`));
                         return <td key={d.key} title={title} style={{background: value == null ? "#fff" : "#EDF0F4", color: "#636877", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>{value == null ? "—" : Number(value).toLocaleString("ru-RU")}</td>;
                       }
-                      if (marketplace === "ozon" && t.id === "priceAfter") {
+                      if (marketplace === "ozon" && ["priceAfter", "priceDisc"].includes(t.id)) {
                         const snapshot=buyerHistory.scope===stockScope&&d.key<=todayISO?buyerHistory.days?.[d.key]:null;
                         const item=snapshot?.items?.[p.code],expected=ozData?.dailyProducts?.[d.key]?.[p.code]?.orders;
                         const aligned=expected==null||expected===item?.units;
-                        const value=item?.complete&&aligned?item.priceAfter:null;
-                        const title=value!=null?`Цена покупателя Ozon FBO + FBS: ${(item.sumCents/100).toLocaleString("ru-RU")} ₽ / ${item.units} шт. FBO: ${item.schemas?.fbo||0}, FBS: ${item.schemas?.fbs||0}. Обновлено ${new Date(snapshot.capturedAt).toLocaleString("ru-RU")}`:d.key>todayISO?"Будущая дата":!aligned?"Количество заказов обновилось; ожидается обновление цен покупателя":item?`Цена покупателя получена для ${item.pricedUnits} из ${item.units} шт.; ожидаются полные данные в рублях`:snapshot?"Нет заказов с ценой покупателя за этот день":"Цены покупателя загружаются в фоне";
-                        return <td key={d.key} title={title} style={{textAlign:"center",fontWeight:600,fontSize:12,height:27,padding:0,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value==null?"—":Number(value).toLocaleString("ru-RU",{maximumFractionDigits:2})}</td>;
+                        const after=item?.complete&&aligned?item.priceAfter:null;
+                        const orderDay=ozData?.dailyProducts?.[d.key]?.[p.code];
+                        const before=orderDay?.orders>0&&orderDay.orderSum!=null?orderDay.orderSum/orderDay.orders:null;
+                        const value=t.id==="priceDisc"?(before>0&&after!=null?(before-after)/before*100:null):after;
+                        const title=t.id==="priceDisc"?(value!=null?`Скидка МП: (${before.toLocaleString("ru-RU",{maximumFractionDigits:2})} − ${after.toLocaleString("ru-RU",{maximumFractionDigits:2})}) / ${before.toLocaleString("ru-RU",{maximumFractionDigits:2})} × 100%`:"Для скидки МП нужны обе цены за день и положительная цена до СПП"):value!=null?`Цена покупателя Ozon FBO + FBS: ${(item.sumCents/100).toLocaleString("ru-RU")} ₽ / ${item.units} шт. FBO: ${item.schemas?.fbo||0}, FBS: ${item.schemas?.fbs||0}. Обновлено ${new Date(snapshot.capturedAt).toLocaleString("ru-RU")}`:d.key>todayISO?"Будущая дата":!aligned?"Количество заказов обновилось; ожидается обновление цен покупателя":item?`Цена покупателя получена для ${item.pricedUnits} из ${item.units} шт.; ожидаются полные данные в рублях`:snapshot?"Нет заказов с ценой покупателя за этот день":"Цены покупателя загружаются в фоне";
+                        return <td key={d.key} title={title} style={{textAlign:"center",fontWeight:600,fontSize:12,height:27,padding:0,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value==null?"—":Number(value).toLocaleString("ru-RU",{maximumFractionDigits:2})+(t.id==="priceDisc"?"%":"")}</td>;
                       }
                       if (marketplace === "ozon") {
                         const day = ozData?.dailyProducts?.[d.key]?.[p.code];
