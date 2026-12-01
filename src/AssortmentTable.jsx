@@ -11609,7 +11609,7 @@ function StrategyDoc({ strategy, rootId, onChange }) {
 }
 
 function StrategyBoard({ strategy, onChange, onCreateTask, onOpenTask, template, rootId }) {
-  const W = 220, GRID = 20, CW = 6000, CH = 4200;
+  const W = 220, GRID = 20;
   const tpl = STRAT_TPLS[template] ? template : "mind";
   const nodes = (strategy && strategy.nodes) || [];
   const edges = (strategy && strategy.edges) || [];
@@ -11738,7 +11738,7 @@ function StrategyBoard({ strategy, onChange, onCreateTask, onOpenTask, template,
   const zoomAt = (cx, cy, factor) => setView((v) => { const ns = Math.min(2, Math.max(0.3, v.s * factor)); const k = ns / v.s; return { s: ns, tx: cx - (cx - v.tx) * k, ty: cy - (cy - v.ty) * k }; });
   const zoomBtn = (factor) => { const r = vpRef.current.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, factor); };
   const fitView = () => {
-    const ps = Object.values(pos); const r = vpRef.current.getBoundingClientRect(); const pad = 56;
+    const ps = Object.values(pos); const r = { width: vpRef.current.clientWidth, height: vpRef.current.clientHeight }; const pad = 56;
     if (!ps.length) { setView({ s: 1, tx: 40, ty: 20 }); return; }
     const minX = Math.min(...ps.map((p) => p.x)), minY = Math.min(...ps.map((p) => p.y));
     const maxX = Math.max(...ps.map((p) => p.x + W)), maxY = Math.max(...ps.map((p) => p.y + (sizeRef.current[Object.keys(pos).find((k) => pos[k] === p)] || 100)));
@@ -11828,10 +11828,17 @@ function StrategyBoard({ strategy, onChange, onCreateTask, onOpenTask, template,
   const todayISO = new Date().toISOString().slice(0, 10);
   const canUndo = histRef.current.past.length > 0, canRedo = histRef.current.future.length > 0;
 
+  // Связи охватывают всю раскладку, в том числе блоки за прежними 6000×4200.
+  const placed = pnodes.filter(n => pos[n.id]);
+  const canvasLeft = Math.min(0, ...placed.map(n => n.x)) - 80;
+  const canvasTop = Math.min(0, ...placed.map(n => n.y)) - 80;
+  const canvasWidth = Math.max(1, ...placed.map(n => n.x + W)) - canvasLeft + 80;
+  const canvasHeight = Math.max(1, ...placed.map(n => n.y + nh(n.id))) - canvasTop + 80;
+
   const tBtn = "flex h-7 w-7 items-center justify-center rounded-lg border border-neutral-200 text-neutral-500 hover:bg-neutral-50 disabled:opacity-30";
 
   return (
-    <div className="rounded-xl border border-neutral-200 bg-white shadow-sm">
+    <div className="strategy-board isolate w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm">
       <div className="flex flex-wrap items-center gap-1.5 border-b border-neutral-100 px-3 py-2.5">
         <button onClick={() => { const ids = selRef.current; addChild(ids.length === 1 ? ids[0] : rootId); }} className="rounded-lg inline-flex items-center gap-1.5 bg-neutral-900 px-3 py-1.5 text-sm font-semibold text-white hover:bg-neutral-800" title="Добавить дочерний блок к выбранному (или к корню). Tab"><Plus size={14} /> Подтема</button>
         <div className="mx-1 h-6 w-px bg-neutral-200" />
@@ -11844,9 +11851,9 @@ function StrategyBoard({ strategy, onChange, onCreateTask, onOpenTask, template,
         <button onClick={fitView} className={tBtn} title="Вписать в экран"><Maximize2 size={15} /></button>
       </div>
 
-      <div ref={vpRef} onPointerDown={onBgDown} className="relative overflow-hidden" style={{ height: `calc(${zvh(100)} - 215px)`, minHeight: 360, touchAction: "none", cursor: "default", background: "#fafafa" }}>
-        <div ref={contentElRef} style={{ position: "absolute", left: 0, top: 0, width: CW, height: CH, transformOrigin: "0 0", transform: `translate(${view.tx}px, ${view.ty}px) scale(${view.s})`, backgroundImage: "radial-gradient(#e2e2e5 1px, transparent 1px)", backgroundSize: "20px 20px" }}>
-          <svg width={CW} height={CH} className="pointer-events-none absolute inset-0" style={{ zIndex: 2 }}>
+      <div ref={vpRef} onPointerDown={onBgDown} className="strategy-viewport relative w-full min-w-0 overflow-hidden" style={{ contain: "paint", height: `calc(${zvh(100)} - 215px)`, minHeight: 360, touchAction: "none", cursor: "default", backgroundColor: "#fafafa", backgroundImage: "radial-gradient(#e2e2e5 1px, transparent 1px)", backgroundSize: `${20 * view.s}px ${20 * view.s}px`, backgroundPosition: `${view.tx}px ${view.ty}px` }}>
+        <div ref={contentElRef} style={{ position: "absolute", left: 0, top: 0, width: 0, height: 0, transformOrigin: "0 0", transform: `translate(${view.tx}px, ${view.ty}px) scale(${view.s})` }}>
+          <svg width={canvasWidth} height={canvasHeight} viewBox={`${canvasLeft} ${canvasTop} ${canvasWidth} ${canvasHeight}`} className="pointer-events-none absolute" style={{ left: canvasLeft, top: canvasTop, zIndex: 2 }}>
             <defs><marker id="stratArr" markerWidth="8" markerHeight="8" refX="6.5" refY="3" orient="auto"><path d="M0,0 L6.5,3 L0,6 Z" fill="#94a3b8" /></marker></defs>
             {edges.map((ed) => {
               const a = byId[ed.from], b = byId[ed.to]; if (!a || !b) return null;
@@ -11866,7 +11873,7 @@ function StrategyBoard({ strategy, onChange, onCreateTask, onOpenTask, template,
             const fill = showDone ? "#f0fdf4" : hexTint(col, col === "#a3a3a3" ? 0.05 : 0.08);
             return (
               <div key={n.id} data-node={n.id} onPointerDown={(e) => onNodeDown(e, n)}
-                className="group absolute select-none rounded-xl shadow-sm"
+                className="strategy-node group absolute select-none rounded-xl shadow-sm"
                 style={{ left: n.x, top: n.y, width: W, cursor: isRoot ? "default" : "grab", border: `1.5px solid ${isDrop ? "#16a34a" : col}`, background: fill, boxShadow: isDrop ? "0 0 0 3px #16a34a55" : (on ? `0 0 0 2px ${col}40` : undefined), zIndex: on ? 6 : 3 }}>
                 {n.image && (
                   <div className="group/img relative overflow-hidden rounded-t-[10px]" style={{ height: 110 }}>
@@ -11881,8 +11888,8 @@ function StrategyBoard({ strategy, onChange, onCreateTask, onOpenTask, template,
                   ) : (
                     <button onPointerDown={stop} onClick={() => patchNode(n.id, { done: !n.done })} className="mt-0.5 flex shrink-0 items-center justify-center" style={{ width: 18, height: 18, borderRadius: 6, background: n.done ? "#16a34a" : "#fff", border: n.done ? "2px solid #16a34a" : "2px solid #d4d4d4", color: "#fff" }} title={n.done ? "Выполнено" : "Отметить"}>{n.done && <Check size={12} strokeWidth={3} />}</button>
                   ))}
-                  <textarea value={n.title} rows={1} ref={(el) => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; if (focusRef.current === n.id) { focusRef.current = null; setTimeout(() => el.focus(), 0); } } }} onPointerDown={(e) => { e.stopPropagation(); setSel([n.id]); }} onFocus={pushHist} onChange={(e) => patchLive(n.id, { title: e.target.value })} onInput={(e) => { e.target.style.height = "auto"; e.target.style.height = e.target.scrollHeight + "px"; }} placeholder={isRoot ? "Тема…" : "Блок…"} className="min-w-0 flex-1 resize-none overflow-hidden break-words bg-transparent text-sm font-semibold leading-snug text-neutral-800 focus:outline-none" style={showDone ? { textDecoration: "line-through", color: "#737373" } : undefined} />
-                  <div className="absolute right-1.5 top-1.5 flex items-start gap-0.5">
+                  <textarea value={n.title} rows={1} ref={(el) => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; if (focusRef.current === n.id) { focusRef.current = null; setTimeout(() => el.focus(), 0); } } }} onPointerDown={(e) => { e.stopPropagation(); setSel([n.id]); }} onFocus={pushHist} onChange={(e) => patchLive(n.id, { title: e.target.value })} onInput={(e) => { e.target.style.height = "auto"; e.target.style.height = e.target.scrollHeight + "px"; }} placeholder={isRoot ? "Тема…" : "Блок…"} className="strategy-node-title min-w-0 flex-1 resize-none overflow-hidden break-words bg-transparent text-sm font-semibold leading-snug text-neutral-800 focus:outline-none" style={showDone ? { textDecoration: "line-through", color: "#737373" } : undefined} />
+                  <div className="strategy-node-tools absolute right-1.5 top-1.5 flex items-start gap-0.5">
                     {kids > 0 && (
                       <button onPointerDown={stop} onClick={() => toggleCollapse(n.id)} title={n.collapsed ? "Развернуть ветку" : "Свернуть ветку"} style={{ background: fill }} className={"flex h-6 items-center gap-0.5 rounded px-1 text-[10px] font-bold text-neutral-400 transition hover:text-neutral-600 " + (n.collapsed ? "opacity-100" : "opacity-0 group-hover:opacity-100")}>{n.collapsed ? <><ChevronRight size={13} />{kids}</> : <ChevronDown size={13} />}</button>
                     )}

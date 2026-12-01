@@ -178,3 +178,9 @@ body { margin: 0; }
 .job-editor-window .job-editor-people button:hover:not(:disabled):not([aria-pressed="true"]) {
   background: #E0E3EA;
 }
+
+/* При редактировании текста действия блока не перекрывают поле ввода. */
+.strategy-node:has(textarea:focus) .strategy-node-tools {
+  visibility: hidden;
+  pointer-events: none;
+}
