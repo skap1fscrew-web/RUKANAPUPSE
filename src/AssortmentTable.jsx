@@ -1,3 +1,4 @@
+import { ozonEconomics } from "./lib/ozonEconomics";
 import { invokeFunction, isTimeweb } from "./lib/supabase";
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, memo, Fragment } from "react";
 import ReconciliationBoard from "./ReconciliationBoard";
@@ -535,7 +536,8 @@ const GROUPS = [
     kind: "columns",
     // Озон: себес — общий (p.cost). Итог.логистика без КФ склада.
     //   Итог.лог = Баз.лог/%выкупа + (Баз.лог/%выкупа − Баз.лог)
-    //   Общие затраты = Себес + ЦенаПослеСПП*Эквайринг + Цена*Комиссия + Итог.лог + ЦенаПослеСПП*Налог + Цена*ДРР
+    //   Итоговая логистика: расчётная или введённая вручную. Эквайринг от цены до СПП.
+    //   Налог от цены после СПП; ДРР, бренд и звёздные товары — от цены до СПП.
     columns: [
       { id: "priceOz",    label: "Цена",               field: "priceOz",    type: "priceStack", w: 72,
         sub: (p) => { const pr = toNum(p.priceOz), sp = toNum(p.sppOz); return isNaN(pr) ? NaN : (isNaN(sp) ? pr : pr * (1 - sp / 100)); } },
@@ -544,27 +546,8 @@ const GROUPS = [
       { id: "buybackOz",  label: "% выкупа",            field: "buybackOz",  type: "input", suffix: "%" },
       { id: "drrOz",      label: "ДРР, %",              field: "drrOz",      type: "input", suffix: "%" },
       { id: "logisticsOz", label: "Логистика",          field: "logisticsOz", type: "input" },
-      { id: "logisticsFullOz", label: "Итоговая логистика", type: "calc",
-        fn: (p) => {
-          const base = toNum(p.logisticsOz), bb = toNum(p.buybackOz);
-          if (isNaN(base) || isNaN(bb) || bb <= 0) return NaN;
-          const n = bb / 100;
-          return base / n + (base / n - base);
-        } },
-      { id: "totalCostsOz", label: "Общие затраты",     type: "calc",
-        fn: (p, cols) => {
-          const cost = toNum(p.cost), price = toNum(p.priceOz), spp = toNum(p.sppOz), comm = toNum(p.commissionOz), acq = toNum(p.acquiringOz), tax = toNum(p.taxRateOz), drr = toNum(p.drrOz);
-          if (isNaN(cost) || isNaN(price)) return NaN;
-          const priceAfterSpp = !isNaN(spp) ? price * (1 - spp / 100) : price;
-          const commRub = !isNaN(comm) ? price * comm / 100 : 0;
-          const acqRub = !isNaN(acq) ? priceAfterSpp * acq / 100 : 0;
-          const taxRub = !isNaN(tax) ? priceAfterSpp * tax / 100 : 0;
-          const drrRub = !isNaN(drr) ? price * drr / 100 : 0;
-          const logCol = cols.find((c) => c.id === "logisticsFullOz");
-          const logVal = logCol ? logCol.fn(p) : 0;
-          const log = isNaN(logVal) ? 0 : logVal;
-          return cost + acqRub + commRub + log + taxRub + drrRub;
-        } },
+      { id: "logisticsFullOz", label: "Итоговая логистика", type: "calc", fn: (p) => ozonEconomics(p).logistics },
+      { id: "totalCostsOz", label: "Общие затраты", type: "calc", fn: (p) => ozonEconomics(p).total },
       { id: "profitOz",   label: "ЧП",                  type: "calc",
         fn: (p, cols) => {
           const price = toNum(p.priceOz);
@@ -2339,7 +2322,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   // единые константы (из шестерёнки) подставляются в каждый товар перед расчётом
   const subjMap = useMemo(() => { const m = new Map(); (subjects || []).forEach((s) => m.set(s.name, s.commission)); return m; }, [subjects]);
   const subjectComm = (name) => (subjMap.has(name) ? subjMap.get(name) : "");
-  const withConst = (p) => ({ ...p, commission: subjectComm(p.subject), acquiring: unitConst.acqWb, acquiringOz: unitConst.acqOz, whCoeff: unitConst.whCoeffWb, taxRate: unitConst.tax, taxRateOz: unitConst.tax, cny: unitConst.cny, usd: unitConst.usd, cargo: unitConst.cargo });
+  const withConst = (p) => ({ ...p, commission: subjectComm(p.subject), acquiring: unitConst.acqWb, acquiringOz: p.acquiringOz ?? "1", whCoeff: unitConst.whCoeffWb, taxRate: unitConst.tax, taxRateOz: p.taxRateOz ?? unitConst.tax, cny: unitConst.cny, usd: unitConst.usd, cargo: unitConst.cargo });
   // с учётом скрытых столбцов (фильтр столбцов)
   const columnGroupsView = columnGroups
     .map((g) => ({ ...g, allCols: g.columns, columns: g.columns.filter((c) => !hiddenCols[g.id + ":" + c.id]) }))
@@ -7209,7 +7192,9 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
     if (!c) return NaN;
     try { return c.type === "calc" ? c.fn(product, unitCols) : toNum(product[c.field]); } catch { return NaN; }
   };
-  const price = cv(MP.f.price), cost = cv("cost");
+  const price = cv(MP.f.price), cost = toNum(product.cost);
+  const ozCalc = ozonEconomics(product);
+  const manualOzLogistics = product.ozLogisticsMode === "manual";
   const sppVal = toNum(product[MP.f.spp]);
   const afterSpp = isNaN(price) ? NaN : (isNaN(sppVal) ? price : price * (1 - sppVal / 100));
   const profit = cv(MP.c.profit), margin = cv(MP.c.margin), renta = cv(MP.c.renta);
@@ -7233,6 +7218,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
       : comm / 100 + acqv / 100 + drrv / 100 + af * taxv / 100;       // ВБ: эквайринг от цены
   })();
   const targetPrice = (R) => {
+    if (mp === "oz") return ozCalc.targetPrice(R);
     const logF = isNaN(logRub) ? 0 : logRub;
     if (isNaN(cost) || !(1 - kVar > 0)) return NaN;
     return (cost * (1 + R) + logF) / (1 - kVar);
@@ -7251,11 +7237,12 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
           <span className="w-24 rounded-lg border border-neutral-100 bg-neutral-50 px-2 py-1 text-right text-sm font-semibold tabular-nums text-neutral-700">{(product[field] ?? "") === "" ? "—" : product[field]}</span>
         ) : (
           <input
-            value={product[field] ?? ""}
+            value={product[field] ?? opts?.defaultValue ?? ""}
+            disabled={opts?.disabled}
             onChange={(e) => onSetField && onSetField(field, e.target.value)}
             inputMode="decimal"
             placeholder="0"
-            className="w-24 rounded-lg border border-neutral-200 bg-white px-2 py-1 text-right text-sm font-semibold tabular-nums text-neutral-900 focus:border-neutral-400 focus:outline-none focus:ring-2 focus:ring-orange-200"
+            className="w-24 rounded-lg border border-neutral-200 bg-white px-2 py-1 text-right text-sm font-semibold tabular-nums text-neutral-900 focus:border-neutral-400 focus:outline-none focus:ring-2 focus:ring-orange-200 disabled:bg-[#EDF0F4] disabled:text-[#959DAD] disabled:opacity-50"
           />
         )}
         <span className="w-2.5 text-xs text-neutral-400">{suffix || ""}</span>
@@ -7469,6 +7456,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                   </div>
                   {unitField("СПП, %", MP.f.spp, "%")}
                   {unitField("ДРР, %", MP.f.drr, "%")}
+                  {mp === "oz" && unitField("Себестоимость", "cost", "₽")}
                 </div>
                 <div className="flex flex-col justify-center gap-2 rounded-xl border border-neutral-100 bg-neutral-50/60 px-3 py-2.5">
                   {resRow("Чистая прибыль", money(profit), isNaN(profit) ? undefined : profit)}
@@ -7481,12 +7469,12 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
               {(() => { const sppMul = (!isNaN(sppVal) && sppVal > 0) ? (1 - sppVal / 100) : null; return (
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs text-neutral-400">Цена для рента:{sppMul != null && <span className="rounded bg-sky-100 px-1.5 text-[9px] font-bold uppercase tracking-wide text-sky-600">с СПП</span>}</span>
-                {[50, 75, 100, 150, 200].map((r) => {
+                {(mp === "oz" ? (project === "droprise" ? [20, 35, 50] : [35, 50, 75, 100, 125]) : [50, 75, 100, 150, 200]).map((r) => {
                   const v = targetPrice(r / 100);
                   return (
                     <button
                       key={r}
-                      onClick={() => !isNaN(v) && onSetField && onSetField(MP.f.price, String(Math.round(v)))}
+                      onClick={() => !isNaN(v) && onSetField && onSetField(MP.f.price, String(mp === "oz" ? Math.ceil(v) : Math.round(v)))}
                       disabled={isNaN(v)}
                       title={isNaN(v) ? "Заполните себестоимость" : "Поставить эту цену"}
                       className="flex flex-col rounded-lg border border-neutral-100 bg-neutral-50/60 px-2 py-1 text-xs transition hover:border-sky-300 hover:bg-sky-50/50 disabled:cursor-default disabled:opacity-60 disabled:hover:border-neutral-100 disabled:hover:bg-neutral-50/60"
@@ -7504,21 +7492,43 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                 <div className="mt-3 border-t border-neutral-100 pt-3">
                   <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-neutral-400">Параметры товара</p>
                   <div className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
-                    {unitField("Себестоимость", "cost")}
+                    {mp !== "oz" && unitField("Себестоимость", "cost")}
                     <div>
-                      {unitField("Комиссия, %", MP.f.commission, "%", mp === "oz" ? {hint: "FBO"} : { readOnly: true, hint: "из предмета" })}
+                      {unitField("Комиссия, %", MP.f.commission, "%", mp === "oz" ? {hint: "FBO", readOnly: ozCommission?.percent != null} : { readOnly: true, hint: "из предмета" })}
                       {mp === "oz" && <div className="mt-1 flex items-center gap-2 text-[10px] text-[#636877]">
                         <span title={ozCommission?.updatedAt ? "Получено " + new Date(ozCommission.updatedAt).toLocaleString("ru-RU") : undefined}>{ozCommissionLoading ? "Загружаем тариф FBO…" : ozCommissionError || (ozCommission ? `Тариф FBO Ozon: ${ozCommission.percent}% при текущей цене на площадке` : "")}</span>
                         <button onClick={() => setCommissionRefresh((n) => n + 1)} disabled={ozCommissionLoading} className="ml-auto shrink-0 rounded px-1 hover:bg-[#EDF0F4]" title="Обновить комиссию FBO"><Repeat size={12} /></button>
                       </div>}
                     </div>
-                    {unitField("% выкупа", MP.f.buyback, "%")}
-                    {unitField("Базовая логистика", MP.f.logistics)}
+                    {mp === "oz" ? <>
+                      <div className="order-first space-y-3 border-b border-[#CBCFD8] pb-3 sm:col-span-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[#1E2023]">Логистика</span>
+                          <div className="inline-flex rounded-lg bg-[#EDF0F4] p-0.5">
+                            {[["calc", "Рассчитать"], ["manual", "Ввести итоговую"]].map(([mode, label]) => <button key={mode} aria-pressed={(manualOzLogistics ? "manual" : "calc") === mode} onClick={() => onSetField?.("ozLogisticsMode", mode)} className={"rounded-md px-2.5 py-1 text-xs font-medium " + ((manualOzLogistics ? "manual" : "calc") === mode ? "bg-white text-[#1E2023]" : "text-[#636877]")}>{label}</button>)}
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
+                          {unitField("Логистика", "logisticsOz", "₽", {disabled: manualOzLogistics})}
+                          {unitField("% выкупа", "buybackOz", "%", {disabled: manualOzLogistics})}
+                        </div>
+                        {manualOzLogistics ? unitField("Итоговая логистика", "logisticsManualOz", "₽") : resRow("Итоговая логистика", money(logRub))}
+                        <div className="text-[10px] text-[#636877]">{manualOzLogistics ? "Используется введённая сумма. Логистика и % выкупа не влияют на расчёт." : "Рассчитана по логистике и проценту выкупа."}</div>
+                      </div>
+                      <div>{unitField("Эквайринг", "acquiringOz", "%", {defaultValue: "1"})}<div className="mt-1 text-[10px] text-[#636877]">От цены до СПП · {money(ozCalc.expenses.acquiring)}</div></div>
+                      <div>{unitField("Налог", "taxRateOz", "%")}<div className="mt-1 text-[10px] text-[#636877]">От цены после СПП · {money(ozCalc.expenses.tax)}</div></div>
+                      <div>{unitField("Продвижение бренда", "brandPromotionOz", "%")}<div className="mt-1 text-[10px] text-[#636877]">От цены до СПП · {money(ozCalc.expenses.brand)}</div></div>
+                      <div>{unitField("Звёздные товары", "starsOz", "%")}<div className="mt-1 text-[10px] text-[#636877]">От цены до СПП · {money(ozCalc.expenses.stars)}</div></div>
+                      {unitField("Упаковка", "packagingOz", "₽")}
+                    </> : <>
+                      {unitField("% выкупа", MP.f.buyback, "%")}
+                      {unitField("Базовая логистика", MP.f.logistics)}
+                    </>}
                   </div>
                   <p className="mb-2 mt-3 text-[11px] font-medium uppercase tracking-wide text-neutral-400">Результат</p>
                   <div className="grid grid-cols-1 gap-x-6 gap-y-2 rounded-xl border border-neutral-100 bg-neutral-50/60 px-3 py-2.5 sm:grid-cols-2">
-                    {resRow("Итоговая логистика", money(logRub))}
-                    {resRow("Общие затраты", money(totalCostsV))}
+                    {mp !== "oz" && resRow("Итоговая логистика", money(logRub))}
+                    <div className={mp === "oz" ? "sm:col-span-2" : undefined}>{resRow("Общие затраты", money(totalCostsV))}</div>
                   </div>
                 </div>
               )}
