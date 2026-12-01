@@ -11828,18 +11828,6 @@ function StrategyBoard({ strategy, onChange, onCreateTask, onOpenTask, template,
   const todayISO = new Date().toISOString().slice(0, 10);
   const canUndo = histRef.current.past.length > 0, canRedo = histRef.current.future.length > 0;
 
-  // мини-карта
-  const mmW = 168, mmH = 116;
-  const its = pnodes.map((n) => ({ x: n.x, y: n.y, w: W, h: nh(n.id) }));
-  const bMinX = its.length ? Math.min(0, ...its.map((i) => i.x)) : 0;
-  const bMinY = its.length ? Math.min(0, ...its.map((i) => i.y)) : 0;
-  const bMaxX = its.length ? Math.max(800, ...its.map((i) => i.x + i.w)) : 800;
-  const bMaxY = its.length ? Math.max(600, ...its.map((i) => i.y + i.h)) : 600;
-  const mm = Math.min(mmW / (bMaxX - bMinX || 1), mmH / (bMaxY - bMinY || 1));
-  const mmx = (x) => (x - bMinX) * mm, mmy = (y) => (y - bMinY) * mm;
-  const vx = -view.tx / view.s, vy = -view.ty / view.s, vw = vpSize.w / view.s, vh = vpSize.h / view.s;
-  const onMiniDown = (e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); const wx = bMinX + (e.clientX - r.left) / mm, wy = bMinY + (e.clientY - r.top) / mm; setView((v) => ({ ...v, tx: vpSize.w / 2 - wx * v.s, ty: vpSize.h / 2 - wy * v.s })); };
-
   const tBtn = "flex h-7 w-7 items-center justify-center rounded-lg border border-neutral-200 text-neutral-500 hover:bg-neutral-50 disabled:opacity-30";
 
   return (
@@ -11949,15 +11937,6 @@ function StrategyBoard({ strategy, onChange, onCreateTask, onOpenTask, template,
             );
           })}
         </div>
-
-        {pnodes.length > 0 && (
-          <div onPointerDown={onMiniDown} className="absolute bottom-3 right-3 cursor-pointer overflow-hidden rounded-lg border border-neutral-200 bg-white/90 shadow-sm" style={{ width: mmW, height: mmH }} title="Клик — перейти">
-            <svg width={mmW} height={mmH}>
-              {pnodes.map((n) => <rect key={n.id} x={mmx(n.x)} y={mmy(n.y)} width={W * mm} height={Math.max(3, nh(n.id) * mm)} rx="1.5" fill={nodeIsDone(n) ? "#16a34a" : (n.color || "#94a3b8")} opacity="0.85" />)}
-              <rect x={mmx(vx)} y={mmy(vy)} width={vw * mm} height={vh * mm} fill="none" stroke="#111827" strokeWidth="1" />
-            </svg>
-          </div>
-        )}
 
         {imgView && (
           <div onPointerDown={(e) => { e.stopPropagation(); setImgView(null); }} className="absolute inset-0 z-50 flex items-center justify-center bg-black/80 p-6" title="Закрыть">
