@@ -10926,7 +10926,6 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const [fundColumns, setFundColumns] = useState(() => ({droprise: lsGet("droprise:rnp.showFund", false), melori: lsGet("melori:rnp.showFund", true)}));
   const showFund = fundColumns[project] ?? true;
   const [rows, setRows] = useState(() => lsGet("rnp.ovRows.v6", [...lsGet("rnp.ovRows.v5", [...lsGet("rnp.ovRows.v4", [...lsGet("rnp.ovRows.v3", [...lsGet("rnp.ovRows.v2", [...lsGet("rnp.ovRows", ["orders", "bloggers", "razdachi"]), "stock"]), "ownStock"]), "logistics"]), "redemptionForecast"]), "inventoryCost"]));
-  const [onlyData, setOnlyData] = useState(() => lsGet("rnp.ovOnly", true));
   const [marketAvailability,setMarketAvailability]=useState({});
   const [saleFilters,setSaleFilters]=useState({});
   const saleScope=project+":"+marketplace;
@@ -10950,7 +10949,6 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const shortStatus = (name) => { const w = String(name || "").trim().split(/\s+/); return w.length > 1 && String(name).length > 12 ? w[0] + " " + w.slice(1).map((x) => x[0] + ".").join(" ") : name; };
   const [q, setQ] = useState("");
   useEffect(() => { lsSet("rnp.ovRows", rows); lsSet("rnp.ovRows.v2", rows); lsSet("rnp.ovRows.v3", rows); lsSet("rnp.ovRows.v4", rows); lsSet("rnp.ovRows.v5", rows); lsSet("rnp.ovRows.v6", rows); }, [rows]);
-  useEffect(() => lsSet("rnp.ovOnly", onlyData), [onlyData]);
   const end = new Date(); end.setHours(0, 0, 0, 0); end.setDate(end.getDate() + endOff);
   const start = new Date(end); start.setDate(start.getDate() - (SPAN - 1));
   const dayList = buildDays(iso(start), SPAN);
@@ -11023,17 +11021,11 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   useEffect(()=>{if(!lsGet("rnp.marketDiscountRowAdded",false)){setRows(previous=>previous.includes("priceDisc")?previous:[...previous,"priceDisc"]);lsSet("rnp.marketDiscountRowAdded",true);}},[]);
   const changeRows = setRows;
   const shownTasks = availableTasks.filter((t) => selectedRows.includes(t.id));
-  const hasData = (p) => {
-    const r = p.rnp || {};
-    return Object.keys(r.entries || {}).some((k) => (r.entries[k] || []).length) || Object.keys(r.cells || {}).some((k) => String(r.cells[k] || "") !== "") || Object.keys(r.flags || {}).some((k) => r.flags[k]) || (parseFloat(String(r.budget?.allocated || "").replace(/\s/g, "").replace(",", ".")) > 0)
-      || dayList.some((d) => (wbOrders[`${p.code || p.wb || ""}:${d.key}`] || wbOrders[`${p.wb}:${d.key}`] || 0) > 0);
-  };
   const list = (products || []).filter((p) => p && !p.deletedAt && (marketplace === "ozon" || p.rnp))
     .filter((p) => saleFilter === "all" || saleState(p) === saleFilter)
     .filter((p) => !st || p.status === st)
     .filter((p) => { if (!pur) return true; const bt = (purchaseBatches || []).find((x) => x.id === pur); return !!bt && (bt.items || []).some((it) => it.productId === p.id); })
-    .filter((p) => !q.trim() || ((p.name || "") + " " + (p.code || "") + " " + (p.wb || "")).toLowerCase().includes(q.trim().toLowerCase()))
-    .filter((p) => !onlyData || dayList.some((d) => (stockDay(p, d.key).value != null || stockDay(p, d.key, true).value != null)) || (marketplace === "ozon" ? dayList.some((d) => (!!ozData?.dailyProducts?.[d.key]?.[p.code] || !!ozData?.buyouts?.[d.key]?.[p.code])) : hasData(p)));
+    .filter((p) => !q.trim() || ((p.name || "") + " " + (p.code || "") + " " + (p.wb || "")).toLowerCase().includes(q.trim().toLowerCase()));
   const rub = (n) => Math.round(n).toLocaleString("ru-RU");
   const cellTxt = (t, v) => { if (!v) return ""; if (t.kind === "wbOrders") return rnpWbFmt(t, v.count); if (t.kind === "checkbox" || t.kind === "rangeTask") return t.kind === "checkbox" ? "✓" : ""; return v.cost > 0 ? (v.cost >= 10000 ? (Math.round(v.cost / 100) / 10).toLocaleString("ru-RU") + " т" : rub(v.cost)) : (v.count ? String(v.count) : ""); };
   // итого по дням (по показанным товарам)
@@ -11102,7 +11094,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
           <ChevronDown size={13} className={"pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 " + (st ? "text-orange-600" : "text-neutral-400")} />
         </div>
         <div className="relative">
-          <select aria-label="Товары на выбранном маркетплейсе" value={saleFilter} onChange={e=>{const value=e.target.value;if(value!=="all")setOnlyData(false);setSaleFilters(prev=>({...prev,[saleScope]:value}));lsSet(saleScope+":rnp.saleFilter",value);}} title={"Данные выбранного кабинета"+(availability?.checkedAt?" · обновлено "+new Date(availability.checkedAt).toLocaleString("ru-RU"):" · загрузка")+(availability?.stockCapturedAt?" · остатки WB на "+new Date(availability.stockCapturedAt).toLocaleString("ru-RU"):"")+(availability?.error?" · обновление временно недоступно; показаны сохранённые данные":"")+(availability?.definition?". "+availability.definition:"")} className={"h-[28.8px] cursor-pointer appearance-none rounded-lg border pl-2.5 pr-7 text-xs font-semibold focus:outline-none "+(saleFilter!=="all"?"border-neutral-300 bg-[#EDF0F4] text-[#1E2023]":"border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50")}>
+          <select aria-label="Товары на выбранном маркетплейсе" value={saleFilter} onChange={e=>{const value=e.target.value;setSaleFilters(prev=>({...prev,[saleScope]:value}));lsSet(saleScope+":rnp.saleFilter",value);}} title={"Данные выбранного кабинета"+(availability?.checkedAt?" · обновлено "+new Date(availability.checkedAt).toLocaleString("ru-RU"):" · загрузка")+(availability?.stockCapturedAt?" · остатки WB на "+new Date(availability.stockCapturedAt).toLocaleString("ru-RU"):"")+(availability?.error?" · обновление временно недоступно; показаны сохранённые данные":"")+(availability?.definition?". "+availability.definition:"")} className={"h-[28.8px] cursor-pointer appearance-none rounded-lg border pl-2.5 pr-7 text-xs font-semibold focus:outline-none "+(saleFilter!=="all"?"border-neutral-300 bg-[#EDF0F4] text-[#1E2023]":"border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50")}>
             <option value="all">На маркетплейсе: все</option>
             <option value="sale">В продаже</option>
             <option value="off">Не в продаже</option>
@@ -11110,7 +11102,6 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
           </select>
           <ChevronDown size={13} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400" />
         </div>
-        <button onClick={() => setOnlyData((v) => !v)} className={"inline-flex h-[28.8px] w-8 items-center justify-center rounded-lg transition " + (onlyData ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200")} title={onlyData ? "Показаны только товары с данными РНП — нажмите, чтобы показать все" : "Показывать только товары, у которых есть данные РНП"}>{onlyData ? <Eye size={15} /> : <EyeOff size={15} />}</button>
         {searchOpen || q ? (
           <div className="inline-flex h-[28.8px] items-center gap-1.5 rounded-lg bg-[#EDF0F4] px-2.5" style={{ width: 190 }}>
             <Search size={14} className="shrink-0 text-neutral-400" />
