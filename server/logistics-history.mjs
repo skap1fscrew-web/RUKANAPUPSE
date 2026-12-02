@@ -84,8 +84,10 @@ export async function startLogisticsHistory(pool,{enabled=true,logger=console}={
    connection=await pool.connect();if(!(await connection.query('select pg_try_advisory_lock(74380916) as locked')).rows[0].locked)return;
    try{
     const today=moscowDay();
-    const refreshed=(await connection.query("select 1 from app_private.ozon_logistics_days where project='droprise' and accrual_day=$1 and updated_at::date=current_date",[today])).rowCount;
-    if(!refreshed){const days=Array.from({length:7},(_,i)=>moscowDay(new Date(Date.now()-i*86400000))).reverse();await syncLogistics(pool,'droprise',days,{logger});}
+    for(const project of ['droprise','melori']){
+     const refreshed=(await connection.query('select 1 from app_private.ozon_logistics_days where project=$1 and accrual_day=$2 and updated_at::date=current_date',[project,today])).rowCount;
+     if(!refreshed){const days=Array.from({length:7},(_,i)=>moscowDay(new Date(Date.now()-i*86400000))).reverse();await syncLogistics(pool,project,days,{logger});}
+    }
    }finally{await connection.query('select pg_advisory_unlock(74380916)');}
   }catch{logger.error('logistics_sync_failed');}finally{connection?.release();running=false;}
  };

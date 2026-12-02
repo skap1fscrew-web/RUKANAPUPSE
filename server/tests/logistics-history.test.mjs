@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {summarizeLogistics,moneyCents} from '../logistics-history.mjs';
+import {summarizeLogistics,moneyCents,syncLogistics} from '../logistics-history.mjs';
 const money=amount=>({amount:String(amount),currency:'RUB'});
 const service=(type_id,amount)=>({type_id,accrued:money(amount)});
 const posting=(id,unit,services,sale='1000')=>({accrual_id:id,unit_number:unit,posting:{delivery_schema:'Fbs',products:[{sku:1,quantity:1,commission:sale==null?null:{sale_amount:money(sale)},delivery:{services}}]}});
@@ -28,4 +28,17 @@ test('Проверенный пример 05522 за 20 и 21 сентября',
   const rows=amounts.map((n,i)=>posting(i+1,String(i),[service(32,String(-n))]));
   const b=summarizeLogistics(rows,{'1':'05522'}).items['05522'];assert.equal(b.units,3);assert.equal(b.average,average);
  }
+});
+
+test('Логистика Мелори загружается из своего кабинета и сохраняется отдельно от Дропрайса',async()=>{
+ let saved;
+ const pool={query:async(sql,params)=>{
+  if(sql.includes("where key='ozCfg'")){assert.ok(sql.includes('from settings '));return {rows:[{value:{clientId:'chatova',apiKey:'test-secret'}}]};}
+  if(sql.includes('stock_snapshots')){assert.equal(params[0],'melori');return {rows:[{payload:{products:[{offer_id:'06205_M',sku:1}]}}]};}
+  if(sql.startsWith('select 1'))return {rowCount:0,rows:[]};
+  if(sql.startsWith('insert')){saved={project:params[0],day:params[1],payload:JSON.parse(params[2])};return {rows:[]};}
+  throw Error('Unexpected query');
+ }};
+ await syncLogistics(pool,'melori',['2026-11-30'],{logger:{info(){}},fetcher:async(url,options)=>{assert.equal(options.headers['Client-Id'],'chatova');assert.equal(JSON.parse(options.body).date,'2026-11-30');return Response.json({accruals:[posting(1,'melori',[service(32,'-100')])]});}});
+ assert.equal(saved.project,'melori');assert.equal(saved.payload.accountId,'chatova');assert.equal(saved.payload.items['06205'].average,100);assert.ok(!JSON.stringify(saved).includes('test-secret'));
 });
