@@ -11176,7 +11176,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const rub = (n) => Math.round(n).toLocaleString("ru-RU");
   const cellTxt = (t, v) => { if (!v) return ""; if (t.kind === "wbOrders") return rnpWbFmt(t, v.count); if (t.kind === "checkbox" || t.kind === "rangeTask") return t.kind === "checkbox" ? "✓" : ""; return v.cost > 0 ? (v.cost >= 10000 ? (Math.round(v.cost / 100) / 10).toLocaleString("ru-RU") + " т" : rub(v.cost)) : (v.count ? String(v.count) : ""); };
   // итого по дням (по показанным товарам)
-  const W_P = 300, W_F = showFund ? 80 : 0, W_L = 140, W_D = 75, HEADER_H = 36;
+  const W_P = 300, W_F = showFund ? 80 : 0, W_L = 140, MIN_DAY_WIDTH = 75, HEADER_H = 36;
   const stk = (left, w, bg, z = 3) => ({ position: "sticky", left, width: w, minWidth: w, maxWidth: w, background: bg, zIndex: z });
   const chip = "rounded-full border px-2.5 py-1 text-[11.5px] font-bold transition ";
   return (
@@ -11263,17 +11263,16 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
       </div>
       {(
         <RnpTableScroll scrollRef={tableScrollRef} headerHeight={HEADER_H} maxHeight={singleProduct ? "calc(100vh / 0.8 - 230px)" : "calc(100vh / 0.8 - 190px)"}>
-          <table className="allplugs-rnp-table border-separate text-xs" style={{ borderSpacing: 0, tableLayout: "fixed", width: "100%", minWidth: W_P + W_F + W_L + dayList.length * W_D + 11 }}>
-            <colgroup><col style={{ width: W_P }} />{showFund && <col style={{ width: W_F }} />}<col style={{ width: W_L }} />{dayList.map((d) => <col key={d.key} style={{ width: W_D }} />)}<col /></colgroup>
+          <table className="allplugs-rnp-table border-separate text-xs" style={{ borderSpacing: 0, tableLayout: "fixed", width: "100%", minWidth: W_P + W_F + W_L + dayList.length * MIN_DAY_WIDTH }}>
+            <colgroup><col style={{ width: W_P }} />{showFund && <col style={{ width: W_F }} />}<col style={{ width: W_L }} /><col span={dayList.length} /></colgroup>
             <thead>
               <tr>
                 {[["ТОВАР", 0, W_P], ...(showFund ? [["ФОНД", W_P, W_F]] : []), ["МЕТРИКИ", W_P + W_F, W_L]].map(([label, left, width]) => <th key={label} style={{ ...stk(left, width, "#F6F7F9", 5), top: 0, textAlign: "left", height: HEADER_H, padding: "4px 10px", color: "#646C7C", fontSize: 12, fontWeight: 600, borderBottom: "1px solid #CBCFD8" }}>{label}</th>)}
-                {dayList.map((d) => { const dt = new Date(d.key + "T00:00:00"); const tdy = d.key === todayISO; return <th key={d.key} style={{ position: "sticky", top: 0, zIndex: 4, background: tdy ? "#1E2023" : "#F6F7F9", width: W_D, minWidth: W_D, height: HEADER_H, padding: "3px 0", borderLeft: tdy ? "1px solid #1E2023" : undefined, borderRight: tdy ? "1px solid #1E2023" : undefined, textAlign: "center", borderBottom: "1px solid #CBCFD8", color: tdy ? "#CBCFD8" : "#959DAD", fontWeight: 600 }}><div style={{ fontSize: 12, fontWeight: 800, color: tdy ? "#fff" : "#1E2023" }}>{dt.getDate()}</div><div style={{ fontSize: 11 }}>{dow[dt.getDay()]}</div></th>; })}
-                <th aria-hidden="true" style={{position: "sticky", top: 0, background: "#F6F7F9", padding: 0, borderBottom: "1px solid #CBCFD8"}} />
+                {dayList.map((d) => { const dt = new Date(d.key + "T00:00:00"); const tdy = d.key === todayISO; return <th key={d.key} style={{ position: "sticky", top: 0, zIndex: 4, background: tdy ? "#1E2023" : "#F6F7F9", height: HEADER_H, padding: "3px 0", borderLeft: tdy ? "1px solid #1E2023" : undefined, borderRight: tdy ? "1px solid #1E2023" : undefined, textAlign: "center", borderBottom: "1px solid #CBCFD8", color: tdy ? "#CBCFD8" : "#959DAD", fontWeight: 600 }}><div style={{ fontSize: 12, fontWeight: 800, color: tdy ? "#fff" : "#1E2023" }}>{dt.getDate()}</div><div style={{ fontSize: 11 }}>{dow[dt.getDay()]}</div></th>; })}
               </tr>
             </thead>
             <tbody>
-              {grouping && !list.length && <tr><td colSpan={dayList.length + (showFund ? 4 : 3)}><div className="sticky left-0 max-w-[360px] px-4 py-8 text-[#636877]">{activeGroup.unavailable || (activeGroup.unknown ? "По доступным данным совпадений пока нет" : "По этому условию товаров нет")}</div></td></tr>}
+              {grouping && !list.length && <tr><td colSpan={dayList.length + (showFund ? 3 : 2)}><div className="sticky left-0 max-w-[360px] px-4 py-8 text-[#636877]">{activeGroup.unavailable || (activeGroup.unknown ? "По доступным данным совпадений пока нет" : "По этому условию товаров нет")}</div></td></tr>}
               {list.map((p) => {
                 const b = rnpBudget(p); const pct = b.allocated > 0 ? Math.min(100, Math.round(b.spent / b.allocated * 100)) : 0; const bar = pct < 70 ? "#16a34a" : pct < 95 ? "#f59e0b" : "#dc2626";
                 const trs = shownTasks.length ? shownTasks : [null];
@@ -11284,7 +11283,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                     const isDiscount = t.id === "priceDisc";
                     const counts = marketplace === "ym" ? dayList.map(d=>{const x=ymDay(d.key)?.items?.[p.code];return Math.max(0,Number(t.id==="orders"?x?.orders:t.id==="orderSum"?x?.orderSum:t.id==="priceDisc"?x?.discount:null)||0);}) : t.id === "adViews" ? dayList.map(d => marketplace === "wb" ? (wbDay(d.key)?.advertising?.complete ? Number(wbDay(d.key).advertising.items?.[p.wb]?.views)||0 : 0) : d.key <= todayISO && ozAd?.funnelMeta?.[d.key]?.complete ? Math.max(0, Number(ozAd?.funnel?.[d.key]?.[p.code]?.views) || 0) : 0) : dayList.map(d => Math.max(0, Number(isDiscount ? (marketplace === "ozon" ? buyerMetric(p,d.key).discount : wbOrderMetric(RNP_ORDSUM,p.wb,p.code,d.key).discount) : t.id === "drr" ? (marketplace === "ozon" ? (ozData?.dailyProducts?.[d.key]?.[p.code]?.orderSum > 0 && ozAd?.dailyProducts?.[d.key]?.[p.code] != null ? ozAd.dailyProducts[d.key][p.code] / ozData.dailyProducts[d.key][p.code].orderSum * 100 : 0) : rnpDayActivity(t, p, d.key, wbOrders)?.count) : isAdvertising ? (marketplace === "ozon" ? ozAd?.dailyProducts?.[d.key]?.[p.code] : rnpInternalDay(t,p,d.key)) : (marketplace === "ozon" ? ozData?.dailyProducts?.[d.key]?.[p.code]?.orders : rnpDayActivity({id: "orders", kind: "wbOrders"}, p, d.key, wbOrders)?.count)) || 0));
                     const max = Math.max(0, ...counts);
-                    const cells = Array.from(node.children).filter(cell => !cell.classList.contains("rnp-spacer")).slice(-dayList.length);
+                    const cells = Array.from(node.children).slice(-dayList.length);
                     cells.forEach((cell, index) => {
                       cell.classList.add(isDiscount ? "rnp-discount-heat" : isAdvertising ? "rnp-ad-heat" : "rnp-order-heat");
                       cell.style.setProperty("--order-heat", `rgba(${isDiscount ? "255, 171, 148" : isAdvertising ? "176, 144, 239" : "92, 247, 178"}, ${max > 0 ? counts[index] / max : 0})`);
@@ -11457,7 +11456,6 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                       const open = () => (t.kind === "rangeTask" ? (onOpenDB && onOpenDB(p.id, t)) : (onOpenPopup && onOpenPopup(p.id, t, d.key)));
                       return <td key={d.key} onClick={open} title={t.label + (arr.length ? " · записей: " + arr.length : "") + " — клик: открыть записи"} className="group cursor-pointer" style={base}>{cellTxt(t, v)}{!v && <span className="text-[13px] font-bold text-neutral-300 opacity-0 transition group-hover:opacity-100">+</span>}</td>;
                     }) : <td colSpan={dayList.length} style={{ borderBottom: "1px solid #E0E3EA", color: "#a3a3a3", padding: "0 12px" }}>Включите строки РНП выше</td>}
-                    <td className="rnp-spacer" aria-hidden="true" style={{padding: 0, borderBottom: "1px solid #E0E3EA"}} />
                   </tr>
                 ));
               })}

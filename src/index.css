@@ -219,35 +219,34 @@ body { margin: 0; }
 .rnp-scroll-frame { position: relative; }
 .rnp-grid-extension:focus-visible { outline: 2px solid #4C80BC; outline-offset: -2px; }
 .rnp-scroll-track { display: none; }
-@supports selector(::-webkit-scrollbar) {
-  @media (pointer: fine) and (forced-colors: none) {
-    .rnp-grid-extension::-webkit-scrollbar { width: 0; height: 8px; }
-    .rnp-grid-extension::-webkit-scrollbar-thumb:horizontal { background: #CBCFD8; border-radius: 8px; }
-    .rnp-scroll-track {
-      display: block;
-      position: absolute;
-      z-index: 6;
-      top: calc(var(--rnp-scroll-header) + 2px);
-      right: 0;
-      bottom: 10px;
-      width: 11px;
-      visibility: hidden;
-      opacity: .38;
-      touch-action: none;
-      transition: opacity .16s ease;
-    }
-    .rnp-scroll-track[data-overflow="true"] { visibility: visible; }
-    .rnp-scroll-frame:hover .rnp-scroll-track,
-    .rnp-scroll-frame:focus-within .rnp-scroll-track,
-    .rnp-scroll-track[data-dragging="true"] { opacity: 1; }
-    .rnp-scroll-thumb {
-      position: absolute;
-      right: 3px;
-      width: 4px;
-      height: 0;
-      border-radius: 8px;
-      background: #959DAD;
-    }
+@media (forced-colors: none) {
+  .rnp-grid-extension { scrollbar-width: none; }
+  .rnp-grid-extension::-webkit-scrollbar { display: none; }
+  .rnp-scroll-track {
+    display: block;
+    position: absolute;
+    z-index: 6;
+    top: calc(var(--rnp-scroll-header) + 2px);
+    right: 0;
+    bottom: 4px;
+    width: 11px;
+    visibility: hidden;
+    opacity: .38;
+    touch-action: none;
+    transition: opacity .16s ease;
+  }
+  .rnp-scroll-track[data-overflow="true"] { visibility: visible; }
+  .rnp-scroll-frame:hover .rnp-scroll-track,
+  .rnp-scroll-frame:focus-within .rnp-scroll-track,
+  .rnp-scroll-track[data-dragging="true"] { opacity: 1; }
+  .rnp-scroll-thumb {
+    position: absolute;
+    right: 3px;
+    width: 4px;
+    height: 0;
+    border-radius: 8px;
+    background: #959DAD;
   }
 }
+@media (pointer: coarse) { .rnp-scroll-track { pointer-events: none; } }
 @media (prefers-reduced-motion: reduce) { .rnp-scroll-track { transition: none; } }
