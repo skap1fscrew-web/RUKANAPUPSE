@@ -24,7 +24,7 @@ export default function RnpProductGroups({groups, selected, marketplace, date, c
       <h2 className="text-sm font-semibold">Группы товаров</h2>
       <button type="button" title="Свернуть группы" aria-label="Свернуть группы" onClick={onClose} className="grid h-[28.8px] w-8 place-items-center rounded-lg bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]"><PanelRightClose size={16}/></button>
     </div>
-    <div className="min-h-0 overflow-y-auto p-2.5">
+    <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
       <p className="px-2 pb-2 text-xs text-[#636877]">{marketplace} · по состоянию на {date}</p>
       {groups.map(group => {
         const Icon = icons[group.icon];
@@ -38,9 +38,6 @@ export default function RnpProductGroups({groups, selected, marketplace, date, c
           </button>
         </div>;
       })}
-    </div>
-    <div className="shrink-0 border-t border-[#E0E3EA] p-2.5">
-      <button type="button" aria-expanded={editing} onClick={() => {setDraft(custom || defaultRule); setEditing(!editing);}} className="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-200 text-xs font-semibold hover:bg-[#F6F7F9]"><Plus size={14}/>{custom ? 'Изменить свою группу' : 'Своя группа'}</button>
       {editing && <form onSubmit={submit} className="mt-3 space-y-2 text-[11px] text-[#636877]">
         <label className="block">Название<input required maxLength={40} autoFocus placeholder="Например, ROI ниже 15%" value={draft.name} onChange={event => patch('name', event.target.value)} className={field}/></label>
         <label className="block">Показатель<select value={draft.metric} onChange={event => patch('metric', event.target.value)} className={field}>{Object.entries(RNP_GROUP_METRICS).map(([id, metric]) => <option key={id} value={id}>{metric.label}</option>)}</select></label>
@@ -50,6 +47,9 @@ export default function RnpProductGroups({groups, selected, marketplace, date, c
         </div>
         <button type="submit" disabled={!draft.name.trim()} className="h-8 w-full rounded-lg bg-[#1E2023] text-xs font-semibold text-white disabled:opacity-40">Применить группу</button>
       </form>}
+    </div>
+    <div className="shrink-0 border-t border-[#E0E3EA] p-2.5">
+      <button type="button" aria-expanded={editing} onClick={() => {setDraft(custom || defaultRule); setEditing(!editing);}} className="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-200 text-xs font-semibold hover:bg-[#F6F7F9]"><Plus size={14}/>{custom ? 'Изменить свою группу' : 'Своя группа'}</button>
     </div>
   </aside>;
 }
