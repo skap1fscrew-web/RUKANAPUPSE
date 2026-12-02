@@ -11065,7 +11065,13 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
     const confirmedValue = own ? snapshot?.ownItems?.[key]?.quantity : snapshot?.items?.[key];
     const historical = inventoryHistory.scope === inventoryScope ? inventoryHistory.days?.[day] : null;
     if(day >= "2026-12-01") {
-      if(own)return {value:historical?.direct?historical.stock?.own?.[String(p.code)]:undefined,capturedAt:historical?.calculatedAt};
+      if(own){
+        const warehouse=historical?.ownWarehouse;
+        const value=warehouse?.items?.[key];
+        if(value!=null)return {value,capturedAt:warehouse.capturedAt,source:warehouse.source};
+        const stockMoment=historical?.stockMoment;
+        return {value:historical?.direct?historical.stock?.own?.[key]:undefined,capturedAt:stockMoment?stockMoment.replace(" ","T")+"+03:00":historical?.calculatedAt};
+      }
       if(confirmedValue==null)return {};
     }
     if (confirmedValue == null && historical) return {value:historical.stock?.[own ? "own" : marketplace]?.[String(p.code)],uncertain:true,capturedAt:historical.calculatedAt,source:historical.source};
@@ -11118,7 +11124,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
         || (marketplace === "ozon" && groupWeek.some(day => ozData?.dailyProducts?.[day]?.[code]))
         || (marketplace === "ym" && groupWeek.some(day => ymDay(day)?.items?.[code]))));
       if (!linked) continue;
-      const own = historicalStock?.direct ? historicalStock.stock?.own?.[code] : null;
+      const own = historicalStock?.ownWarehouse?.items?.[code] ?? (historicalStock?.direct ? historicalStock.stock?.own?.[code] : null);
       const closed = Date.parse(`${groupDay}T20:59:00Z`);
       const snapshotStock = marketplace === "ym" ? ymStock?.items?.[code]
         : Date.parse(marketStock?.capturedAt) >= closed ? marketStock.items?.[key] : null;
@@ -11398,7 +11404,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                         const own = t.id === "ownStock";
                         const {value, reserved, available, capturedAt, uncertain, source} = stockDay(p, d.key, own);
                         if(uncertain) return <td key={d.key} data-uncertain="true" title={`${source}. Неподтверждённое значение на ${d.key}. ${reserved == null && own ? "Наш склад восстановлен по физическому складу МоегоСклада; это не доступность FBS." : ""}`} style={{padding:0,height:27,textAlign:"center",fontWeight:600,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value==null?"—":Number(value).toLocaleString("ru-RU")}</td>;
-                        const title = stockError || (value == null ? "Нет сохранённого снимка для товара на эту дату" : (own ? `Наш физический склад проекта: ${value} шт. Источник МойСклад, снимок ${new Date(capturedAt).toLocaleString("ru-RU")}` : `Доступно на складах ${marketplace === "wb" ? "WB" : "Ozon"}, шт. Снимок ${new Date(capturedAt).toLocaleString("ru-RU")}`));
+                        const title = (!own && stockError) || (value == null ? "Нет сохранённого снимка для товара на эту дату" : (own ? `Наш физический склад проекта: ${value} шт. ${source||"МойСклад"}. Состояние на ${new Date(capturedAt).toLocaleString("ru-RU")}` : `Доступно на складах ${marketplace === "wb" ? "WB" : "Ozon"}, шт. Снимок ${new Date(capturedAt).toLocaleString("ru-RU")}`));
                         return <td key={d.key} title={title} style={{background: value == null ? "#fff" : "#EDF0F4", color: "#636877", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>{value == null ? "—" : Number(value).toLocaleString("ru-RU")}</td>;
                       }
                       if (t.kind === "adFunnel") {

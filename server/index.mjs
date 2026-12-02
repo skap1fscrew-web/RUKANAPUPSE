@@ -10,7 +10,7 @@ import pg from 'pg';
 import nodemailer from 'nodemailer';
 import {createApp} from './app.mjs';
 import {startStockHistory} from './stock-history.mjs';
-import {calculateCostDay} from './inventory-cost.mjs';
+import {startInventoryHistory} from './inventory-cost.mjs';
 import {startYandexStock} from './direct-stock.mjs';
 import {startRatingHistory} from './rating-history.mjs';
 import {startAdvertisingHistory} from './ozon-ad-history.mjs';
@@ -71,14 +71,8 @@ const stopBuyerPriceHistory=process.env.APP_READ_ONLY!=='true'?await startBuyerP
 const stopYandexRnp=process.env.APP_READ_ONLY!=='true'?startYandexRnp(pool):()=>{};
 const stopWbRnp=process.env.APP_READ_ONLY!=='true'?startWbRnp(pool):()=>{};
 const stopRoiForecasts=startRoiForecasts(pool,{enabled:process.env.APP_READ_ONLY!=='true'});
-let costRunning=false;
-const costTimer=setInterval(async()=>{
- if(costRunning||process.env.APP_READ_ONLY==='true')return;
- costRunning=true;
- try{const day=new Date(Date.now()+3*3600000-86400000).toISOString().slice(0,10);for(const project of ['melori','droprise']){const table=project==='melori'?'settings':'droprise_settings';if(!(await pool.query(`select 1 from ${table} where key=$1 and ($2::date < '2026-12-01'::date or value->>'direct'='true')`,['inventoryCost:'+day,day])).rowCount)await calculateCostDay(pool,project,day);}}
- catch{console.error('inventory_cost_failed');}finally{costRunning=false;}
-},3600000);costTimer.unref();
+const stopInventoryHistory=startInventoryHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'});
 const stopPriceHistory=await startPriceHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.PRICE_HISTORY_ENABLED!=='false'});
 const stopLogisticsHistory=await startLogisticsHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.LOGISTICS_HISTORY_ENABLED!=='false'});
 const stopRedemptionHistory=await startRedemptionHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.REDEMPTION_HISTORY_ENABLED!=='false'});
-for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{clearInterval(timer);stopRoiForecasts();stopWbRnp();stopYandexRnp();stopBuyerPriceHistory();stopMarketAvailability();stopStockHistory();stopPriceHistory();stopLogisticsHistory();stopRedemptionHistory();server.close(async()=>{await pool.end();process.exit(0);});});
+for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{clearInterval(timer);stopRoiForecasts();stopWbRnp();stopYandexRnp();stopBuyerPriceHistory();stopMarketAvailability();stopStockHistory();stopYandexStock();stopInventoryHistory();stopPriceHistory();stopLogisticsHistory();stopRedemptionHistory();server.close(async()=>{await pool.end();process.exit(0);});});

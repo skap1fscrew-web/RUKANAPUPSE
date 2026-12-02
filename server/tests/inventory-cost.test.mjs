@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {valueLayers,calculateCostDay} from '../inventory-cost.mjs';
+import {valueLayers,calculateCostDay,captureOwnWarehouseDay,loadInventoryCostHistory,runInventoryClosingDay} from '../inventory-cost.mjs';
 test('Остаток покрывается последней и предпоследней приёмкой',()=>{
  const x=valueLayers(70,[{quantity:50,price:1100},{quantity:50,price:1000}]);assert.equal(x.average,75000/70);assert.deepEqual(x.layers.map(x=>x.quantity),[50,20]);
 });
@@ -100,4 +100,38 @@ test('Отрицательный размер не стирает количес
   throw Error('Unexpected request');
  };
  try{const x=await calculateCostDay(pool,'melori','2026-11-22',{persist:false});assert.equal(x.items.SIZES.quantity,2);assert.equal(x.items.SIZES.average,null);assert.equal(x.items.SIZES.reason,'Отрицательный учётный остаток');}finally{globalThis.fetch=original;}
+});
+test('Свой склад за 2 декабря виден в РНП при отсутствии себестоимости и снимка Ozon',async()=>{
+ let row;
+ const pool={async query(sql,params){
+  if(sql.includes('union all'))return {rows:[{value:{token:'test'}}]};
+  if(sql.startsWith('insert')){
+   assert.match(sql,/insert into droprise_settings/);
+   row={key:params[0],value:JSON.parse(params[1])};
+  }
+  return {rows:[row]};
+ }};
+ const options={now:new Date('2026-12-02T21:10:00Z'),fetcher:async url=>{
+  assert.match(new URL(url).searchParams.get('filter'),/moment=2026-12-02 23:59:59;store=.*c77ced7f-5a34-11ed-0a80-09e60001cf68/);
+  return Response.json({meta:{size:2},rows:[{code:'06264',stock:40,inTransit:12},{code:'00000',stock:0}]});
+ }};
+ await captureOwnWarehouseDay(pool,'droprise','2026-12-02',options);
+ const r=await loadInventoryCostHistory(pool,'droprise','2026-12-02','2026-12-02');
+ const day=r.days['2026-12-02'];
+ assert.deepEqual(day.ownWarehouse.items,{'06264':40,'00000':0});
+ assert.equal(day.ownWarehouse.capturedAt,'2026-12-02T23:59:59+03:00');
+ assert.equal(day.items,undefined);
+ assert.equal(day.direct,undefined);
+ assert.deepEqual((await loadInventoryCostHistory(pool,'melori','2026-12-02','2026-12-02')).days,{});
+ await assert.rejects(captureOwnWarehouseDay(pool,'droprise','2026-12-03',options),/MS_STOCK_DAY_NOT_CLOSED/);
+});
+test('Отсутствие снимка Дропрайс не пропускает расчёт Мелори',async()=>{
+ const calls=[];
+ const pool={connect:async()=>({release(){},query:async sql=>({rows:sql.includes('try_advisory')?[{locked:true}]:[]})})};
+ await runInventoryClosingDay(pool,'2026-12-02',{
+  capture:async (_pool,project)=>calls.push('stock:'+project),
+  calculate:async (_pool,project)=>{calls.push('cost:'+project);if(project==='droprise')throw Error('DIRECT_STOCK_SNAPSHOT_MISSING');},
+  logger:{warn(){},error(){}},
+ });
+ assert.deepEqual(calls,['stock:droprise','stock:melori','cost:droprise','cost:melori']);
 });

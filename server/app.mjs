@@ -6,6 +6,7 @@ import {fetchYandexCommission} from './yandex-tariff.mjs';
 import {redemptionForecast,shiftDay} from './redemption-history.mjs';
 import {priceHistoryView} from './price-history.mjs';
 import {stockHistoryView} from './stock-history-view.mjs';
+import {loadInventoryCostHistory} from './inventory-cost.mjs';
 import {loadCalculatorContext} from './ozon-calculator-context.mjs';
 import {loadOzonFinanceSummary,validOzonFinanceRange} from './ozon-finance-summary.mjs';
 import {isFrozenDay,historyCutoff,historyDay} from './history-policy.mjs';
@@ -118,9 +119,7 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
    if(path==='/api/inventory-cost-history'&&request.method==='GET') {
     const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to');
     if(!['melori','droprise'].includes(project)||!/^\d{4}-\d{2}-\d{2}$/.test(from||'')||!/^\d{4}-\d{2}-\d{2}$/.test(to||'')||from>to)throw new ApiError(400,'Некорректный период');
-    const table=project==='melori'?'settings':'droprise_settings';
-    const rows=(await pool.query(`select value from ${table} where key >= $1 and key <= $2`,['inventoryCost:'+from,'inventoryCost:'+to])).rows;
-    return json({days:Object.fromEntries(rows.filter(x=>x.value.version===2&&(x.value.day<'2026-12-01'||x.value.direct)).map(x=>[x.value.day,x.value]))});
+    return json(await loadInventoryCostHistory(pool,project,from,to));
    }
    if(path==='/api/roi-forecast'&&request.method==='GET') {
     const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to');

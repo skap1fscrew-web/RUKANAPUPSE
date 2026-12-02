@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {collectStocks,moscowDay} from '../stock-history.mjs';
+import {collectStocks,moscowDay,runStockHistory} from '../stock-history.mjs';
 const reply=x=>Response.json(x);
 test('Дата снимка определяется по Москве',()=>assert.equal(moscowDay(new Date('2026-11-30T21:30:00Z')),'2026-12-01'));
 test('WB сохраняет нулевые остатки и отдельные склады без агрегации',async()=>{
@@ -33,4 +33,42 @@ test('Остатки собираются только в 23:59 МСК',async()=
  const {isStockClosingTime}=await import('../stock-history.mjs');
  assert.equal(isStockClosingTime(new Date('2026-12-01T20:59:00Z')),true);
  for(const time of ['2026-11-30T22:27:00Z','2026-12-01T06:00:00Z','2026-12-01T20:58:59Z','2026-12-01T21:00:00Z'])assert.equal(isStockClosingTime(new Date(time)),false);
+});
+test('Медленный кабинет не блокирует другие, его ответ после полуночи отклоняется',async()=>{
+ let now=new Date('2026-12-02T20:59:01Z');
+ let finishSlow,started;
+ const slow=new Promise(resolve=>{finishSlow=resolve;});
+ const othersSaved=new Promise(resolve=>{started=resolve;});
+ const calls=[],writes=[],errors=[];
+ const connection={release(){},async query(sql,params){
+  if(sql.includes('try_advisory'))return {rows:[{locked:true}]};
+  if(sql.includes('from app_private.stock_snapshots'))return {rowCount:0};
+  if(sql.includes('from public.'))return {rows:[
+   {key:'wbApiKey',value:sql.includes('droprise')?'droprise':'melori'},
+   {key:'ozCfg',value:{clientId:sql.includes('droprise')?'droprise':'melori',apiKey:'test'}}
+  ]};
+  if(sql.startsWith('insert into app_private.stock_snapshot_attempts'))return {rows:[{id:params.join(':')}]};
+  if(sql.startsWith('insert into app_private.stock_snapshots')){
+   writes.push(params);
+   if(writes.length===3)started();
+  }
+  if(sql.includes("set status='error'"))errors.push(params);
+  return {rows:[]};
+ }};
+ const pool={connect:async()=>connection};
+ const run=runStockHistory(pool,{clock:()=>now,logger:{info(){},error(){}},collector:async (market,cfg)=>{
+  const project=cfg.clientId||cfg.apiKey;
+  calls.push([project,market]);
+  if(project==='droprise'&&market==='ozon')await slow;
+  return {rows:[]};
+ }});
+ await othersSaved;
+ assert.equal(calls.length,4);
+ assert.deepEqual(writes.map(([project,market])=>[project,market]).sort(),[['droprise','wb'],['melori','ozon'],['melori','wb']]);
+ now=new Date('2026-12-02T21:00:01Z');
+ finishSlow();
+ await run;
+ assert.deepEqual(errors,[['droprise:ozon:2026-12-02','STOCK_DAY_ENDED']]);
+ assert.equal(writes.length,3);
+ assert.ok(writes.every(row=>row[5].toISOString()==='2026-12-02T20:59:01.000Z'));
 });

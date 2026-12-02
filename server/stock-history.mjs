@@ -1,12 +1,14 @@
 import {readFile} from 'node:fs/promises';
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 export const moscowDay=(now=new Date())=>new Date(now.getTime()+3*3600000).toISOString().slice(0,10);
-export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep}={}) {
+export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep,signal}={}) {
  const call=async(path,body)=>{
   for(let attempt=0;attempt<3;attempt++){
+   signal?.throwIfAborted();
+   const timeout=AbortSignal.timeout(60000);
    const response=await fetcher((marketplace==='ozon'?'https://api-seller.ozon.ru':'https://seller-analytics-api.wildberries.ru')+path,{
     method:'POST',headers:marketplace==='ozon'?{'Client-Id':String(cfg.clientId),'Api-Key':cfg.apiKey,'Content-Type':'application/json'}:{Authorization:cfg.apiKey,'Content-Type':'application/json'},
-    body:JSON.stringify(body),signal:AbortSignal.timeout(60000)});
+    body:JSON.stringify(body),signal:signal?AbortSignal.any([signal,timeout]):timeout});
    if((response.status===429||response.status>=500)&&attempt<2){await pause(Math.min(60000,Math.max(20000,Number(response.headers.get('retry-after')||20)*1000)));continue;}
    if(!response.ok)throw new Error('HTTP_'+response.status);
    return response.json();
@@ -43,7 +45,7 @@ export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep}=
    if(item.sku)skus.add(item.sku);
    for(const source of item.sources||[])if(source.sku)skus.add(source.sku);
   }
-  await pause(300);
+  if(i+100<ids.length)await pause(300);
  }
  const rows=[],seen=new Set(),all=[...skus];
  for(let i=0;i<all.length;i+=100){
@@ -54,42 +56,53 @@ export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep}=
    if(!batch.includes(row.sku)||seen.has(identity))throw new Error('OZON_DUPLICATE_OR_UNKNOWN_STOCK');
    seen.add(identity);rows.push(row);
   }
-  await pause(1100);
+  if(i+100<all.length)await pause(1100);
  }
  return {v:1,source:'v1/analytics/stocks',products,rows,scope:'Ozon warehouse analytics plus product stock totals. Totals and warehouse rows overlap; do not sum them. Seller FBS stocks are not additional physical stock.'};
 }
 export const isStockClosingTime=(now=new Date())=>now.getUTCHours()===20&&now.getUTCMinutes()===59;
-export async function runStockHistory(pool,{now=new Date(),logger=console,collector=collectStocks,retryNow=false}={}) {
+export const stockClosingDeadline=day=>Date.parse(day+'T21:00:00Z');
+export async function runStockHistory(pool,{clock=()=>new Date(),logger=console,collector=collectStocks}={}) {
+ const now=clock();
+ if(!isStockClosingTime(now))return;
+ const day=moscowDay(now);
+ const deadline=stockClosingDeadline(day);
+ const signal=AbortSignal.timeout(Math.max(0,deadline-now.getTime()));
  const connection=await pool.connect();
  try {
   if(!(await connection.query('select pg_try_advisory_lock(74380914) as locked')).rows[0].locked)return;
   try {
-   const day=moscowDay(now);
-   for(const project of ['melori','droprise'])for(const marketplace of ['wb','ozon']){
-    if((await connection.query('select 1 from app_private.stock_snapshots where project=$1 and marketplace=$2 and snapshot_day=$3 and captured_at >= $4',[project,marketplace,day,day+'T20:59:00Z'])).rowCount)continue;
-    if(!retryNow&&(await connection.query("select 1 from app_private.stock_snapshot_attempts where project=$1 and marketplace=$2 and snapshot_day=$3 and started_at>now()-interval '1 hour'",[project,marketplace,day])).rowCount)continue;
+   const capture=async (project,marketplace)=>{
+    if((await connection.query('select 1 from app_private.stock_snapshots where project=$1 and marketplace=$2 and snapshot_day=$3 and captured_at >= $4',[project,marketplace,day,day+'T20:59:00Z'])).rowCount)return;
     const table=project==='melori'?'settings':'droprise_settings';
     const settings=Object.fromEntries((await connection.query(`select key,value from public.${table} where key=any($1)`,[['wbApiKey','wbAdKey','ozCfg']])).rows.map(x=>[x.key,x.value]));
     const cfg=marketplace==='ozon'?settings.ozCfg:{apiKey:settings.wbApiKey||settings.wbAdKey};
+    const started=clock();
+    if(started.getTime()>=deadline)return;
     const attempt=(await connection.query('insert into app_private.stock_snapshot_attempts(project,marketplace,snapshot_day) values($1,$2,$3) returning id',[project,marketplace,day])).rows[0].id;
     try {
      if(!cfg?.apiKey||(marketplace==='ozon'&&!cfg.clientId))throw new Error('MISSING_CREDENTIALS');
-     const started=new Date();let payload;
-     try{payload=await collector(marketplace,cfg);}catch(error){
-      if(marketplace==='wb'&&['HTTP_401','HTTP_403'].includes(error.message)&&settings.wbAdKey&&settings.wbAdKey!==cfg.apiKey)payload=await collector(marketplace,{apiKey:settings.wbAdKey});
+     if(clock().getTime()>=deadline)throw new Error('STOCK_DAY_ENDED');
+     let payload;
+     try{payload=await collector(marketplace,cfg,{signal});}catch(error){
+      if(marketplace==='wb'&&['HTTP_401','HTTP_403'].includes(error.message)&&settings.wbAdKey&&settings.wbAdKey!==cfg.apiKey)payload=await collector(marketplace,{apiKey:settings.wbAdKey},{signal});
       else throw error;
      }
-     if(moscowDay(new Date())!==day)throw new Error('STOCK_DAY_ENDED');
-     await connection.query('insert into app_private.stock_snapshots(project,marketplace,snapshot_day,account_id,started_at,payload) values($1,$2,$3,$4,$5,$6) on conflict(project,marketplace,snapshot_day) do update set account_id=excluded.account_id,started_at=excluded.started_at,captured_at=now(),payload=excluded.payload',[project,marketplace,day,marketplace==='ozon'?String(cfg.clientId):project,started,JSON.stringify(payload)]);
+     const captured=clock();
+     if(captured.getTime()>=deadline)throw new Error('STOCK_DAY_ENDED');
+     await connection.query('insert into app_private.stock_snapshots(project,marketplace,snapshot_day,account_id,started_at,captured_at,payload) values($1,$2,$3,$4,$5,$6,$7) on conflict(project,marketplace,snapshot_day) do update set account_id=excluded.account_id,started_at=excluded.started_at,captured_at=excluded.captured_at,payload=excluded.payload where stock_snapshots.captured_at<$8',[project,marketplace,day,marketplace==='ozon'?String(cfg.clientId):project,started,captured,JSON.stringify(payload),day+'T20:59:00Z']);
      await connection.query("update app_private.stock_snapshot_attempts set status='ok',finished_at=now() where id=$1",[attempt]);
      logger.info('stock_snapshot_saved',{project,marketplace,rows:payload.rows.length});
     }catch(error){
      // Не сохранять тексты API-ответов и секреты в журнал.
-     const code=/^(HTTP_\d{3}|MISSING_CREDENTIALS|WB_[A-Z_]+|OZON_[A-Z_]+|STOCK_DAY_ENDED)$/.test(error.message)?error.message:'COLLECTION_FAILED';
+     const code=signal.aborted?'STOCK_DAY_ENDED':/^(HTTP_\d{3}|MISSING_CREDENTIALS|WB_[A-Z_]+|OZON_[A-Z_]+|STOCK_DAY_ENDED)$/.test(error.message)?error.message:'COLLECTION_FAILED';
      await connection.query("update app_private.stock_snapshot_attempts set status='error',finished_at=now(),error_code=$2 where id=$1",[attempt,code]);
      logger.error('stock_snapshot_failed',{project,marketplace,code});
     }
-   }
+   };
+   const results=await Promise.allSettled(['melori','droprise'].flatMap(project=>['wb','ozon'].map(marketplace=>capture(project,marketplace))));
+   const failure=results.find(result=>result.status==='rejected');
+   if(failure)throw failure.reason;
   }finally{await connection.query('select pg_advisory_unlock(74380914)');}
  }finally{connection.release();}
 }
@@ -97,7 +110,7 @@ export async function startStockHistory(pool,{enabled=true,logger=console}={}){
  if(!enabled)return ()=>{};
  await pool.query(await readFile(new URL('./sql/003-stock-history.sql',import.meta.url),'utf8'));
  let running=false;
- const tick=async()=>{if(running||!isStockClosingTime())return;running=true;try{await runStockHistory(pool,{logger,retryNow:true});}catch{logger.error('stock_history_failed');}finally{running=false;}};
+ const tick=async()=>{if(running||!isStockClosingTime())return;running=true;try{await runStockHistory(pool,{logger});}catch{logger.error('stock_history_failed');}finally{running=false;}};
  // Единственный вечерний снимок: 23:59 МСК. Вне этой минуты API не вызывается.
  void tick();
  const timer=setInterval(()=>void tick(),10000);timer.unref();
