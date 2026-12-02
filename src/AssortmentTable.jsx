@@ -6,6 +6,7 @@ import YandexMiniCalculator from './YandexMiniCalculator';
 import { wbEconomics, wbOrderMetric } from "./lib/wbEconomics";
 import WbMiniCalculator from "./WbMiniCalculator";
 import { ozonEconomics } from "./lib/ozonEconomics";
+import OzonFinanceSummary from "./OzonFinanceSummary";
 import { yandexEconomics } from "./lib/yandexEconomics";
 import {mergeMetricSetting, historyCutoff, historyDay} from "./lib/historyPolicy";
 import { createPortal } from "react-dom";
@@ -3175,7 +3176,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           />
         )}
 
-        {activeTab === "summary" && <SummaryTab products={products} wbOrders={wbOrders} way={wbWay} wayLoading={wayLoading} wayMsg={wayMsg} onRefreshWay={fetchWbWay} oz={ozData} ozAd={ozAd} ozReady={!!(ozCfg && ozCfg.clientId && ozCfg.apiKey)} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} />}
+        {activeTab === "summary" && <SummaryTab project={project} ozAccount={ozCfg?.clientId} products={products} wbOrders={wbOrders} way={wbWay} wayLoading={wayLoading} wayMsg={wayMsg} onRefreshWay={fetchWbWay} oz={ozData} ozAd={ozAd} ozReady={!!(ozCfg && ozCfg.clientId && ozCfg.apiKey)} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} />}
         {activeTab === "rnp" && <RnpOverview ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} wbOrdersMeta={wbOrdersMeta} wbOrdSumMeta={wbOrdSumMeta} purchaseBatches={purchaseBatches} onOpen={(id, options) => { setCardUnitOpen(!!options?.unit); setCardModal(id); }} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
 
         {activeTab === "strategy" && blockEl("strategy")}
@@ -10632,8 +10633,9 @@ function SumLineChart({ days, series, labelEvery = 1, gid = "c", mode = "both" }
     </svg>
   );
 }
-function SummaryTab({ products = [], wbOrders = {}, way = null, wayLoading = false, wayMsg = "", onRefreshWay, oz = null, ozAd = null, ozReady = false, ozLoading = false, ozMsg = "", onRefreshOz }) {
-  const [mp, setMp] = useState(() => { const v = lsGet("sum.mp", "wb"); return v === "oz" || v === "all" ? v : "wb"; }); // кабинет: wb | oz | all
+function SummaryTab({ project, ozAccount, products = [], wbOrders = {}, way = null, wayLoading = false, wayMsg = "", onRefreshWay, oz = null, ozAd = null, ozReady = false, ozLoading = false, ozMsg = "", onRefreshOz }) {
+  const moscowOzon = project === "droprise" && String(ozAccount) === "738786";
+  const [mp, setMp] = useState(() => { const v = lsGet("sum.mp", moscowOzon ? "oz" : "wb"); return v === "oz" || v === "all" ? v : "wb"; }); // кабинет: wb | oz | all
   useEffect(() => lsSet("sum.mp", mp), [mp]);
   const [ozSer, setOzSer] = useState("orders");
   const [span, setSpan] = useState(() => lsGet("sum.span", 14));
@@ -10770,6 +10772,9 @@ function SummaryTab({ products = [], wbOrders = {}, way = null, wayLoading = fal
   const labelEvery2 = span <= 14 ? 1 : span <= 30 ? 2 : 3;
   const Split = ({ a, b }) => { const t = a + b; return <div className="my-2.5 flex h-2 overflow-hidden rounded-full bg-neutral-100"><i style={{ width: t > 0 ? (a / t * 100) + "%" : "0%", background: WB_C }} /><i style={{ width: t > 0 ? (b / t * 100) + "%" : "0%", background: OZ_C }} /></div>; };
   const Line2 = ({ name, color, val }) => <div className="flex items-center justify-between py-0.5 text-[13.5px] text-neutral-600"><span className="inline-flex items-center gap-1.5"><i className="h-2 w-2 rounded-full" style={{ background: color }} />{name}</span><b className="tabular-nums text-neutral-900">{val}</b></div>;
+  if (mp === "oz" && moscowOzon) return <OzonFinanceSummary
+    marketSelector={<Seg items={[["wb","WB"],["oz","Озон"],["all","Всё вместе"]]} value={mp} onChange={setMp}/>}
+    oz={oz} ozLoading={ozLoading} onRefreshOz={onRefreshOz}/>;
   if (mp === "oz") {
     if (!ozReady) return (
       <div className="space-y-3">{hdr}

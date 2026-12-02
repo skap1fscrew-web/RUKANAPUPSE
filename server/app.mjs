@@ -7,6 +7,7 @@ import {redemptionForecast,shiftDay} from './redemption-history.mjs';
 import {priceHistoryView} from './price-history.mjs';
 import {stockHistoryView} from './stock-history-view.mjs';
 import {loadCalculatorContext} from './ozon-calculator-context.mjs';
+import {loadOzonFinanceSummary,validOzonFinanceRange} from './ozon-finance-summary.mjs';
 import {isFrozenDay,historyCutoff,historyDay} from './history-policy.mjs';
 import {ApiError,runQuery,changes} from './data.mjs';
 import {login,session,logout,sessionCookie,requireCsrf,requestReset,resetPassword,sameSecret,rateLimit,sha} from './auth.mjs';
@@ -65,6 +66,11 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
    const user=await session(pool,request);
    if(path==='/api/auth/session'&&request.method==='GET')return json(user?{user:{id:user.id,email:user.email},csrf:user.csrf}:{user:null});
    if(!user)throw new ApiError(401,'Войдите в сервис');
+   if(path==='/api/ozon-finance-summary'&&request.method==='GET'){
+    const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to');
+    if(project!=='droprise'||!validOzonFinanceRange(from,to))throw new ApiError(400,'Доступен октябрь 2026 года по Ozon ИП Москвин');
+    return json({report:await loadOzonFinanceSummary(pool,from,to)});
+   }
    if(request.method!=='GET')requireCsrf(request,user);
    if(path==='/api/auth/logout'&&request.method==='POST') {await logout(pool,request);return json({ok:true},200,{'Set-Cookie':sessionCookie('',secure,0)});}
    if(['/api/yandex-rnp','/api/yandex-calculator-context'].includes(path)&&request.method==='GET') {
