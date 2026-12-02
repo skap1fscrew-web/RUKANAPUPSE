@@ -2104,7 +2104,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   };
 
   // Сумма заказов по дням из WB (заказы, priceWithDisc): один запрос на весь период, лимит WB — 1 в минуту
-  const fetchWbOrdSum = async () => {
+  const fetchWbOrdSum = async (seed = null) => {
     const key = wbApiKey || wbAdKey;
     if (!key) return;
     const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -2116,7 +2116,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     if (!todo.length) return;
     const dateFrom = todo[0];
     try {
-      let data = null;
+      let data = seed?.dateFrom <= dateFrom ? seed.data : null;
       for (let a = 0; a < 3 && !data; a++) {
         const resp = await invokeFunction("wb-orders-sum", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey: key, dateFrom }) });
         if (resp.status === 429) { await new Promise((r) => setTimeout(r, 62000)); continue; }
@@ -2207,45 +2207,26 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
 
     setWbLoading(true);
 
-    // Дожимаем дни в несколько проходов: WB иногда режет по rate-limit,
-    // и часть дней падает. Повторяем, пока все не заполнятся или не кончатся попытки.
-    let queue = [...daysToFetch];
-    const totalPlanned = queue.length;
-    let doneCount = 0;
-    setWbProgress({ done: 0, total: totalPlanned });
-
-    for (let pass = 0; pass < 4 && queue.length > 0; pass++) {
-      const stillFailed = [];
-      const pauseBase = 250 + pass * 300; // с каждым проходом бережнее к лимиту
-
-      for (const day of queue) {
-        let ok = false;
-        for (let attempt = 0; attempt < 2 && !ok; attempt++) {
-          try {
-            const resp = await invokeFunction("wb-orders", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ apiKey: wbApiKey, day, nmIds: nmIdList }),
-            });
-            if (resp.status === 429) { await new Promise((r) => setTimeout(r, 2500)); continue; }
-            if (resp.ok) {
-              Object.assign(merged, mergeMetricSetting("wbOrders",merged,await resp.json(),todayStr));
-              meta[day] = todayStr;
-              setWbOrders({ ...merged });
-              ok = true;
-            }
-          } catch (_) { /* сеть — попробуем в следующем проходе */ }
-        }
-        if (ok) { doneCount++; setWbProgress({ done: doneCount, total: totalPlanned }); }
-        else stillFailed.push(day);
-        await new Promise((r) => setTimeout(r, pauseBase));
-      }
-
-      queue = stillFailed;
-      if (queue.length > 0) await new Promise((r) => setTimeout(r, 1500)); // пауза между проходами
+    // Один запрос периода: прежний контракт day не совпадал с прокси dateFrom.
+    // Суммы берём из того же ответа, чтобы не расходовать лимит WB повторно.
+    const sumDays = allDays.filter(day => !(day < historyCutoff(todayStr) && wbOrdSumMeta[day]));
+    const dateFrom = [daysToFetch[0], sumDays[0]].filter(Boolean).sort()[0];
+    setWbProgress({ done: 0, total: daysToFetch.length });
+    let sumSeed = null;
+    try {
+      const response = await invokeFunction("wb-orders", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({apiKey:wbApiKey,dateFrom,dateTo:todayStr,nmIds:nmIdList,includeSums:true})});
+      const data = await response.json();
+      if (!response.ok || !data.counts || !data.sums) throw new Error(data.error || "WB " + response.status);
+      Object.assign(merged, mergeMetricSetting("wbOrders", merged, data.counts, todayStr));
+      for (const day of daysToFetch) meta[day] = todayStr;
+      setWbOrders({...merged});
+      sumSeed = {dateFrom, data:data.sums};
+    } catch (error) {
+      console.warn("[WB] заказы не загрузились:", error.message);
+      setWbAdMsg("Заказы WB: " + error.message);
+      setWbLoading(false);setWbProgress(null);
+      return;
     }
-
-    const failed = queue; // что не добрали за все проходы
 
     setWbOrdersMeta({ ...meta });
     setWbLoading(false);
@@ -2265,10 +2246,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
       console.error("[WB] кеш заказов не сохранился:", e);
     }
 
-    fetchWbSales(); fetchWbOrdSum(); // заодно обновляем выкупы и сумму заказов
-    if (failed.length) {
-      console.warn(`[WB] не добрали ${failed.length} дней после 4 проходов: ${failed.join(", ")}`);
-    }
+    fetchWbSales(); fetchWbOrdSum(sumSeed); // выкупы — отдельно, суммы — из уже загруженных заказов
   };
   const expandAll = () => setExpanded(Object.fromEntries(products.map((p) => [p.id, true])));
   const collapseAll = () => setExpanded({});
