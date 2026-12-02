@@ -27,3 +27,50 @@ test('Историческая дата применяется API внутри 
  try{await calculateCostDay(pool,'droprise','2026-11-29');assert.equal(saved.stock.ozon['05588'],113);assert.equal(saved.items['05588'].quantity,452);assert.equal(saved.stockMoment,'2026-11-29 23:59:59');}
  finally{globalThis.fetch=original;}
 });
+
+test('Ожидание 100 шт. не меняет себестоимость при переходе собственного остатка с 0 на 1',async()=>{
+ const original=globalThis.fetch,href='https://api.moysklad.ru/api/remap/1.2/entity/product/waiting-regression';
+ const pool={query:async sql=>sql.includes('union all')?{rows:[{value:{token:'test'}}]}:{rows:[{data:{code:'05532'}}]}};
+ globalThis.fetch=async input=>{
+  const url=new URL(input),filter=url.searchParams.get('filter')||'';
+  if(url.pathname.endsWith('/report/stock/all')){
+   assert.ok(!filter.includes('stockMode=nonEmpty'));
+   const own=filter.includes('c77ced7f-5a34-11ed-0a80-09e60001cf68'),wb=filter.includes('6569d39d-eafa-11f0-0a80-15ae0081b761'),ozon=filter.includes('26d2d638-3fc7-11f1-0a80-00a7000b2d5e');
+   const stock=own?(filter.includes('2026-11-19')?0:1):wb?34:ozon?13:0;
+   return Response.json({meta:{size:1},rows:[{code:'05532',stock,inTransit:own?100:0,meta:{href}}]});
+  }
+  if(url.pathname.endsWith('/entity/currency'))return Response.json({meta:{size:1},rows:[{code:'643',meta:{href:'rub'}}]});
+  if(url.pathname.endsWith('/entity/supply'))return Response.json({meta:{size:2},rows:[{id:'recent',moment:'2026-10-01 14:13:00',rate:{currency:{meta:{href:'rub'}}},positions:{meta:{size:1},rows:[{quantity:100,price:205906,assortment:{meta:{href}}}]}},{id:'older',moment:'2026-07-11 14:32:00',rate:{currency:{meta:{href:'rub'}}},positions:{meta:{size:1},rows:[{quantity:100,price:190114,assortment:{meta:{href}}}]}}]});
+  throw Error('Unexpected request');
+ };
+ try{
+  for(const [day,quantity] of [['2026-11-19',47],['2026-11-20',48]]){
+   const payload=await calculateCostDay(pool,'droprise',day,{persist:false});
+   assert.equal(payload.items['05532'].quantity,quantity);assert.equal(payload.items['05532'].average,2059.06);
+   assert.equal(payload.excludedExpectations.own['05532'],100);assert.equal(payload.calculationRevision,3);
+  }
+ }finally{globalThis.fetch=original;}
+});
+
+test('Проведённое перемещение между выбранными складами не добавляет запас повторно; новая приёмка обновляет кэш',async()=>{
+ const original=globalThis.fetch,href='https://api.moysklad.ru/api/remap/1.2/entity/product/move-regression';let day='2026-11-20',receiptCalls=0;
+ const pool={query:async sql=>sql.includes('union all')?{rows:[{value:{token:'test'}}]}:{rows:[{data:{code:'MOVE'}}]}};
+ globalThis.fetch=async input=>{
+  const url=new URL(input),filter=url.searchParams.get('filter')||'';
+  if(url.pathname.endsWith('/report/stock/all')){
+   const own=filter.includes('c77ced7f-5a34-11ed-0a80-09e60001cf68'),ozon=filter.includes('26d2d638-3fc7-11f1-0a80-00a7000b2d5e');
+   const stock=day==='2026-11-20'?(own?40:ozon?10:0):(own?17:ozon?33:0);
+   return Response.json({meta:{size:1},rows:[{code:'MOVE',stock,inTransit:100,meta:{href}}]});
+  }
+  if(url.pathname.endsWith('/entity/currency'))return Response.json({meta:{size:1},rows:[{code:'643',meta:{href:'rub'}}]});
+  if(url.pathname.endsWith('/entity/supply')){receiptCalls++;return Response.json({meta:{size:1},rows:[{id:day,moment:day+' 10:00:00',rate:{currency:{meta:{href:'rub'}}},positions:{meta:{size:1},rows:[{quantity:100,price:day==='2026-11-23'?110000:100000,assortment:{meta:{href}}}]}}]});}
+  throw Error('Unexpected request');
+ };
+ try{
+  const before=await calculateCostDay(pool,'droprise',day,{persist:false});day='2026-11-21';
+  const afterMove=await calculateCostDay(pool,'droprise',day,{persist:false});day='2026-11-23';
+  const afterReceipt=await calculateCostDay(pool,'droprise',day,{persist:false});
+  assert.equal(before.items.MOVE.quantity,50);assert.equal(afterMove.items.MOVE.quantity,50);
+  assert.equal(afterMove.items.MOVE.average,1000);assert.equal(afterReceipt.items.MOVE.average,1100);assert.equal(receiptCalls,3);
+ }finally{globalThis.fetch=original;}
+});

@@ -12,14 +12,14 @@ export function valueLayers(quantity,layers){
  for(const layer of layers){if(remaining<=0)break;const n=Math.min(remaining,layer.quantity);if(n<=0)continue;if(!Number.isFinite(layer.price)||layer.price<0)return {quantity,reason:'Валюта или цена приёмки не поддерживается'};total+=n*layer.price;remaining-=n;used.push({...layer,quantity:n});}
  return remaining>0?{quantity,missing:remaining,reason:'Не хватает проведённых приёмок'}:{quantity,average:quantity>0?total/quantity:null,layers:used};
 }
-export async function calculateCostDay(pool,project,day){
+export async function calculateCostDay(pool,project,day,{persist=true}={}){
  const table=project==='melori'?'settings':'droprise_settings',stores=STORES[project];if(!stores)throw Error('PROJECT');
  const configs=(await pool.query("select value from settings where key='msCfg' union all select value from droprise_settings where key='msCfg'")).rows;
  const token=configs.find(x=>x.value?.token)?.value.token;if(!token)throw Error('MS_NO_TOKEN');
  const call=async(path,params={})=>{for(let attempt=0;attempt<4;attempt++){const r=await fetch(BASE+path+'?'+new URLSearchParams(params),{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(60000)});if((r.status===429||r.status>=500)&&attempt<3){await new Promise(r=>setTimeout(r,2000*(attempt+1)));continue;}if(!r.ok)throw Error('MS_HTTP_'+r.status);return r.json();}throw Error('MS_RETRY');};
  const pages=async(path,params={})=>{const rows=[];for(let offset=0;;){const d=await call(path,{...params,limit:1000,offset});if(!Array.isArray(d.rows))throw Error('MS_ROWS');rows.push(...d.rows);offset+=d.rows.length;if(offset>=d.meta.size)return rows;if(!d.rows.length)throw Error('MS_INCOMPLETE');}};
  const products=(await pool.query(`select data from ${project==='melori'?'products':'droprise_products'}`)).rows.map(x=>x.data).filter(x=>!x.deletedAt&&x.code);
- const codes=new Set(products.map(x=>String(x.code))),byCode={},ids={},stock={};
+ const codes=new Set(products.map(x=>String(x.code))),byCode={},ids={},stock={},excludedExpectations={};
  const direct=day>=DIRECT_STOCK_FROM;
  let sourceStock=null;
  if(direct){
@@ -32,9 +32,12 @@ export async function calculateCostDay(pool,project,day){
  const moment=day===moscowDay()?new Date(Date.now()+3*3600000).toISOString().slice(0,19).replace('T',' '):day+' 23:59:59';
  for(const [kind,id] of Object.entries(stores)){
   if(direct&&kind!=='own'){stock[kind]=sourceStock[kind];continue;}
-  stock[kind]={};const rows=await pages('/report/stock/all',{filter:`moment=${moment};store=${BASE}/entity/store/${id};quantityMode=all${direct?'':';stockMode=nonEmpty'}`});
-  for(const row of rows){const code=String(row.code||'').split('_')[0];if(!codes.has(code))continue;const qty=Number(row.stock),transit=Number(row.inTransit||0);if(!Number.isFinite(qty)||!Number.isFinite(transit))throw Error('MS_QUANTITY');stock[kind][code]=(stock[kind][code]||0)+qty;
-   const key=identity(row.meta?.href);if(!key)continue;const entry=ids[key]||(ids[key]={code,quantity:0});entry.quantity+=qty+(direct?0:transit);
+  stock[kind]={};excludedExpectations[kind]={};const rows=await pages('/report/stock/all',{filter:`moment=${moment};store=${BASE}/entity/store/${id};quantityMode=all`});
+  // inTransit в отчёте МС — ожидание будущего прихода, а не подтверждённая перевозка.
+  // Проведённое внутреннее перемещение уже находится в stock склада назначения.
+  for(const row of rows){const code=String(row.code||'').split('_')[0];if(!codes.has(code))continue;const qty=Number(row.stock),expected=Number(row.inTransit||0);if(!Number.isFinite(qty)||!Number.isFinite(expected))throw Error('MS_QUANTITY');stock[kind][code]=(stock[kind][code]||0)+qty;
+   if(expected)excludedExpectations[kind][code]=(excludedExpectations[kind][code]||0)+expected;
+   const key=identity(row.meta?.href);if(!key)continue;const entry=ids[key]||(ids[key]={code,quantity:0});entry.quantity+=qty;
   }
  }
  const currencies=await pages('/entity/currency');const rubles=new Set(currencies.filter(x=>String(x.code)==='643'||x.isoCode==='RUB').map(x=>identity(x.meta.href)));
@@ -43,7 +46,8 @@ export async function calculateCostDay(pool,project,day){
  for(const [href,item] of Object.entries(ids)){
   if(direct)item.quantity=directTotals[item.code];
   if(!(item.quantity>0)){if(item.quantity<0)byCode[item.code]={quantity:item.quantity,reason:'Отрицательный учётный остаток',uncertain:true};continue;}
-  const cached=(layerCache.get(project+':'+href)||[]).filter(x=>x.moment<=moment);
+  const cache=layerCache.get(project+':'+href);
+  const cached=cache?.through>=moment?cache.layers.filter(x=>x.moment<=moment):[];
   const reusable=cached.reduce((sum,x)=>sum+x.quantity,0)>=item.quantity;
   const layers=reusable?cached:[];let covered=reusable?item.quantity:0;
   for(let offset=0;covered<item.quantity;){
@@ -54,13 +58,14 @@ export async function calculateCostDay(pool,project,day){
    }
    offset+=receipts.rows.length;if(offset>=receipts.meta.size)break;if(!receipts.rows.length)throw Error('MS_RECEIPTS_INCOMPLETE');
   }
-  if(!reusable)layerCache.set(project+':'+href,layers);
+  if(!reusable)layerCache.set(project+':'+href,{through:moment,layers});
   if(direct){(directLayers[item.code]||=([])).push(...layers);continue;}
   const result=valueLayers(item.quantity,layers);const group=byCode[item.code]||(byCode[item.code]={quantity:0,total:0,layers:[],uncertain:true});group.layers ||= [];group.total ||= 0;group.quantity+=item.quantity;if(result.average==null){group.reason=result.reason;group.missing=(group.missing||0)+(result.missing||0);}else{group.total+=result.average*item.quantity;group.layers.push(...result.layers);}
  }
  if(direct)for(const [code,quantity] of Object.entries(directTotals))if(quantity>0){const layers=(directLayers[code]||[]).sort((a,b)=>b.moment.localeCompare(a.moment)||b.receipt.localeCompare(a.receipt));byCode[code]={...valueLayers(quantity,layers),uncertain:true};}
  if(!direct)for(const [code,item] of Object.entries(byCode)){item.average=item.reason?null:item.total/item.quantity;delete item.total;}
- const payload={version:2,day,direct,stockMoment:moment,calculatedAt:new Date().toISOString(),source:direct?'Прямые снимки API WB, Ozon и ЯМ; физический склад и приёмки — МойСклад. Себестоимость предварительная: межскладские перемещения и приёмка требуют отдельного подтверждения':'МойСклад: исторический учётный остаток выбранных складов, включая inTransit; проведённые приёмки основного склада от новых к старым',uncertain:true,stock,items:byCode};
+ const payload={version:2,calculationRevision:3,day,direct,stockMoment:moment,calculatedAt:new Date().toISOString(),source:direct?'Прямые снимки API WB, Ozon и ЯМ; физический склад и приёмки — МойСклад. Ожидания МС исключены. Себестоимость предварительная: перевозки до приёмки площадкой требуют отдельного подтверждения':'МойСклад: исторический учётный остаток выбранных складов без ожиданий; проведённые перемещения уже учтены в остатках складов назначения; проведённые приёмки основного склада от новых к старым',uncertain:true,stock,excludedExpectations,items:byCode};
+ if(!persist)return payload;
  await pool.query(`insert into ${table}(key,value) values($1,$2::jsonb) on conflict(key) do update set value=excluded.value`,['inventoryCost:'+day,JSON.stringify(payload)]);
  return {project,day,calculated:Object.values(byCode).filter(x=>x.average!=null).length,missing:Object.values(byCode).filter(x=>x.reason).length};
 }
