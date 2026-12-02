@@ -10927,16 +10927,16 @@ function RnpProductImage({ src, onOpen, matchSummary }) {
     const image = imageRef.current;
     const summary = image?.nextElementSibling;
     if (!summary) return;
-    const resize = () => {
-      const style = getComputedStyle(summary);
-      const height = summary.getBoundingClientRect().height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    // Высота в пикселях вёрстки: масштаб интерфейса не должен применяться повторно.
+    const resize = (height) => {
       if (height > 0) {
         image.style.height = `${height}px`;
         image.style.width = `${height * 3 / 4}px`;
       }
     };
-    resize();
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
+    const style = getComputedStyle(summary);
+    resize(summary.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom));
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(([entry]) => resize(entry.contentRect.height)) : null;
     observer?.observe(summary);
     return () => observer?.disconnect();
   }, [matchSummary, src]);
