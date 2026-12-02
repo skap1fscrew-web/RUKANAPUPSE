@@ -2745,7 +2745,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         {activeTab === "assortment" && <section className="allplugs-products-shell">
           <div className="allplugs-products-toolbar">
             <div className="allplugs-products-toolbar-start">
-              <h2 className="allplugs-products-title">Товары</h2>
+              <h2 className="allplugs-products-title">ТОВАРЫ</h2>
               <div className="inline-flex h-[28.8px] items-stretch rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">
                 <button onClick={() => setProductsView("list")} className={"h-[25.2px] rounded-md px-3 text-xs font-semibold transition " + (productsView === "list" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700")}>Список</button>
                 <button onClick={() => setProductsView("tiles")} className={"h-[25.2px] rounded-md px-3 text-xs font-semibold transition " + (productsView === "tiles" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700")}>Плитки</button>
