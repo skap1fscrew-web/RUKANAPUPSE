@@ -1,0 +1,97 @@
+import {inflateRawSync} from 'node:zlib';
+import {historyDay,isFrozenDay} from './history-policy.mjs';
+import {YM_CLIENT,YM_CAMPAIGNS,verifyYmCampaigns} from './yandex-scope.mjs';
+
+const BASE='https://api.partner.market.yandex.ru';
+const shift=(day,n)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
+const FILES=['delivery.json','crossregional_delivery.json','express_delivery.json'];
+const finite=v=>v!==null&&v!==''&&v!==undefined&&Number.isFinite(Number(v));
+const read=async(pool,key)=>(await pool.query('select value from droprise_settings where key=$1',[key])).rows[0]?.value;
+const save=async(pool,key,value)=>pool.query('insert into droprise_settings(key,value) values($1,$2::jsonb) on conflict(key) do update set value=excluded.value,updated_at=now()',[key,JSON.stringify(value)]);
+const SOURCE='Финансовый отчёт ЯМ: полная стоимость доставки до зачёта баллов Маркета';
+
+// В JSON-финансовом отчёте netting положительный для списанных баллов,
+// при корректировке знак сохраняется. Его нельзя заменять abs() или процентом.
+export function aggregateYandexLogistics(sheets,from,to,{reportId,checkedAt=new Date().toISOString()}={}){
+ if(!FILES.every(name=>Array.isArray(sheets[name])))throw Error('YM_LOGISTICS_SHEETS');
+ const days={},quantities=new Map();
+ for(let d=from;d<=to;d=shift(d,1))days[d]={day:d,complete:true,version:1,dateBasis:'service-date',source:SOURCE,clientId:YM_CLIENT,campaignIds:YM_CAMPAIGNS,reportId,checkedAt,items:{},issues:[]};
+ for(const name of FILES)for(const r of sheets[name]){
+  const raw=String(r.shopSku||'').trim(),code=raw.split('_')[0],day=String(r.serviceDateTime||'').slice(0,10);
+  // Отчёт запрошен только по разрешённым campaignIds. partnerId в отчёте —
+  // ID магазина (не campaignId), поэтому не сравниваем эти разные идентификаторы.
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!finite(r.servicePrice)||!finite(r.count)||!Number.isSafeInteger(Number(r.count))||!r.orderId)throw Error('YM_LOGISTICS_ROW');
+  if(!code||!days[day]){if(days[day])days[day].issues.push({reason:'Нет SKU в строке логистики',file:name,orderId:r.orderId});continue;}
+  if(name==='crossregional_delivery.json'&&r.netting!=null&&!finite(r.netting))throw Error('YM_LOGISTICS_POINTS');
+  const cash=Math.round(Number(r.servicePrice)*100),points=name==='crossregional_delivery.json'?Math.round(Number(r.netting||0)*100):0;
+  const item=days[day].items[code]||=( {logisticsCents:0,cashCents:0,pointsCents:0,logisticsUnits:0,fullLogistics:true,services:{},rows:[]} );
+  item.logisticsCents+=cash+points;item.cashCents+=cash;item.pointsCents+=points;
+  const svc=item.services[name]||=( {grossCents:0,cashCents:0,pointsCents:0} );svc.grossCents+=cash+points;svc.cashCents+=cash;svc.pointsCents+=points;
+  item.rows.push({orderId:String(r.orderId),shopSku:raw,count:Number(r.count),file:name,serviceDateTime:r.serviceDateTime,cashCents:cash,pointsCents:points,grossCents:cash+points});
+  const key=day+'|'+code+'|'+r.orderId+'|'+raw;
+  quantities.set(key,Math.max(quantities.get(key)||0,Math.abs(Number(r.count))));
+ }
+ for(const[day,row]of Object.entries(days))for(const[code,item]of Object.entries(row.items)){
+  const unique=new Map();for(const r of item.rows){const key=day+'|'+code+'|'+r.orderId+'|'+r.shopSku;unique.set(key,quantities.get(key)||0);}
+  item.logisticsUnits=[...unique.values()].reduce((a,b)=>a+b,0);
+  item.logistics=item.logisticsUnits>0?item.logisticsCents/100/item.logisticsUnits:null;
+ }
+ return days;
+}
+
+// Только JSON-листы отчёта. Ограничиваем размер архива и распаковки;
+// имена файлов не используются как пути файловой системы.
+export function parseYandexLogisticsZip(zip){
+ if(zip.length>32*1024*1024||zip.length<22)throw Error('YM_REPORT_ZIP_SIZE');
+ let eocd=zip.length-22;while(eocd>=Math.max(0,zip.length-65557)&&zip.readUInt32LE(eocd)!==0x06054b50)eocd--;
+ if(eocd<0)throw Error('YM_REPORT_ZIP');
+ let pos=zip.readUInt32LE(eocd+16),unpacked=0;const count=zip.readUInt16LE(eocd+10),sheets=Object.fromEntries(FILES.map(name=>[name,[]])),seen=new Set();if(count>1000)throw Error('YM_REPORT_ZIP');
+ for(let i=0;i<count;i++){
+  if(pos+46>zip.length||zip.readUInt32LE(pos)!==0x02014b50)throw Error('YM_REPORT_ZIP');
+  const method=zip.readUInt16LE(pos+10),size=zip.readUInt32LE(pos+20),fullSize=zip.readUInt32LE(pos+24),nl=zip.readUInt16LE(pos+28),xl=zip.readUInt16LE(pos+30),cl=zip.readUInt16LE(pos+32),offset=zip.readUInt32LE(pos+42);
+  const name=zip.subarray(pos+46,pos+46+nl).toString();pos+=46+nl+xl+cl;
+  if(!FILES.includes(name))continue;
+  if(seen.has(name)||fullSize>64*1024*1024||offset+30>zip.length||zip.readUInt32LE(offset)!==0x04034b50)throw Error('YM_REPORT_ZIP');seen.add(name);
+  const start=offset+30+zip.readUInt16LE(offset+26)+zip.readUInt16LE(offset+28);if(start+size>zip.length)throw Error('YM_REPORT_ZIP');
+  const bytes=zip.subarray(start,start+size),body=method===8?inflateRawSync(bytes,{maxOutputLength:64*1024*1024}):method===0?bytes:null;
+  if(!body||body.length!==fullSize||(unpacked+=body.length)>96*1024*1024)throw Error('YM_REPORT_ZIP');
+  const json=JSON.parse(body.toString('utf8'));if(!Array.isArray(json.rows))throw Error('YM_REPORT_JSON');sheets[name]=json.rows;
+ }
+ if(!FILES.every(name=>Array.isArray(sheets[name])))throw Error('YM_LOGISTICS_SHEETS');return sheets;
+}
+
+export function overlayYandexLogistics(orderDays,financeDays){
+ return Object.fromEntries(Object.entries(orderDays).map(([day,row])=>{
+  const full=financeDays[day],items=Object.fromEntries(Object.entries(row.items||{}).map(([code,item])=>[code,{...item,logistics:null,logisticsCents:0,logisticsUnits:0}]));
+  if(full?.version===1&&full.complete&&full.clientId===YM_CLIENT)for(const[code,item]of Object.entries(full.items||{}))items[code]={...items[code],...item};
+  return[day,{...row,items,logisticsSource:full?.source||SOURCE,logisticsCheckedAt:full?.checkedAt,logisticsDateBasis:'service-date',logisticsComplete:!!full?.complete}];
+ }));
+}
+
+export async function refreshYandexLogistics(pool,{fetcher=fetch,now=new Date()}={}){
+ const ms=now.getTime(),today=historyDay(now),cfg=await read(pool,'ymCfg');if(!cfg?.apiKey)return;
+ const key='ymLogisticsSync',sync=await read(pool,key)||{};
+ if(sync.nextAt&&ms<sync.nextAt)return;
+ const call=async(path,body)=>{const r=await fetcher(BASE+path,{method:body?'POST':'GET',headers:{'Api-Key':cfg.apiKey,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(45000)});if(!r.ok)throw Error('YM_HTTP_'+r.status);const data=await r.json();if(data.status==='ERROR'||data.errors?.length)throw Error('YM_API_ERROR');return data;};
+ try{
+  verifyYmCampaigns(await call('/v2/campaigns'),cfg);
+  if(!sync.pending){
+   const saved=new Set((await pool.query("select key from droprise_settings where key like 'ymLogisticsDay:%' and value->>'complete'='true' and value->>'version'='1'")).rows.map(x=>x.key.slice(15)));
+   let from=shift(today,-7);for(let d=shift(today,-41);d<from;d=shift(d,1))if(!saved.has(d)){from=d;break;}
+   const response=await call('/v2/reports/united-marketplace-services/generate?format=JSON&language=RU',{businessId:cfg.businessId,campaignIds:YM_CAMPAIGNS,dateFrom:from,dateTo:today});
+   if(!response.result?.reportId)throw Error('YM_REPORT_ID');
+   await save(pool,key,{...sync,error:null,pending:{id:response.result.reportId,from,to:today,clientId:YM_CLIENT,campaignIds:YM_CAMPAIGNS,businessId:Number(cfg.businessId)},nextAt:ms+60000});return;
+  }
+  const job=sync.pending;if(job.clientId!==YM_CLIENT||job.businessId!==Number(cfg.businessId)||JSON.stringify(job.campaignIds)!==JSON.stringify(YM_CAMPAIGNS))throw Error('YM_REPORT_SCOPE');
+  const data=await call('/v2/reports/info/'+encodeURIComponent(job.id)),state=data.result?.status;
+  if(['PENDING','PROCESSING'].includes(state)){await save(pool,key,{...sync,nextAt:ms+60000});return;}
+  if(state!=='DONE'||!data.result.file){await save(pool,key,{...sync,pending:null,error:'YM_REPORT_FAILED',nextAt:ms+3600000});return;}
+  const url=new URL(data.result.file);if(url.protocol!=='https:')throw Error('YM_REPORT_URL');
+  const response=await fetcher(url.href,{signal:AbortSignal.timeout(45000)});if(!response.ok)throw Error('YM_DOWNLOAD_'+response.status);
+  const zip=Buffer.from(await response.arrayBuffer()),days=aggregateYandexLogistics(parseYandexLogisticsZip(zip),job.from,job.to,{reportId:job.id,checkedAt:now.toISOString()});
+  const client=await pool.connect();try{await client.query('BEGIN');await client.query("select set_config('app.actor','yandex-full-logistics',true)");
+   for(const[day,value]of Object.entries(days)){const old=await read(client,'ymLogisticsDay:'+day);if(isFrozenDay(day,today)&&old?.complete&&old.version===1)continue;await save(client,'ymLogisticsDay:'+day,value);}
+   await save(client,key,{error:null,pending:null,from:job.from,to:job.to,reportId:job.id,checkedAt:now.toISOString(),nextAt:ms+6*3600000});await client.query('COMMIT');
+  }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+ }catch(e){await save(pool,key,{...sync,error:/^YM_[A-Z_0-9]+$/.test(e.message)?e.message:'YM_LOGISTICS_FAILED',nextAt:ms+15*60000});}
+}
