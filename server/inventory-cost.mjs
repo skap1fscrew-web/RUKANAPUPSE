@@ -49,7 +49,10 @@ export async function calculateCostDay(pool,project,day,{persist=true,onProgress
  for(const [href,item] of Object.entries(ids)){
   if(++processed%25===0)onProgress({phase:'receipts',processed,assortments:Object.keys(ids).length});
   if(direct)item.quantity=directTotals[item.code];
-  if(!(item.quantity>0)){if(item.quantity<0)byCode[item.code]={quantity:item.quantity,reason:'Отрицательный учётный остаток',uncertain:true};continue;}
+  if(!(item.quantity>0)){
+   if(item.quantity<0){const group=byCode[item.code]||(byCode[item.code]={quantity:0,total:0,layers:[],uncertain:true});group.quantity=direct?item.quantity:group.quantity+item.quantity;group.reason='Отрицательный учётный остаток';}
+   continue;
+  }
   const cache=layerCache.get(project+':'+href);
   const cached=cache?.through>=moment?cache.layers.filter(x=>x.moment<=moment):[];
   const reusable=cached.reduce((sum,x)=>sum+x.quantity,0)>=item.quantity;

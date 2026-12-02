@@ -88,3 +88,16 @@ test('Большая приёмка загружается один раз за 
  };
  try{const x=await calculateCostDay(pool,'droprise','2026-11-22',{persist:false});assert.equal(x.items.A.average,100);assert.equal(x.items.B.average,200);assert.equal(positionCalls,1);}finally{globalThis.fetch=original;}
 });
+
+test('Отрицательный размер не стирает количество остальных размеров модели',async()=>{
+ const original=globalThis.fetch,base='https://api.moysklad.ru/api/remap/1.2/entity/product/';
+ const pool={query:async sql=>sql.includes('union all')?{rows:[{value:{token:'test'}}]}:{rows:[{data:{code:'SIZES'}}]}};
+ globalThis.fetch=async input=>{
+  const url=new URL(input),path=url.pathname,filter=url.searchParams.get('filter')||'';
+  if(path.endsWith('/report/stock/all'))return Response.json({meta:{size:2},rows:[['positive',3],['negative',-1]].map(([size,n])=>({code:'SIZES_'+size,stock:filter.includes('bbe5af03-3f62-11ef-0a80-0c8d000a772e')?n:0,inTransit:0,meta:{href:base+size}}))});
+  if(path.endsWith('/entity/currency'))return Response.json({meta:{size:1},rows:[{code:'643',meta:{href:'rub'}}]});
+  if(path.endsWith('/entity/supply'))return Response.json({meta:{size:1},rows:[{id:'size-receipt',moment:'2026-11-01 10:00:00',rate:{currency:{meta:{href:'rub'}}},positions:{meta:{size:1},rows:[{quantity:10,price:10000,assortment:{meta:{href:base+'positive'}}}]}}]});
+  throw Error('Unexpected request');
+ };
+ try{const x=await calculateCostDay(pool,'melori','2026-11-22',{persist:false});assert.equal(x.items.SIZES.quantity,2);assert.equal(x.items.SIZES.average,null);assert.equal(x.items.SIZES.reason,'Отрицательный учётный остаток');}finally{globalThis.fetch=original;}
+});
