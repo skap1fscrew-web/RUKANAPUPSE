@@ -19,3 +19,11 @@ test('WB SQL: контекст и строки изолированы по пр�
   result=await loadWbCalculatorContext(db,'droprise','001',{today:'2026-12-02'});assert.equal(result.price.value,null);
  }finally{await db.close();}
 });
+test('WB расход рекламы: нулевой свежий день сохраняется, неполный ответ и замороженная история защищены',async()=>{
+ const {saveWbAdvertisingSpend}=await import('../wb-rnp.mjs'),db=new PGlite(),pool={query:(...args)=>db.query(...args),connect:async()=>({query:(...args)=>db.query(...args),release(){}})};
+ try{await db.exec('create table settings(key text primary key,value jsonb,updated_at timestamptz default now());');
+  await db.query('insert into settings(key,value) values($1,$2)',['wbAdSpend',JSON.stringify({'10:2026-11-18':100,'10:2026-11-30':40,'10:2026-12-01':30})]);await db.query('insert into settings(key,value) values($1,$2)',['wbAdMeta',JSON.stringify({'2026-11-18':'ok','2026-11-30':'ok','2026-12-01':'ok'})]);
+  await saveWbAdvertisingSpend(pool,'settings',{'2026-11-18':{complete:true,spendComplete:true,items:{10:{spendCents:99999}}},'2026-11-30':{complete:true,spendComplete:true,items:{}},'2026-12-01':{complete:true,spendComplete:false,items:{10:{spendCents:0}}},'2026-12-02':{complete:true,spendComplete:true,items:{10:{spendCents:563}}}},'2026-12-02');
+  const values=Object.fromEntries((await db.query('select key,value from settings')).rows.map(x=>[x.key,x.value]));assert.equal(values.wbAdSpend['10:2026-11-18'],100);assert.equal(values.wbAdSpend['10:2026-11-30'],undefined);assert.equal(values.wbAdSpend['10:2026-12-01'],30);assert.equal(values.wbAdSpend['10:2026-12-02'],5.63);assert.equal(values.wbAdMeta['2026-11-30'],'2026-12-02');
+ }finally{await db.close();}
+});
