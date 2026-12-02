@@ -37,7 +37,7 @@ serve(async (req) => {
         if (!key) continue;
         const k = `${key}:${date}`;
         out[k] = Math.round(((out[k] || 0) + sum) * 100) / 100;
-        if (isFinite(fin)) out[k + ":f"] = Math.round(((out[k + ":f"] || 0) + fin) * 100) / 100;
+        if (x.finishedPrice != null && isFinite(fin)) { out[k + ":f"] = Math.round(((out[k + ":f"] || 0) + fin) * 100) / 100; out[k + ":fn"] = (out[k + ":fn"] || 0) + 1; }
         out[k + ":n"] = (out[k + ":n"] || 0) + 1;
       }
     }

@@ -1,3 +1,5 @@
+import {loadWbRnp} from './wb-rnp.mjs';
+import {loadWbCalculatorContext} from './wb-economics-history.mjs';
 import {fetchOzonCommission} from './ozon-tariff.mjs';
 import {fetchYandexCommission} from './yandex-tariff.mjs';
 import {redemptionForecast,shiftDay} from './redemption-history.mjs';
@@ -64,6 +66,16 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
    if(!user)throw new ApiError(401,'Войдите в сервис');
    if(request.method!=='GET')requireCsrf(request,user);
    if(path==='/api/auth/logout'&&request.method==='POST') {await logout(pool,request);return json({ok:true},200,{'Set-Cookie':sessionCookie('',secure,0)});}
+   if(path==='/api/wb-rnp'&&request.method==='GET') {
+    const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to'),window=Number(url.searchParams.get('window')||7);
+    const valid=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+    if(!['melori','droprise'].includes(project)||!valid(from)||!valid(to)||from>to||Date.parse(to)-Date.parse(from)>62*86400000||![7,28].includes(window))throw new ApiError(400,'Некорректный период WB');
+    return json(await loadWbRnp(pool,project,from,to,window));
+   }
+   if(path==='/api/wb-calculator-context'&&request.method==='GET') {
+    const project=url.searchParams.get('project'),code=url.searchParams.get('code');if(!['melori','droprise'].includes(project)||!code||code.length>100)throw new ApiError(400,'Некорректный товар');
+    return json(await loadWbCalculatorContext(pool,project,code));
+   }
    if(path==='/api/ozon-calculator-context'&&request.method==='GET') {
     const project=url.searchParams.get('project'),code=url.searchParams.get('code');
     if(!['melori','droprise'].includes(project)||!code||code.length>100)throw new ApiError(400,'Некорректный товар');

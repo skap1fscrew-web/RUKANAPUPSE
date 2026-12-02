@@ -1,0 +1,21 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {PGlite} from '@electric-sql/pglite';
+import {loadWbCalculatorContext} from '../wb-economics-history.mjs';
+import {loadWbRnp} from '../wb-rnp.mjs';
+test('WB SQL: контекст и строки изолированы по проекту, будущие даты и другие товары исключены',async()=>{
+ const db=new PGlite();try{
+  await db.exec(`create schema app_private;create table droprise_products(id text,data jsonb);create table products(id text,data jsonb);create table droprise_settings(key text primary key,value jsonb);create table settings(key text primary key,value jsonb);create table app_private.wb_price_snapshots(project text,snapshot_day date,captured_at timestamptz,payload jsonb);`);
+  await db.query('insert into droprise_products values($1,$2)',['p',JSON.stringify({code:'001',wb:'10'})]);
+  const values={wbOrdSum:{'10:2026-12-01':4000,'10:2026-12-01:n':1,'10:2026-12-01:f':3200,'10:2026-12-01:fn':1,'10:2026-12-03':99999,'10:2026-12-03:n':1},wbAdSpend:{'10:2026-12-01':200},wbAdMeta:{'2026-12-01':'ok'},wbOrdersMeta:{'2026-12-01':'ok'},'wbFinanceDay:2026-12-01':{complete:true,items:{10:{units:2,expenseCents:40000,commission:25}}},'inventoryCost:2026-12-01':{version:2,direct:true,items:{'001':{average:1000,uncertain:true}}},'inventoryCost:2026-12-03':{version:2,direct:true,items:{'001':{average:9999}}},wbApiKey:'secret-not-returned'};
+  for(const [key,value]of Object.entries(values))await db.query('insert into droprise_settings values($1,$2)',[key,JSON.stringify(value)]);
+  await db.query('insert into settings values($1,$2)',['wbFinanceDay:2026-12-01',JSON.stringify({items:{10:{average:99999}}})]);
+  await db.query('insert into app_private.wb_price_snapshots values($1,$2,$3,$4)',['melori','2026-12-02','2026-12-02T10:00:00Z',JSON.stringify({items:[{nmID:10,sizes:[{discountedPrice:77777}]}]})]);
+  let result=await loadWbCalculatorContext(db,'droprise','001',{today:'2026-12-02'});
+  assert.equal(result.price.value,4000);assert.equal(result.cost.value,1000);assert.equal(result.spp.value,20);assert.equal(result.drr.value,5);assert.equal(result.logistics.value,200);assert.equal(result.commission.value,25);assert.ok(!JSON.stringify(result).includes('secret-not-returned'));
+  const missing=await loadWbCalculatorContext(db,'droprise','002',{today:'2026-12-02'});assert.equal(missing.price.value,null);
+  const history=await loadWbRnp(db,'droprise','2026-12-01','2026-12-02');assert.equal(history.days['2026-12-01'].finance.items[10].commission,25);assert.equal(history.days['2026-12-01'].finance.items[10].average,undefined);
+  await db.query('insert into app_private.wb_price_snapshots values($1,$2,$3,$4)',['droprise','2026-12-02','2026-12-02T10:00:00Z',JSON.stringify({items:[{nmID:10,sizes:[{discountedPrice:4500},{discountedPrice:4600}]}]})]);
+  result=await loadWbCalculatorContext(db,'droprise','001',{today:'2026-12-02'});assert.equal(result.price.value,null);
+ }finally{await db.close();}
+});

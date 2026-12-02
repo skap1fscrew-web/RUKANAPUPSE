@@ -1,3 +1,4 @@
+import {startWbRnp} from './wb-rnp.mjs';
 import {startRedemptionHistory} from './redemption-history.mjs';
 import {startLogisticsHistory} from './logistics-history.mjs';
 import {startPriceHistory} from './price-history.mjs';
@@ -66,6 +67,7 @@ const stopRatingHistory=process.env.APP_READ_ONLY!=='true'?startRatingHistory(po
 const stopAdvertisingHistory=process.env.APP_READ_ONLY!=='true'&&process.env.AD_HISTORY_ENABLED!=='false'?startAdvertisingHistory(pool):()=>{};
 const stopMarketAvailability=process.env.APP_READ_ONLY!=='true'?startMarketAvailability(pool):()=>{};
 const stopBuyerPriceHistory=process.env.APP_READ_ONLY!=='true'?await startBuyerPriceHistory(pool):()=>{};
+const stopWbRnp=process.env.APP_READ_ONLY!=='true'?startWbRnp(pool):()=>{};
 const stopRoiForecasts=startRoiForecasts(pool,{enabled:process.env.APP_READ_ONLY!=='true'});
 let costRunning=false;
 const costTimer=setInterval(async()=>{
@@ -77,4 +79,4 @@ const costTimer=setInterval(async()=>{
 const stopPriceHistory=await startPriceHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.PRICE_HISTORY_ENABLED!=='false'});
 const stopLogisticsHistory=await startLogisticsHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.LOGISTICS_HISTORY_ENABLED!=='false'});
 const stopRedemptionHistory=await startRedemptionHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.REDEMPTION_HISTORY_ENABLED!=='false'});
-for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{clearInterval(timer);stopRoiForecasts();stopBuyerPriceHistory();stopMarketAvailability();stopStockHistory();stopPriceHistory();stopLogisticsHistory();stopRedemptionHistory();server.close(async()=>{await pool.end();process.exit(0);});});
+for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{clearInterval(timer);stopRoiForecasts();stopWbRnp();stopBuyerPriceHistory();stopMarketAvailability();stopStockHistory();stopPriceHistory();stopLogisticsHistory();stopRedemptionHistory();server.close(async()=>{await pool.end();process.exit(0);});});

@@ -18,7 +18,7 @@ before(async()=>{
 });
 after(async()=>db?.close());
 const call=async(path,body,headers={})=>app(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{...(body===undefined?{}:{'content-type':'application/json'}),...(cookie?{cookie}:{}),...(csrf?{'x-csrf-token':csrf}:{}),...headers},...(body===undefined?{}:{body:JSON.stringify(body)})}));
-test('Анонимный запрос не видит данные',async()=>{assert.equal((await call('/api/data/query',{table:'products'})).status,401);assert.equal((await call('/rest/v1/settings')).status,401);});
+test('Анонимный запрос не видит данные',async()=>{assert.equal((await call('/api/data/query',{table:'products'})).status,401);assert.equal((await call('/rest/v1/settings')).status,401);assert.equal((await call('/api/wb-rnp?project=droprise&from=2026-12-01&to=2026-12-02')).status,401);assert.equal((await call('/api/wb-calculator-context?project=droprise&code=05532')).status,401);});
 test('Неизвестные таблицы, столбцы и SQL-инъекции отвергаются',()=>{
  for(const table of ['auth.users','allowed_emails','__proto__','products; drop table jobs'])assert.throws(()=>compileQuery({table}));
  assert.throws(()=>compileQuery({table:'jobs',select:'id,(select password_hash from app_private.users)'}));
@@ -27,6 +27,9 @@ test('Неизвестные таблицы, столбцы и SQL-инъекц�
 });
 test('Вход сохраняет исходный bcrypt-пароль и выдаёт HttpOnly cookie',async()=>{
  const r=await call('/api/auth/login',{email:'owner@example.test',password:'password-strong'});assert.equal(r.status,200);cookie=r.headers.get('set-cookie').split(';')[0];const j=await r.json();csrf=j.csrf;assert.equal(j.user.id,id);assert.ok(r.headers.get('set-cookie').includes('HttpOnly'));assert.ok(sessionCookie('abc').includes('Secure'));
+});
+test('WB: неправильный проект, период и окно не доходят до SQL; пустая история читается авторизованно',async()=>{
+ assert.equal((await call('/api/wb-rnp?project=other&from=2026-12-01&to=2026-12-02')).status,400);assert.equal((await call('/api/wb-rnp?project=droprise&from=2026-99-01&to=2026-99-02')).status,400);assert.equal((await call('/api/wb-rnp?project=droprise&from=2026-12-01&to=2026-12-02&window=8')).status,400);const r=await call('/api/wb-rnp?project=droprise&from=2026-12-01&to=2026-12-02');assert.equal(r.status,200);assert.deepEqual((await r.json()).days,{});
 });
 test('Чужой origin и отсутствие CSRF запрещают запись',async()=>{
  const input={table:'jobs',operation:'upsert',row:{id:'a',data:{id:'a',title:'Тест'}}};
