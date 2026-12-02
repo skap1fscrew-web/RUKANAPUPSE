@@ -10397,7 +10397,7 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
             {curType === "project" && (
               <div className="flex flex-col gap-1.5">
                 <span className={fieldL}>Метка</span>
-                <div className="job-editor-segments inline-flex w-full rounded-xl bg-[#EBEFF3] p-[3px]">
+                <div className="job-editor-segments job-editor-marks inline-flex w-full rounded-xl bg-[#EBEFF3] p-[3px]">
                   {JOB_MARKS.map(([id, ic]) => (
                     <button key={id} onClick={() => set("mark", j.mark === id ? null : id)} aria-pressed={j.mark === id} className={"flex flex-1 items-center justify-center rounded-[9px] px-2 py-2 text-[17px] leading-none transition " + (j.mark === id ? "bg-white" : "")}>{ic}</button>
                   ))}

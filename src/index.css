@@ -134,6 +134,27 @@ body { margin: 0; }
   border-radius: 22px;
   color: #1E2023;
 }
+/* Шапка существующей задачи: 60,5 → 48,4 px (−20%), без уменьшения текста. */
+.job-editor-window .job-editor-header {
+  padding-block: 5.95px;
+  flex-shrink: 0;
+}
+/* Статус/приоритет: 38,5 → 32,725 px; метка: 39 → 33,15 px (−15%). */
+.job-editor-window .job-editor-segments {
+  height: calc(38.5px * .85);
+  padding-block: calc(3px * .85);
+  align-items: stretch;
+}
+.job-editor-window .job-editor-segments.job-editor-marks {
+  height: calc(39px * .85);
+}
+.job-editor-window .job-editor-segments > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-block: 0;
+  min-height: 0;
+}
 .job-editor-window .job-editor-heading {
   letter-spacing: 0;
   color: #636877;
