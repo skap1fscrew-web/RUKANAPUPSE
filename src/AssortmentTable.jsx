@@ -7332,7 +7332,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
   return (
     <div className="product-detail-restyled fixed inset-0 z-50 flex flex-col bg-neutral-50" onClick={(e) => e.stopPropagation()}>
       {/* Шапка */}
-      <div className="flex items-stretch gap-3.5 border-b border-neutral-200 bg-white px-5 py-2 sm:px-8">
+      <div className="flex items-stretch gap-3.5 bg-white px-5 py-2 sm:px-8">
         <input ref={photoRef} type="file" accept="image/*" className="hidden" onChange={onPhoto} />
         <div className="group relative aspect-[3/4] shrink-0 self-stretch cursor-pointer overflow-hidden rounded-[11px] border border-neutral-200 bg-neutral-50 shadow-sm" onClick={() => photoRef.current && photoRef.current.click()} title={product.image ? "Заменить фото" : "Добавить фото"}>
           {product.image
