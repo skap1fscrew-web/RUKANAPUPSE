@@ -3,6 +3,7 @@ import {fetchYandexCommission} from './yandex-tariff.mjs';
 import {redemptionForecast,shiftDay} from './redemption-history.mjs';
 import {priceHistoryView} from './price-history.mjs';
 import {stockHistoryView} from './stock-history-view.mjs';
+import {loadCalculatorContext} from './ozon-calculator-context.mjs';
 import {isFrozenDay,historyCutoff,historyDay} from './history-policy.mjs';
 import {ApiError,runQuery,changes} from './data.mjs';
 import {login,session,logout,sessionCookie,requireCsrf,requestReset,resetPassword,sameSecret,rateLimit,sha} from './auth.mjs';
@@ -63,6 +64,11 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
    if(!user)throw new ApiError(401,'Войдите в сервис');
    if(request.method!=='GET')requireCsrf(request,user);
    if(path==='/api/auth/logout'&&request.method==='POST') {await logout(pool,request);return json({ok:true},200,{'Set-Cookie':sessionCookie('',secure,0)});}
+   if(path==='/api/ozon-calculator-context'&&request.method==='GET') {
+    const project=url.searchParams.get('project'),code=url.searchParams.get('code');
+    if(!['melori','droprise'].includes(project)||!code||code.length>100)throw new ApiError(400,'Некорректный товар');
+    return json(await loadCalculatorContext(pool,project,code));
+   }
    if(path==='/api/ozon-fbo-commission'&&request.method==='GET') {
     const project=url.searchParams.get('project'),code=url.searchParams.get('code');
     if(!['melori','droprise'].includes(project)||!code||code.length>100)throw new ApiError(400,'Некорректный товар');

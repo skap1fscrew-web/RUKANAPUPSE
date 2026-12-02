@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { invokeFunction, isTimeweb } from "./lib/supabase";
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, memo, Fragment } from "react";
 import ReconciliationBoard from "./ReconciliationBoard";
+import OzonMiniCalculator from "./OzonMiniCalculator";
 import { createProjectCloud } from "./lib/cloud";
 import { stableJson } from "./lib/stableJson";
 import ProjectSwitch from "./ProjectSwitch";
@@ -1157,7 +1158,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const [purchActiveId, setPurchActiveId] = useState(null); // id открытой партии закупки (для экспорта)
   const [ganttModal, setGanttModal] = useState(null);
   const [cardModal, setCardModal] = useState(null); // id товара для окна «Задачи по карточке»
-  const [cardCalculator, setCardCalculator] = useState(null); // открыть карточку сразу на калькуляторе Ozon
+  const [cardCalculator, setCardCalculator] = useState(null); // мини-калькулятор Ozon {id, anchor}
   const [supplyMenu, setSupplyMenu] = useState(null); // выбор партии для добавления товара { productId, x, y }
   const [toast, setToast] = useState(null); // всплывающее подтверждение
   const [codeFilter, setCodeFilter] = useState("");
@@ -3249,7 +3250,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         )}
 
         {activeTab === "summary" && <SummaryTab products={products} wbOrders={wbOrders} way={wbWay} wayLoading={wayLoading} wayMsg={wayMsg} onRefreshWay={fetchWbWay} oz={ozData} ozAd={ozAd} ozReady={!!(ozCfg && ozCfg.clientId && ozCfg.apiKey)} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} />}
-        {activeTab === "rnp" && <RnpOverview ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={(id) => setCardModal(id)} onOpenCalculator={(id) => { setCardCalculator(id); setCardModal(id); }} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
+        {activeTab === "rnp" && <RnpOverview ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={(id) => setCardModal(id)} onOpenCalculator={(id, anchor) => setCardCalculator(previous => previous?.id === id ? null : {id, anchor})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
 
         {activeTab === "strategy" && blockEl("strategy")}
 
@@ -3367,13 +3368,17 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         />
       )}
 
+      {activeTab === "rnp" && cardCalculator && (() => {
+        const product = products.find(p => p.id === cardCalculator.id);
+        return product ? <OzonMiniCalculator key={project + ":" + product.id} project={project} product={withConst(product)} anchor={cardCalculator.anchor} onClose={() => setCardCalculator(null)} /> : null;
+      })()}
+
       {cardModal && (() => {
         const cp = products.find((x) => x.id === cardModal);
         if (!cp) return null;
         return (
           <CardTasksModal
-            key={cp.id + (cardCalculator === cp.id ? ":ozon-calculator" : ":card")}
-            initialCalculatorMarketplace={cardCalculator === cp.id ? "oz" : null}
+            key={cp.id}
             project={project}
             msData={msData} msReady={!!(msCfg && msCfg.token)} msLoading={msLoading} onFetchMs={() => { fetchMs(); }} ozStockData={ozData} wbWayData={wbWay}
             product={withConst(cp)}
@@ -3425,7 +3430,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             wbLoading={wbLoading}
             wbProgress={wbProgress}
             onFetchWb={fetchWbOrders}
-            onClose={() => { setCardModal(null); setCardCalculator(null); }}
+            onClose={() => setCardModal(null)}
           />
         );
       })()}
@@ -7044,7 +7049,7 @@ function stockSrc(product, msData, ozStockData, wbWayData) {
   return { pc, msRows, ms, wb, oz, all: ms + wb + oz, hasMs: msRows.length > 0, hasWb: !!wbw, hasOz: !!(ozStockData && ozStockData.stock) };
 }
 
-function CardTasksModal({ project, product, initialCalculatorMarketplace = null, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSetCompetitors, onSetSeasonality, analyticsCriteria = [], onSetCriteria, onSetAnalytics, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, subjects = [], unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalComponents, onCalBuffer, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onSetRnpBudget, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, onClose }) {
+function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSetCompetitors, onSetSeasonality, analyticsCriteria = [], onSetCriteria, onSetAnalytics, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, subjects = [], unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalComponents, onCalBuffer, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onSetRnpBudget, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, onClose }) {
   const [statusOpen, setStatusOpen] = useState(false);
   const [wbEdit, setWbEdit] = useState(false);
   const [ratesEdit, setRatesEdit] = useState(false);
@@ -7063,9 +7068,7 @@ function CardTasksModal({ project, product, initialCalculatorMarketplace = null,
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [fullBlock, setFullBlock] = useState(null); // "promo" | "purchase" | "analytics" — раскрытый на весь экран блок
   const [calBlockOpen, setCalBlockOpen] = useState(false);
-  const [unitOpen, setUnitOpen] = useState(!!initialCalculatorMarketplace);
-  const calculatorRef = useRef(null);
-  useEffect(() => { if (initialCalculatorMarketplace) calculatorRef.current?.scrollIntoView({ block: "start" }); }, [initialCalculatorMarketplace]);
+  const [unitOpen, setUnitOpen] = useState(false);
   const [promoOpen, setPromoOpen] = useState(false);
   const [promoView, setPromoView] = useState("gantt"); // gantt | cal
   const [promoDay, setPromoDay] = useState(null); // открытый день в календаре продвижения
@@ -7102,7 +7105,7 @@ function CardTasksModal({ project, product, initialCalculatorMarketplace = null,
   const puLotRub = !isNaN(puRubPerUnit) && !isNaN(puQty) ? puRubPerUnit * puQty : NaN;
   const puLotCny = !isNaN(puPriceCny) && !isNaN(puQty) ? puPriceCny * puQty : NaN;
   const yuan = (n) => (isNaN(n) ? "—" : Math.round(n * 100) / 100 === Math.round(n) ? Math.round(n).toLocaleString("ru-RU") + " ¥" : (Math.round(n * 100) / 100).toLocaleString("ru-RU") + " ¥");
-  const [mp, setMp] = useState(initialCalculatorMarketplace || "wb"); // маркетплейс для юнит-экономики: wb | oz | ym
+  const [mp, setMp] = useState("wb"); // маркетплейс для юнит-экономики: wb | oz | ym
   const [ozCommission, setOzCommission] = useState(null);
   const [ozCommissionError, setOzCommissionError] = useState("");
   const [ozCommissionLoading, setOzCommissionLoading] = useState(false);
@@ -7472,7 +7475,7 @@ function CardTasksModal({ project, product, initialCalculatorMarketplace = null,
           <div className="min-w-0 flex-1 space-y-5">
 
             {/* Юнит-экономика — раскрывающийся редактируемый дашборд */}
-            <section ref={calculatorRef} className="rounded-2xl border border-neutral-200 bg-white p-4">
+            <section className="rounded-2xl border border-neutral-200 bg-white p-4">
               <div className="mb-3 flex items-center gap-2">
                 <button onClick={() => setUnitOpen((v) => !v)} className="flex items-center gap-1.5 text-left">
                   {unitOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
@@ -11216,7 +11219,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                               </button>
                               {marketplace === "ozon" && <div className="mt-2 flex items-center gap-1.5">
                                 <button onClick={() => setFocusId(f => f === p.id ? null : p.id)} aria-label={focusId === p.id ? "Выйти из фокуса" : "Фокус на этом товаре"} aria-pressed={focusId === p.id} title={focusId === p.id ? "Выйти из фокуса" : "Фокус на этом товаре"} className={"flex h-6 w-6 items-center justify-center rounded-md transition " + (focusId === p.id ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]")}><Focus size={14} /></button>
-                                <button onClick={() => onOpenCalculator && onOpenCalculator(p.id)} aria-label="Калькулятор Ozon" title="Калькулятор Ozon" className="flex h-6 w-6 items-center justify-center rounded-md bg-[#EDF0F4] text-[#636877] transition hover:bg-[#E0E3EA]"><Calculator size={14} /></button>
+                                <button onClick={(event) => onOpenCalculator && onOpenCalculator(p.id, event.currentTarget)} aria-label="Калькулятор Ozon" title="Калькулятор Ozon" className="flex h-6 w-6 items-center justify-center rounded-md bg-[#EDF0F4] text-[#636877] transition hover:bg-[#E0E3EA]"><Calculator size={14} /></button>
                               </div>}
                             </div>
                             {marketplace !== "ozon" && <button onClick={() => setFocusId((f) => (f === p.id ? null : p.id))} title={focusId === p.id ? "Выйти из фокуса" : "Фокус на этом товаре"} className={"absolute right-1.5 top-1.5 flex h-[18px] w-[18px] items-center justify-center rounded-[5px] transition " + (focusId === p.id ? "bg-neutral-900 text-white opacity-100" : "text-neutral-400 opacity-0 hover:text-neutral-800 group-hover/foc:opacity-100")}><Focus size={14} /></button>}
