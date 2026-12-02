@@ -1158,6 +1158,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const [purchActiveId, setPurchActiveId] = useState(null); // id открытой партии закупки (для экспорта)
   const [ganttModal, setGanttModal] = useState(null);
   const [cardModal, setCardModal] = useState(null); // id товара для окна «Задачи по карточке»
+  const [cardUnitOpen, setCardUnitOpen] = useState(false);
   const [cardCalculator, setCardCalculator] = useState(null); // мини-калькулятор Ozon {id, anchor}
   const [supplyMenu, setSupplyMenu] = useState(null); // выбор партии для добавления товара { productId, x, y }
   const [toast, setToast] = useState(null); // всплывающее подтверждение
@@ -3250,7 +3251,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         )}
 
         {activeTab === "summary" && <SummaryTab products={products} wbOrders={wbOrders} way={wbWay} wayLoading={wayLoading} wayMsg={wayMsg} onRefreshWay={fetchWbWay} oz={ozData} ozAd={ozAd} ozReady={!!(ozCfg && ozCfg.clientId && ozCfg.apiKey)} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} />}
-        {activeTab === "rnp" && <RnpOverview ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={(id) => setCardModal(id)} onOpenCalculator={(id, anchor) => setCardCalculator(previous => previous?.id === id ? null : {id, anchor})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
+        {activeTab === "rnp" && <RnpOverview ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={(id, options) => { setCardUnitOpen(!!options?.unit); setCardModal(id); }} onOpenCalculator={(id, anchor) => setCardCalculator(previous => previous?.id === id ? null : {id, anchor})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
 
         {activeTab === "strategy" && blockEl("strategy")}
 
@@ -3378,7 +3379,8 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         if (!cp) return null;
         return (
           <CardTasksModal
-            key={cp.id}
+            key={cp.id + ":" + cardUnitOpen}
+            initialUnitOpen={cardUnitOpen}
             project={project}
             msData={msData} msReady={!!(msCfg && msCfg.token)} msLoading={msLoading} onFetchMs={() => { fetchMs(); }} ozStockData={ozData} wbWayData={wbWay}
             product={withConst(cp)}
@@ -3430,7 +3432,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             wbLoading={wbLoading}
             wbProgress={wbProgress}
             onFetchWb={fetchWbOrders}
-            onClose={() => setCardModal(null)}
+            onClose={() => { setCardModal(null); setCardUnitOpen(false); }}
           />
         );
       })()}
@@ -7055,12 +7057,18 @@ const CARD_DASHBOARDS = [
   ["analytics", "АНАЛИТИКА"], ["sizes", "РАЗМЕРЫ"], ["stock", "ОСТАТКИ"],
 ];
 
-function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSetCompetitors, onSetSeasonality, analyticsCriteria = [], onSetCriteria, onSetAnalytics, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, subjects = [], unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalComponents, onCalBuffer, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onSetRnpBudget, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, onClose }) {
+function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSetCompetitors, onSetSeasonality, analyticsCriteria = [], onSetCriteria, onSetAnalytics, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, subjects = [], unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalComponents, onCalBuffer, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onSetRnpBudget, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, onClose, initialUnitOpen = false }) {
   const [dashboardMenuOpen, setDashboardMenuOpen] = useState(false);
+  const [requestedUnitVisible, setRequestedUnitVisible] = useState(initialUnitOpen);
   const [dashboardPreferences, setDashboardPreferences] = useState(() => ({[project]: lsGet(project + ":cardDashboards.v1", {})}));
   const dashboardMenuRef = useRef(null), dashboardButtonRef = useRef(null);
   const hiddenDashboards = dashboardPreferences[project] || lsGet(project + ":cardDashboards.v1", {});
-  const dashboardVisible = id => hiddenDashboards?.[id] !== true;
+  const dashboardVisible = id => (id === "unit" && requestedUnitVisible) || hiddenDashboards?.[id] !== true;
+  const toggleDashboard = id => {
+    const hide = dashboardVisible(id);
+    if (id === "unit") setRequestedUnitVisible(false);
+    setDashboardPreferences(previous => ({...previous,[project]:{...(previous[project] || hiddenDashboards),[id]:hide}}));
+  };
   const visibleDashboards = CARD_DASHBOARDS.filter(([id]) => dashboardVisible(id));
   const rightDashboardsVisible = visibleDashboards.some(([id]) => id !== "tasks");
   const tileDashboardsVisible = visibleDashboards.some(([id]) => !["tasks", "unit"].includes(id));
@@ -7090,7 +7098,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [fullBlock, setFullBlock] = useState(null); // "promo" | "purchase" | "analytics" — раскрытый на весь экран блок
   const [calBlockOpen, setCalBlockOpen] = useState(false);
-  const [unitOpen, setUnitOpen] = useState(false);
+  const [unitOpen, setUnitOpen] = useState(initialUnitOpen);
   const [promoOpen, setPromoOpen] = useState(false);
   const [promoView, setPromoView] = useState("gantt"); // gantt | cal
   const [promoDay, setPromoDay] = useState(null); // открытый день в календаре продвижения
@@ -7448,7 +7456,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
           {dashboardMenuOpen && <div role="dialog" aria-label="Отображение дашбордов" className="absolute right-0 top-full z-[80] mt-2 max-h-[70vh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-[#CBCFD8] bg-white p-3.5 text-[#636877] shadow-xl">
             <div className="mb-1 flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-[#1E2023]">Дашборды <span className="ml-1 text-xs text-[#959DAD]">{visibleDashboards.length}</span></h3><button type="button" onClick={() => {setDashboardMenuOpen(false);dashboardButtonRef.current?.focus();}} aria-label="Закрыть настройки дашбордов" className="flex h-6 w-6 items-center justify-center rounded-md text-[#959DAD] hover:bg-[#EDF0F4] hover:text-[#636877]"><X size={14} /></button></div>
             <div className="mb-2 text-[11px] text-[#959DAD]">Для всех товаров проекта в этом браузере</div>
-            {CARD_DASHBOARDS.map(([id,label]) => <button key={id} type="button" role="switch" aria-checked={dashboardVisible(id)} onClick={() => setDashboardPreferences(previous => ({...previous,[project]:{...(previous[project] || hiddenDashboards),[id]:dashboardVisible(id)}}))} className="flex min-h-9 w-full items-center justify-between gap-3 rounded-lg px-1 text-left text-sm font-semibold hover:bg-[#F6F7F9]"><span>{label}</span><span aria-hidden="true" className={"relative h-[18px] w-8 shrink-0 rounded-full " + (dashboardVisible(id) ? "bg-[#1E2023]" : "bg-[#CBCFD8]")}><span className={"absolute top-0.5 h-[14px] w-[14px] rounded-full bg-white transition-all " + (dashboardVisible(id) ? "left-[16px]" : "left-0.5")} /></span></button>)}
+            {CARD_DASHBOARDS.map(([id,label]) => <button key={id} type="button" role="switch" aria-checked={dashboardVisible(id)} onClick={() => toggleDashboard(id)} className="flex min-h-9 w-full items-center justify-between gap-3 rounded-lg px-1 text-left text-sm font-semibold hover:bg-[#F6F7F9]"><span>{label}</span><span aria-hidden="true" className={"relative h-[18px] w-8 shrink-0 rounded-full " + (dashboardVisible(id) ? "bg-[#1E2023]" : "bg-[#CBCFD8]")}><span className={"absolute top-0.5 h-[14px] w-[14px] rounded-full bg-white transition-all " + (dashboardVisible(id) ? "left-[16px]" : "left-0.5")} /></span></button>)}
           </div>}
         </div>
         <button onClick={onClose} className="rounded-lg shrink-0 self-start p-2 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700" title="Закрыть"><X size={20} /></button>
@@ -11250,18 +11258,18 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                       <>
                         <td rowSpan={trs.length} style={{ ...stk(0, W_P, "#fff", 2), borderBottom: "1px solid #E0E3EA", borderRight: "1px solid #E0E3EA", verticalAlign: "middle", padding: 0 }}>
                           <div className="group/foc relative flex items-center gap-2 px-2 py-2">
-                            {p.image && <RnpProductImage src={p.image} onOpen={() => onOpen && onOpen(p.id)} matchSummary={marketplace === "ozon"} />}
+                            {p.image && <RnpProductImage src={p.image} onOpen={() => onOpen && onOpen(p.id)} matchSummary />}
                             <div className="min-w-0 flex-1 px-0.5 py-2">
                               <button onClick={() => onOpen && onOpen(p.id)} className="flex w-full min-w-0 flex-col gap-1 text-left" title="Открыть карточку">
                                 <span className="text-xs font-semibold text-[#959DAD]">{p.code || "—"}</span>
                                 <span className="line-clamp-3 text-[13px] font-semibold leading-tight text-[#1E2023]">{p.name || "Без названия"}</span>
                               </button>
-                              {marketplace === "ozon" && <div className="mt-2 flex items-center gap-1.5">
+                              <div className="mt-2 flex items-center gap-1.5">
                                 <button onClick={() => setFocusId(f => f === p.id ? null : p.id)} aria-label={focusId === p.id ? "Выйти из фокуса" : "Фокус на этом товаре"} aria-pressed={focusId === p.id} title={focusId === p.id ? "Выйти из фокуса" : "Фокус на этом товаре"} className={"flex h-6 w-6 items-center justify-center rounded-md transition " + (focusId === p.id ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]")}><Focus size={14} /></button>
-                                <button onClick={(event) => onOpenCalculator && onOpenCalculator(p.id, event.currentTarget)} aria-label="Калькулятор Ozon" title="Калькулятор Ozon" className="flex h-6 w-6 items-center justify-center rounded-md bg-[#EDF0F4] text-[#636877] transition hover:bg-[#E0E3EA]"><Calculator size={14} /></button>
-                              </div>}
+                                <button onClick={(event) => marketplace === "ozon" ? onOpenCalculator?.(p.id, event.currentTarget) : onOpen?.(p.id, {unit: true})} aria-label={marketplace === "ozon" ? "Калькулятор Ozon" : "Калькулятор Wildberries"} title={marketplace === "ozon" ? "Калькулятор Ozon" : "Калькулятор Wildberries"} className="flex h-6 w-6 items-center justify-center rounded-md bg-[#EDF0F4] text-[#636877] transition hover:bg-[#E0E3EA]"><Calculator size={14} /></button>
+                              </div>
                             </div>
-                            {marketplace !== "ozon" && <button onClick={() => setFocusId((f) => (f === p.id ? null : p.id))} title={focusId === p.id ? "Выйти из фокуса" : "Фокус на этом товаре"} className={"absolute right-1.5 top-1.5 flex h-[18px] w-[18px] items-center justify-center rounded-[5px] transition " + (focusId === p.id ? "bg-neutral-900 text-white opacity-100" : "text-neutral-400 opacity-0 hover:text-neutral-800 group-hover/foc:opacity-100")}><Focus size={14} /></button>}
+
                           </div>
                         </td>
                         <td rowSpan={trs.length} style={{ ...stk(W_P, W_F, "#fff", 2), display: showFund ? undefined : "none", borderBottom: "1px solid #E0E3EA", borderRight: "1px solid #E0E3EA", verticalAlign: "middle", padding: "0 6px" }}>
