@@ -71,5 +71,5 @@ test('API отдаёт только свой проект и допустимы�
 
 test('Пустые необязательные поля используют те же значения по умолчанию, что калькулятор',()=>{
  const f=fixture();Object.assign(f.params.items[code],{acquiringOz:'',taxRateOz:'',brandPromotionOz:'',starsOz:'',packagingOz:''});
- const x=forecastDay(f).items[code];assert.equal(x.inputs.acquiringOz,1);assert.equal(x.inputs.taxRateOz,0);assert.equal(x.roi,55);
+ const x=forecastDay(f).items[code];assert.equal(x.inputs.acquiringOz,1);assert.equal(x.inputs.taxRateOz,0);assert.ok(Math.abs(x.roi-55)<1e-10);
 });
