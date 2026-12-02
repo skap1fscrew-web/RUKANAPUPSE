@@ -10,7 +10,7 @@ const date=day=>day?day.slice(8,10)+'.'+day.slice(5,7):'';
 const inputValue=n=>n==null?'':String(Math.round(n*100)/100);
 
 export default function OzonMiniCalculator({project,product,anchor,onClose}) {
- const [draft,setDraft]=useState(()=>({...product,cost:'',sppOz:'',drrOz:'',logisticsManualOz:'',ozLogisticsMode:'manual'}));
+ const [draft,setDraft]=useState(()=>({...product,priceOz:'',cost:'',sppOz:'',drrOz:'',logisticsManualOz:'',ozLogisticsMode:'manual'}));
  const [context,setContext]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
  const [commission,setCommission]=useState(null),[commissionError,setCommissionError]=useState('');
  const [details,setDetails]=useState(false),[position,setPosition]=useState({left:8,top:8,maxHeight:600,width:420});
@@ -24,7 +24,7 @@ export default function OzonMiniCalculator({project,product,anchor,onClose}) {
    .then(data=>{if(controller.signal.aborted)return;setContext(data);setDraft(previous=>{
     const next={...previous};
     for(const [field,key] of [['cost','cost'],['sppOz','spp'],['drrOz','drr'],['logisticsManualOz','logistics']])if(!dirty.current.has(field)&&data[key]?.value!=null)next[field]=inputValue(data[key].value);
-    if(!dirty.current.has('priceOz')&&!String(next.priceOz??'').trim()&&data.price?.value!=null)next.priceOz=inputValue(data.price.value);
+    if(!dirty.current.has('priceOz')&&data.price?.value!=null)next.priceOz=inputValue(data.price.value);
     return next;
    });})
    .catch(err=>{if(!controller.signal.aborted)setError(err.message);})
@@ -62,11 +62,19 @@ export default function OzonMiniCalculator({project,product,anchor,onClose}) {
   if(dirty.current.has(field))return 'Вручную';
   if(loading)return 'Загрузка…';
   const item=context?.[key];
+  if(key==='price'&&item?.min!==item?.max&&item?.day&&item?.value==null)return `${date(item.day)} · разные цены`;
   if(item?.value==null)return 'Нет данных';
+  if(key==='price')return date(item.day);
   if(key==='cost')return `${date(item.day)}${item.uncertain?' · предварительно':''}`;
   return `${item.days}/14 дн.`;
  };
  const sourceTitle=key=>{
+  if(key==='price'){
+   const item=context?.price;
+   if(item?.min!==item?.max&&item?.day&&item?.value==null)return `Снимок ${item.day}: у вариантов разные цены до СПП (${rub(item.min)}–${rub(item.max)}). Укажите цену для расчёта вручную.`;
+   if(item?.value==null)return 'Нет сохранённой цены до СПП. Можно ввести вручную.';
+   return item.source==='snapshot'?`Последняя цена до СПП из снимка Ozon за ${item.day}. Получено ${new Date(item.capturedAt).toLocaleString('ru-RU')}.`:`Последняя цена до СПП в РНП за ${item.day}: ${rub(item.orderSum)} / ${item.orders} единиц.`;
+  }
   const item=context?.[key];if(!item||item.value==null)return `Нет достаточных сохранённых данных${period?' за '+period:''}. Можно ввести вручную.`;
   if(key==='cost')return `${item.source||'Последняя себестоимость РНП'}. Дата ${item.day}. ${item.uncertain?'Предварительная себестоимость.':''}`;
   if(key==='logistics')return `${period}: ${rub(item.expenseCents/100)} / ${item.units} единиц. ${item.days} дней с начислениями. Прямая и обратная логистика уже учтены; процент выкупа повторно не применяется.`;
@@ -82,9 +90,9 @@ export default function OzonMiniCalculator({project,product,anchor,onClose}) {
  return createPortal(<section ref={panel} className="oz-mini" role="dialog" aria-label={`Калькулятор Ozon · ${product.code}`} style={position}>
   <header className="oz-mini-head"><h3>Калькулятор Ozon</h3><button className="oz-mini-icon" aria-label="Закрыть калькулятор" onClick={close}><X size={14}/></button></header>
   <div className="oz-mini-sub" title={product.name}>{product.code} · {product.name}</div>
-  <div className="oz-mini-period">{loading?'Загружаем данные РНП…':error||`Авто из РНП · ${period} · без текущего дня`}</div>
+  <div className="oz-mini-period">{loading?'Загружаем данные РНП…':error||`Средние из РНП · ${period} · без текущего дня`}</div>
   <div className="oz-mini-grid">
-   {field('Цена','priceOz','₽')}
+   {field('Цена','priceOz','₽','price')}
    <label className="oz-mini-label"><span>После СПП</span><output>{String(draft.sppOz).trim()?rub(calc.afterSpp):'—'}</output></label>
    {field('СПП','sppOz','%','spp')}{field('ДРР','drrOz','%','drr')}
    <div className="oz-mini-full">{field('Себестоимость','cost','₽','cost')}</div>
