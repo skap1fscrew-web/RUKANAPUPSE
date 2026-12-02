@@ -11148,6 +11148,31 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const list = grouping ? activeGroup.ids.map(id => productsById.get(id)) : filteredProducts;
   const marketplaceLabel = {wb: "ВБ", ozon: "Ozon", ym: "ЯМ"}[marketplace];
   const groupDateLabel = new Date(groupDay + "T12:00:00").toLocaleDateString("ru-RU", {day: "numeric", month: "short"});
+  const marketplaceFilterHint = [
+    "Данные выбранного кабинета",
+    availability?.checkedAt ? `обновлено ${new Date(availability.checkedAt).toLocaleString("ru-RU")}` : "загрузка",
+    availability?.stockCapturedAt && `остатки WB на ${new Date(availability.stockCapturedAt).toLocaleString("ru-RU")}`,
+    availability?.error && "обновление временно недоступно, показаны сохранённые данные",
+    availability?.definition,
+  ].filter(Boolean).join(" · ");
+  const groupFilters = !singleProduct && groupsOpen ? [
+    {
+      label: "Закупка", value: pur, onChange: setPur, allValue: "",
+      options: purchaseBatches.filter(batch => batch && !batch.deletedAt).map(batch => [batch.id, batch.name || "Без названия"]),
+    },
+    {
+      label: "Статус", value: st, onChange: setSt, allValue: "",
+      options: statuses.map(status => [status.name, status.name]),
+    },
+    {
+      label: "На маркетплейсе", value: saleFilter, allValue: "all", hint: marketplaceFilterHint,
+      options: [["sale", "В продаже"], ["off", "Не в продаже"], ["unknown", "Статус неизвестен"]],
+      onChange: value => {
+        setSaleFilters(previous => ({...previous, [saleScope]: value}));
+        lsSet(saleScope + ":rnp.saleFilter", value);
+      },
+    },
+  ] : [];
   const rub = (n) => Math.round(n).toLocaleString("ru-RU");
   const cellTxt = (t, v) => { if (!v) return ""; if (t.kind === "wbOrders") return rnpWbFmt(t, v.count); if (t.kind === "checkbox" || t.kind === "rangeTask") return t.kind === "checkbox" ? "✓" : ""; return v.cost > 0 ? (v.cost >= 10000 ? (Math.round(v.cost / 100) / 10).toLocaleString("ru-RU") + " т" : rub(v.cost)) : (v.count ? String(v.count) : ""); };
   // итого по дням (по показанным товарам)
@@ -11201,31 +11226,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
             </div></>);
         })()}
         <span className="ml-auto" />
-        {!singleProduct && <><div className="relative">
-          <Box size={14} className={"pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 " + (pur ? "text-orange-600" : "text-neutral-400")} />
-          <select value={pur} onChange={(e) => setPur(e.target.value)} title="Показать только товары выбранной закупки" className={"h-[28.8px] max-w-[210px] cursor-pointer appearance-none rounded-lg border pl-8 pr-7 text-xs font-semibold focus:outline-none " + (pur ? "border-orange-300 bg-orange-50 text-orange-700" : "border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50")}>
-            <option value="">Закупка: все</option>
-            {(purchaseBatches || []).filter((x) => x && !x.deletedAt).map((x) => <option key={x.id} value={x.id}>{x.name || "Без названия"}</option>)}
-          </select>
-          <ChevronDown size={13} className={"pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 " + (pur ? "text-orange-600" : "text-neutral-400")} />
-        </div>
-        <div className="relative">
-          <select value={st} onChange={(e) => setSt(e.target.value)} className={"h-[28.8px] cursor-pointer appearance-none rounded-lg border pl-2.5 pr-7 text-xs font-semibold focus:outline-none " + (st ? "border-orange-300 bg-orange-50 text-orange-700" : "border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50")}>
-            <option value="">Статус: все</option>
-            {statuses.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
-          </select>
-          <ChevronDown size={13} className={"pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 " + (st ? "text-orange-600" : "text-neutral-400")} />
-        </div>
-        <div className="relative">
-          <select aria-label="Товары на выбранном маркетплейсе" value={saleFilter} onChange={e=>{const value=e.target.value;setSaleFilters(prev=>({...prev,[saleScope]:value}));lsSet(saleScope+":rnp.saleFilter",value);}} title={"Данные выбранного кабинета"+(availability?.checkedAt?" · обновлено "+new Date(availability.checkedAt).toLocaleString("ru-RU"):" · загрузка")+(availability?.stockCapturedAt?" · остатки WB на "+new Date(availability.stockCapturedAt).toLocaleString("ru-RU"):"")+(availability?.error?" · обновление временно недоступно; показаны сохранённые данные":"")+(availability?.definition?". "+availability.definition:"")} className={"h-[28.8px] cursor-pointer appearance-none rounded-lg border pl-2.5 pr-7 text-xs font-semibold focus:outline-none "+(saleFilter!=="all"?"border-neutral-300 bg-[#EDF0F4] text-[#1E2023]":"border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50")}>
-            <option value="all">На маркетплейсе: все</option>
-            <option value="sale">В продаже</option>
-            <option value="off">Не в продаже</option>
-            <option value="unknown">Статус неизвестен</option>
-          </select>
-          <ChevronDown size={13} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400" />
-        </div>
-        {searchOpen || q ? (
+        {!singleProduct && (searchOpen || q ? (
           <div className="inline-flex h-[28.8px] items-center gap-1.5 rounded-lg bg-[#EDF0F4] px-2.5" style={{ width: 190 }}>
             <Search size={14} className="shrink-0 text-neutral-400" />
             <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onBlur={() => { if (!q.trim()) setSearchOpen(false); }} onKeyDown={(e) => { if (e.key === "Escape") { setQ(""); setSearchOpen(false); } }} placeholder="Поиск по товару…" className="min-w-0 flex-1 border-0 bg-transparent p-0 text-xs text-neutral-800 outline-none placeholder:text-neutral-400" />
@@ -11233,8 +11234,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
           </div>
         ) : (
           <button onClick={() => setSearchOpen(true)} title="Поиск по товару" className="inline-flex h-[28.8px] w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200"><Search size={15} /></button>
-        )}
-        </>}
+        ))}
         {!singleProduct && !groupsOpen && <button type="button" aria-expanded={false} onClick={toggleGroups} className="inline-flex h-[28.8px] shrink-0 items-center gap-1.5 rounded-lg bg-[#EDF0F4] px-2.5 font-semibold text-[#636877] hover:bg-[#E0E3EA]"><PanelRightOpen size={15}/> Группы</button>}
         <div className="relative">
           <button onClick={() => setRowsOpen((o) => !o)} title="Настройка строк РНП" className={"flex h-[28.8px] w-8 items-center justify-center rounded-lg transition " + (rowsOpen ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200")}>
@@ -11466,7 +11466,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
         </RnpTableScroll>
       )}
     </div>
-    {!singleProduct && groupsOpen && <RnpProductGroups key={project} groups={groups} selected={activeGroup.id} marketplace={marketplaceLabel} date={groupDateLabel} custom={customGroup} onSelect={chooseGroup} onClose={toggleGroups} onSave={saveGroup}/>}
+    {!singleProduct && groupsOpen && <RnpProductGroups key={project} groups={groups} filters={groupFilters} selected={activeGroup.id} marketplace={marketplaceLabel} date={groupDateLabel} custom={customGroup} onSelect={chooseGroup} onClose={toggleGroups} onSave={saveGroup}/>}
     </div>
   );
 }

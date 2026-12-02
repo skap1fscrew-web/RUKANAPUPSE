@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {CircleHelp, Layers, ListFilter, Megaphone, Package, PanelRightClose, Plus, ShoppingBag, Star, Tag, TrendingDown, Warehouse} from 'lucide-react';
+import {ChevronDown, CircleHelp, Layers, ListFilter, Megaphone, Package, PanelRightClose, Plus, ShoppingBag, Star, Tag, TrendingDown, Warehouse} from 'lucide-react';
 import {RNP_GROUP_METRICS, validCustomGroup} from './lib/rnpGroups';
 
 const icons = {all: Layers, abc: Star, stock: Package, roi: TrendingDown, cover: Warehouse,
@@ -7,7 +7,7 @@ const icons = {all: Layers, abc: Star, stock: Package, roi: TrendingDown, cover:
 const defaultRule = {name: '', metric: 'roi', operator: 'lt', limit: 25};
 const field = 'mt-1 h-8 w-full min-w-0 rounded-lg border border-neutral-200 bg-white px-2 text-xs text-[#1E2023]';
 
-export default function RnpProductGroups({groups, selected, marketplace, date, custom, onSelect, onClose, onSave}) {
+export default function RnpProductGroups({groups, filters, selected, marketplace, date, custom, onSelect, onClose, onSave}) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(defaultRule);
   const patch = (key, value) => setDraft(previous => ({...previous, [key]: value}));
@@ -26,6 +26,21 @@ export default function RnpProductGroups({groups, selected, marketplace, date, c
     </div>
     <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
       <p className="px-2 pb-2 text-xs text-[#636877]">{marketplace} · по состоянию на {date}</p>
+      <div role="group" aria-label="Фильтры товаров" className="mb-2 grid gap-1.5 border-b border-[#E0E3EA] px-2 pb-3">
+        {filters.map(({label, value, allValue, options, onChange, hint}) => (
+          <label key={label} className="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-1 text-[11px] font-semibold text-[#636877]">
+            {label}
+            <span className="relative min-w-0">
+              <select value={value} onChange={event => onChange(event.target.value)} title={hint}
+                className={'h-[28.8px] w-full cursor-pointer appearance-none truncate rounded-lg border px-2 pr-6 text-xs font-semibold ' + (value === allValue ? 'border-neutral-200 bg-white' : 'border-[#CBCFD8] bg-[#EDF0F4] text-[#1E2023]')}>
+                <option value={allValue}>Все</option>
+                {options.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+              <ChevronDown size={12} aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2"/>
+            </span>
+          </label>
+        ))}
+      </div>
       {groups.map(group => {
         const Icon = icons[group.icon];
         const active = selected === group.id;
