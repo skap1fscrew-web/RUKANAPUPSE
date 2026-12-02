@@ -1,3 +1,4 @@
+import YandexMiniCalculator from './YandexMiniCalculator';
 import { wbEconomics, wbOrderMetric } from "./lib/wbEconomics";
 import WbMiniCalculator from "./WbMiniCalculator";
 import { ozonEconomics } from "./lib/ozonEconomics";
@@ -3292,7 +3293,8 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
       {activeTab === "rnp" && cardCalculator && (() => {
         const product = products.find(p => p.id === cardCalculator.id);
         if (!product) return null;
-        const CalculatorPanel = cardCalculator.marketplace === "wb" ? WbMiniCalculator : OzonMiniCalculator;
+        if(cardCalculator.marketplace === "ym" && project !== "droprise")return null;
+        const CalculatorPanel = cardCalculator.marketplace === "ym" ? YandexMiniCalculator : cardCalculator.marketplace === "wb" ? WbMiniCalculator : OzonMiniCalculator;
         return <CalculatorPanel key={project + ":" + product.id + ":" + cardCalculator.marketplace} project={project} product={withConst(product)} anchor={cardCalculator.anchor} onClose={() => setCardCalculator(null)} />;
       })()}
 
@@ -10895,8 +10897,9 @@ function RnpProductImage({ src, onOpen, matchSummary }) {
 }
 
 function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, purchaseBatches = [], onOpen, onOpenCalculator, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds }) {
-  const [marketplace, setMarketplace] = useState(() => lsGet(project + ":rnp.marketplace", "wb") === "ozon" ? "ozon" : "wb");
+  const [marketplace, setMarketplace] = useState(() => ((project === "droprise" ? ["wb","ozon","ym"] : ["wb","ozon"]).includes(lsGet(project + ":rnp.marketplace", "wb")) ? lsGet(project + ":rnp.marketplace", "wb") : "wb"));
   useEffect(() => lsSet(project + ":rnp.marketplace", marketplace), [project, marketplace]);
+  useLayoutEffect(()=>{if(project!=="droprise"&&marketplace==="ym")setMarketplace("wb");},[project,marketplace]);
   const tableScrollRef = useRef(null);
   const savedScrollRef = useRef({ top: 0, left: 0 });
   const switchMarketplace = (id) => {
@@ -10910,14 +10913,12 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const SPAN = 14;
   const [endOff, setEndOff] = useState(0); // сдвиг конца периода от сегодня, дней
   const [fundColumns, setFundColumns] = useState(() => ({droprise: lsGet("droprise:rnp.showFund", false), melori: lsGet("melori:rnp.showFund", true)}));
-  const showFund = fundColumns[project] ?? true;
+  const showFund = marketplace === "ym" ? false : fundColumns[project] ?? true;
   const [rows, setRows] = useState(() => [...new Set(lsGet("rnp.ovRows.v6", [...lsGet("rnp.ovRows.v5", [...lsGet("rnp.ovRows.v4", [...lsGet("rnp.ovRows.v3", [...lsGet("rnp.ovRows.v2", [...lsGet("rnp.ovRows", RNP_OV_DEFAULT_ROWS), "stock"]), "ownStock"]), "logistics"]), "redemptionForecast"]), "inventoryCost"]))]);
   const [marketAvailability,setMarketAvailability]=useState({});
   const [saleFilters,setSaleFilters]=useState({});
   const saleScope=project+":"+marketplace;
   const saleFilter=saleFilters[saleScope]??lsGet(saleScope+":rnp.saleFilter","all");
-  const availability=marketAvailability.project===project?marketAvailability.data?.[marketplace]:null;
-  const saleState=p=>availability?.items?.[p.code]?.state||"unknown";
   useEffect(()=>{
     const controller=new AbortController();
     const load=()=>fetch(`/api/market-availability?${new URLSearchParams({project})}`,{credentials:"include",signal:controller.signal}).then(async r=>{if(!r.ok)throw Error("availability");return r.json();}).then(data=>setMarketAvailability({project,data})).catch(()=>{});
@@ -10954,12 +10955,22 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
     setStockError("");
     const load = (source) => fetch(`/api/stock-history?${new URLSearchParams({project, marketplace: source, from: iso(start), to: iso(end)})}`, {credentials: "include", signal: controller.signal})
       .then(async (response) => { const data = await response.json(); if (!response.ok) throw new Error(data.error || "Не удалось загрузить историю остатков"); return data; });
-    const marketRequest = load(marketplace);
+    const marketRequest = load(marketplace === "ym" ? "ozon" : marketplace);
     Promise.all([marketRequest, marketplace === "ozon" ? marketRequest : load("ozon")])
       .then(([data, own]) => setStockHistory({scope: stockScope, days: data.days || {}, ownDays: own.days || {}, priceDays: data.priceDays || {}, logisticsDays: data.logisticsDays || {}}))
       .catch((error) => { if (error.name !== "AbortError") setStockError("История остатков временно недоступна"); });
     return () => controller.abort();
   }, [stockScope]);
+  const [ymHistory,setYmHistory]=useState({});
+  const ymScope=stockScope+":"+redemptionWindow;
+  useEffect(()=>{
+    if(project!=="droprise"||marketplace!=="ym")return;
+    const controller=new AbortController();const load=()=>fetch(`/api/yandex-rnp?${new URLSearchParams({project,from:iso(start),to:iso(end),window:String(redemptionWindow)})}`,{credentials:"include",signal:controller.signal}).then(async r=>{if(!r.ok)throw Error("ЯМ history");return r.json();}).then(data=>{if(!controller.signal.aborted)setYmHistory({scope:ymScope,...data});}).catch(()=>{});
+    void load();const timer=setInterval(load,60000);return()=>{controller.abort();clearInterval(timer);};
+  },[ymScope]);
+  const ymDay=day=>project==="droprise"&&ymHistory.scope===ymScope&&day<=todayISO?ymHistory.days?.[day]:null;
+  const availability=marketplace==="ym"?(ymHistory.scope===ymScope?ymHistory.catalogue:null):marketAvailability.project===project?marketAvailability.data?.[marketplace]:null;
+  const saleState=p=>availability?.items?.[p.code]?.state||(marketplace==="ym"&&availability?"off":"unknown");
   const [wbHistory,setWbHistory]=useState({});
   const wbScope=stockScope+":"+redemptionWindow;
   useEffect(()=>{
@@ -11028,7 +11039,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   useEffect(()=>{if(!lsGet("rnp.adFunnelRowsAdded",false)){setRows(previous=>[...previous,...["adViews","adClicks","adCtr"].filter(id=>!previous.includes(id))]);lsSet("rnp.adFunnelRowsAdded",true);}},[]);
   const changeRows = setRows;
   const shownTasks = availableTasks.filter((t) => selectedRows.includes(t.id));
-  const list = (products || []).filter((p) => p && !p.deletedAt && (marketplace === "ozon" || p.rnp))
+  const list = (products || []).filter((p) => p && !p.deletedAt && (marketplace !== "wb" || p.rnp))
     .filter((p) => saleFilter === "all" || saleState(p) === saleFilter)
     .filter((p) => !st || p.status === st)
     .filter((p) => { if (!pur) return true; const bt = (purchaseBatches || []).find((x) => x.id === pur); return !!bt && (bt.items || []).some((it) => it.productId === p.id); })
@@ -11043,7 +11054,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
     <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white text-[#1E2023]">
       <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-xs">
         <h2 className="mr-4 text-sm font-semibold text-[#1E2023]">РНП</h2>
-        <div role="group" aria-label="Площадка РНП" className="inline-flex h-[28.8px] items-stretch rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">{[["wb", "ВБ"], ["ozon", "Ozon"]].map(([id, label]) => <button key={id} aria-pressed={marketplace === id} onClick={() => switchMarketplace(id)} className="flex items-center rounded-md px-3 text-xs font-semibold transition" style={marketplace === id ? { background: id === "wb" ? "#74477F" : "#4C80BC", color: "white" } : { color: "#636877" }}>{label}</button>)}</div>
+        <div role="group" aria-label="Площадка РНП" className="inline-flex h-[28.8px] items-stretch rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">{[["wb", "ВБ"], ["ozon", "Ozon"],...(project === "droprise" ? [["ym","ЯМ"]] : [])].map(([id, label]) => <button key={id} aria-pressed={marketplace === id} onClick={() => switchMarketplace(id)} className="flex items-center rounded-md px-3 text-xs font-semibold transition" style={marketplace === id ? { background: id === "wb" ? "#74477F" : id === "ym" ? "#1E2023" : "#4C80BC", color: "white" } : { color: "#636877" }}>{label}</button>)}</div>
         <div className="inline-flex items-center gap-1 rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">
           <button onClick={() => setEndOff((o) => o - 7)} title="Неделей раньше" className="flex h-[25.2px] w-[25.2px] shrink-0 items-center justify-center rounded-md bg-white text-[#636877] transition hover:bg-neutral-50"><ChevronLeft size={16} /></button>
           <span className="flex h-[25.2px] items-center rounded-md px-2 text-xs font-semibold text-[#636877]">{fmtRange(start, end)}</span>
@@ -11125,12 +11136,12 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
           {rowsOpen && (<><div className="fixed inset-0 z-40" onClick={() => setRowsOpen(false)} />
             <div className="absolute right-0 z-50 mt-1.5 w-[250px] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xl">
               <div className="flex items-center gap-2 border-b border-neutral-100 px-3.5 py-2.5"><span className="text-[13px] font-bold text-neutral-800">Строки РНП</span><span className="rounded-full bg-neutral-100 px-1.5 text-[10px] font-bold text-neutral-500">{selectedRows.filter((id) => availableTasks.some((t) => t.id === id)).length}</span><button onClick={() => setRowsOpen(false)} className="ml-auto rounded-md p-0.5 text-neutral-400 hover:bg-neutral-100"><X size={14} /></button></div>
-              <div className="border-b border-neutral-100 px-3 py-2">
+              {marketplace!=="ym"&&<div className="border-b border-neutral-100 px-3 py-2">
                 <div className="mb-1 text-xs font-semibold text-[#636877]">Столбцы</div>
                 <button onClick={() => { const next = !showFund; setFundColumns(v => ({...v, [project]: next})); lsSet(project + ":rnp.showFund", next); }} className="flex w-full items-center justify-between py-1 text-xs font-semibold" aria-pressed={showFund}>
                   Фонд<span className="relative h-[18px] w-[32px] rounded-full" style={{background: showFund ? "#16a34a" : "#d4d4d8"}}><span className="absolute top-0.5 h-[14px] w-[14px] rounded-full bg-white" style={{left: showFund ? 16 : 2}} /></span>
                 </button>
-              </div>
+              </div>}
               <label className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-[#636877]">Прогноз выкупа<select aria-label="Период прогноза выкупа" value={redemptionWindow} onChange={(e) => setRedemptionWindow(Number(e.target.value))} className="rounded-md border-0 bg-[#EDF0F4] px-2 py-1"><option value={7}>7 дней</option><option value={28}>28 дней</option></select></label>
               <div className="max-h-[340px] overflow-auto p-1.5">
                 {availableTasks.map((t) => { const on = selectedRows.includes(t.id); return (
@@ -11163,7 +11174,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                     if (!node || !["orders", "orderSum", "internal", "drr", "priceDisc", "adViews"].includes(t?.id)) return;
                     const isAdvertising = ["internal", "drr", "adViews"].includes(t.id);
                     const isDiscount = t.id === "priceDisc";
-                    const counts = t.id === "adViews" ? dayList.map(d => marketplace === "wb" ? (wbDay(d.key)?.advertising?.complete ? Number(wbDay(d.key).advertising.items?.[p.wb]?.views)||0 : 0) : d.key <= todayISO && ozAd?.funnelMeta?.[d.key]?.complete ? Math.max(0, Number(ozAd?.funnel?.[d.key]?.[p.code]?.views) || 0) : 0) : dayList.map(d => Math.max(0, Number(isDiscount ? (marketplace === "ozon" ? buyerMetric(p,d.key).discount : wbOrderMetric(RNP_ORDSUM,p.wb,p.code,d.key).discount) : t.id === "drr" ? (marketplace === "ozon" ? (ozData?.dailyProducts?.[d.key]?.[p.code]?.orderSum > 0 && ozAd?.dailyProducts?.[d.key]?.[p.code] != null ? ozAd.dailyProducts[d.key][p.code] / ozData.dailyProducts[d.key][p.code].orderSum * 100 : 0) : rnpDayActivity(t, p, d.key, wbOrders)?.count) : isAdvertising ? (marketplace === "ozon" ? ozAd?.dailyProducts?.[d.key]?.[p.code] : rnpInternalDay(t,p,d.key)) : (marketplace === "ozon" ? ozData?.dailyProducts?.[d.key]?.[p.code]?.orders : rnpDayActivity({id: "orders", kind: "wbOrders"}, p, d.key, wbOrders)?.count)) || 0));
+                    const counts = marketplace === "ym" ? dayList.map(d=>{const x=ymDay(d.key)?.items?.[p.code];return Math.max(0,Number(t.id==="orders"?x?.orders:t.id==="orderSum"?x?.orderSum:t.id==="priceDisc"?x?.discount:null)||0);}) : t.id === "adViews" ? dayList.map(d => marketplace === "wb" ? (wbDay(d.key)?.advertising?.complete ? Number(wbDay(d.key).advertising.items?.[p.wb]?.views)||0 : 0) : d.key <= todayISO && ozAd?.funnelMeta?.[d.key]?.complete ? Math.max(0, Number(ozAd?.funnel?.[d.key]?.[p.code]?.views) || 0) : 0) : dayList.map(d => Math.max(0, Number(isDiscount ? (marketplace === "ozon" ? buyerMetric(p,d.key).discount : wbOrderMetric(RNP_ORDSUM,p.wb,p.code,d.key).discount) : t.id === "drr" ? (marketplace === "ozon" ? (ozData?.dailyProducts?.[d.key]?.[p.code]?.orderSum > 0 && ozAd?.dailyProducts?.[d.key]?.[p.code] != null ? ozAd.dailyProducts[d.key][p.code] / ozData.dailyProducts[d.key][p.code].orderSum * 100 : 0) : rnpDayActivity(t, p, d.key, wbOrders)?.count) : isAdvertising ? (marketplace === "ozon" ? ozAd?.dailyProducts?.[d.key]?.[p.code] : rnpInternalDay(t,p,d.key)) : (marketplace === "ozon" ? ozData?.dailyProducts?.[d.key]?.[p.code]?.orders : rnpDayActivity({id: "orders", kind: "wbOrders"}, p, d.key, wbOrders)?.count)) || 0));
                     const max = Math.max(0, ...counts);
                     const cells = Array.from(node.children).filter(cell => !cell.classList.contains("rnp-spacer")).slice(-dayList.length);
                     cells.forEach((cell, index) => {
@@ -11183,7 +11194,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                               </button>
                               <div className="mt-2 flex items-center gap-1.5">
                                 <button onClick={() => setFocusId(f => f === p.id ? null : p.id)} aria-label={focusId === p.id ? "Выйти из фокуса" : "Фокус на этом товаре"} aria-pressed={focusId === p.id} title={focusId === p.id ? "Выйти из фокуса" : "Фокус на этом товаре"} className={"flex h-6 w-6 items-center justify-center rounded-md transition " + (focusId === p.id ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]")}><Focus size={14} /></button>
-                                <button onClick={(event) => onOpenCalculator?.(p.id, event.currentTarget, marketplace)} aria-label={marketplace === "ozon" ? "Калькулятор Ozon" : "Калькулятор Wildberries"} title={marketplace === "ozon" ? "Калькулятор Ozon" : "Калькулятор Wildberries"} className="flex h-6 w-6 items-center justify-center rounded-md bg-[#EDF0F4] text-[#636877] transition hover:bg-[#E0E3EA]"><Calculator size={14} /></button>
+                                <button onClick={(event) => onOpenCalculator?.(p.id, event.currentTarget, marketplace)} aria-label={marketplace === "ym" ? "Калькулятор Яндекс Маркета" : marketplace === "ozon" ? "Калькулятор Ozon" : "Калькулятор Wildberries"} title={marketplace === "ym" ? "Калькулятор Яндекс Маркета" : marketplace === "ozon" ? "Калькулятор Ozon" : "Калькулятор Wildberries"} className="flex h-6 w-6 items-center justify-center rounded-md bg-[#EDF0F4] text-[#636877] transition hover:bg-[#E0E3EA]"><Calculator size={14} /></button>
                               </div>
                             </div>
 
@@ -11208,8 +11219,24 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                         </td>
                       </>
                     )}
-                    <td title={t?.id === "logistics" ? (() => { const values = dayList.map(d => marketplace === "wb" ? wbDay(d.key)?.finance?.items?.[p.wb]?.average : stockHistory.scope === stockScope ? stockHistory.logisticsDays?.[d.key]?.items?.[p.code]?.average : null).filter(v=>v!=null).map(Number).filter(v => Number.isFinite(v) && v > 0); return values.length ? `Средняя логистика за период: ${Math.round(values.reduce((a, b) => a + b, 0) / values.length)} ₽ (${values.length} дн.)` : "Нет данных о логистике за период"; })() : t?.id === "redemptionForecast" ? (() => { const values = dayList.map(d => marketplace === "wb" ? wbDay(d.key)?.forecast?.items?.[p.wb]?.percent : redemption.scope === redemptionScope ? redemption.days?.[d.key]?.items?.[p.code]?.percent : null).filter(v=>v!=null).map(Number).filter(v => Number.isFinite(v) && v >= 0); return values.length ? `Средний прогноз выкупа за период: ${Math.round(values.reduce((a, b) => a + b, 0) / values.length)}% (${values.length} дн.)` : "Нет прогноза выкупа за период"; })() : undefined} style={{ ...stk(W_P + W_F, W_L, "#fff", 2), padding: 0, fontWeight: 400, color: "#1E2023", fontSize: 12, whiteSpace: "nowrap", borderRight: "1px solid #E0E3EA", borderBottom: "1px solid #E0E3EA" }}>{t ? ((t.kind === "twoRow" || t.kind === "rangeTask") ? <button onClick={() => onOpenDB && onOpenDB(p.id, t)} title="Все записи по строке" className="h-full w-full px-3 text-left font-normal hover:bg-neutral-50 hover:text-neutral-900">{t.label}</button> : <span className="px-2.5">{t.label}</span>) : ""}</td>
+                    <td title={t?.id === "logistics" ? (() => { const values = dayList.map(d => marketplace === "ym" ? ymDay(d.key)?.items?.[p.code]?.logistics : marketplace === "wb" ? wbDay(d.key)?.finance?.items?.[p.wb]?.average : stockHistory.scope === stockScope ? stockHistory.logisticsDays?.[d.key]?.items?.[p.code]?.average : null).filter(v=>v!=null).map(Number).filter(v => Number.isFinite(v) && v > 0); return values.length ? `Средняя логистика за период: ${Math.round(values.reduce((a, b) => a + b, 0) / values.length)} ₽ (${values.length} дн.)` : "Нет данных о логистике за период"; })() : t?.id === "redemptionForecast" ? (() => { const values = dayList.map(d => marketplace === "ym" ? ymDay(d.key)?.forecast?.[p.code]?.percent : marketplace === "wb" ? wbDay(d.key)?.forecast?.items?.[p.wb]?.percent : redemption.scope === redemptionScope ? redemption.days?.[d.key]?.items?.[p.code]?.percent : null).filter(v=>v!=null).map(Number).filter(v => Number.isFinite(v) && v >= 0); return values.length ? `Средний прогноз выкупа за период: ${Math.round(values.reduce((a, b) => a + b, 0) / values.length)}% (${values.length} дн.)` : "Нет прогноза выкупа за период"; })() : undefined} style={{ ...stk(W_P + W_F, W_L, "#fff", 2), padding: 0, fontWeight: 400, color: "#1E2023", fontSize: 12, whiteSpace: "nowrap", borderRight: "1px solid #E0E3EA", borderBottom: "1px solid #E0E3EA" }}>{t ? ((t.kind === "twoRow" || t.kind === "rangeTask") ? <button onClick={() => onOpenDB && onOpenDB(p.id, t)} title="Все записи по строке" className="h-full w-full px-3 text-left font-normal hover:bg-neutral-50 hover:text-neutral-900">{t.label}</button> : <span className="px-2.5">{t.label}</span>) : ""}</td>
                     {t ? dayList.map((d) => {
+                      if(marketplace==="ym"&&RNP_OV_DEFAULT_ROWS.includes(t.id)&&t.id!=="inventoryCost"){
+                        const day=ymDay(d.key),item=day?.items?.[p.code],known=day?.complete;let value=null,uncertain=false,title="",percent=["priceDisc","drr","roiForecast","adCtr","redemptionForecast"].includes(t.id),approx=false;
+                        if(["orders","orderSum","priceBefore","priceAfter","priceDisc","sales"].includes(t.id)){
+                          value=!known?null:t.id==="orders"?(item?.orders||0):t.id==="orderSum"?(item?item.orderSum:0):t.id==="priceBefore"?item?.priceBefore:t.id==="priceAfter"?item?.priceAfter:t.id==="priceDisc"?item?.discount:(item?.sales||0);
+                          if(t.id==="sales"&&day?.issues?.length){approx=value>0;value=value>0?value:null;}
+                          title=t.id==="sales"?`Подтверждённые доставки ЯМ по датам перехода в DELIVERED. ${(day?.issues||[]).join(". ")}`:`ИП Москвин: FBY + FBS + Экспресс. Заказы по дате оформления. Цена до скидки = оплата + баллы Плюса + скидка Маркета; после = оплата + баллы Плюса. Обновлено ${day?.checkedAt?new Date(day.checkedAt).toLocaleString("ru-RU"):"—"}`;
+                        }else if(t.id==="stock"){value=day?.stock?.items?.[p.code]??null;if(value==null&&d.key<"2026-12-01"&&inventoryHistory.scope===inventoryScope){const h=inventoryHistory.days?.[d.key];value=h?.stock?.ym?.[p.code]??null;uncertain=value!=null;}title=day?.stock?`${day.stock.source}. Снимок ${new Date(day.stock.capturedAt).toLocaleString("ru-RU")}`:(uncertain?"Восстановленный учётный остаток ЯМ из МоегоСклада. Фактический остаток Маркета на дату не подтверждён.":"Нет сохранённого вечернего снимка FBY ЯМ на дату");
+                        }else if(t.id==="ownStock"){const stock=stockDay(p,d.key,true);value=stock.value;uncertain=stock.uncertain;title=`${stock.source||"Наш физический склад / Электроника"}. ${stock.capturedAt?new Date(stock.capturedAt).toLocaleString("ru-RU"):"Нет снимка на дату"}`;
+                        }else if(t.id==="logistics"){value=item?.logistics;title=`Начисления логистики по заказам, оформленным ${d.key}, накопленные к ${day?.checkedAt?new Date(day.checkedAt).toLocaleString("ru-RU"):"загрузке"}. Это не дата начисления услуги. ${item?.financeUnallocated?"Есть многотоварный заказ: расходы без распределения по SKU не распределены произвольно.":"Без хранения, комиссии и рекламы."}`;
+                        }else if(t.id==="redemptionForecast"){const f=day?.forecast?.[p.code];value=f?.percent;approx=value!=null;title=f?`Когорта заказов ${f.from}–${f.to}: доставлены ${f.sales}, отмены после обработки и возвраты ${f.returns}. Незавершённые заказы не входят. Ретроспективные статусы на ${day.checkedAt}; старые дни фиксируются.`:"Нет полного окна для прогноза ЯМ";
+                        }else if(t.id==="roiForecast"){const r=day?.roi?.[p.code];value=r?.roi;approx=value!=null;title=r?.missing?.join(". ")||"Предварительный ROI по калькулятору ЯМ; средняя логистика по когорте заказов предыдущих 14 дней";
+                        }else if(t.id==="rating"){title="Оценка и число отзывов ЯМ пока не имеют подключённого подтверждённого источника";
+                        }else{title=day?.advertisingReason||"Реклама общего кабинета ЯМ не разделена по ИП. Нули не подставляются.";}
+                        if(!known&&!["stock","ownStock"].includes(t.id))title=d.key>todayISO?"Будущая дата":ymHistory.sync?.error||"Загружаем данные магазинов ИП Москвина";
+                        return <td key={d.key} data-uncertain={uncertain?"true":undefined} title={title} style={{padding:0,height:27,textAlign:"center",fontWeight:600,fontSize:12,color:"#636877",borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value==null?"—":(approx?"≈ ":"")+Number(value).toLocaleString("ru-RU",{maximumFractionDigits:0})+(percent?"%":"")}</td>;
+                      }
                       if(marketplace==="wb"&&["roiForecast","redemptionForecast","logistics"].includes(t.id)){
                         const day=wbDay(d.key),nm=String(p.wb||""),item=t.id==="roiForecast"?day?.roi?.items?.[p.code]:t.id==="redemptionForecast"?day?.forecast?.items?.[nm]:day?.finance?.items?.[nm];
                         const value=t.id==="roiForecast"?item?.roi:t.id==="redemptionForecast"?item?.percent:item?.average;

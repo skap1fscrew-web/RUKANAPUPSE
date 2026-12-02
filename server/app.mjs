@@ -1,3 +1,4 @@
+import {loadYandexRnp,loadYandexCalculatorContext} from './yandex-rnp.mjs';
 import {loadWbRnp} from './wb-rnp.mjs';
 import {loadWbCalculatorContext} from './wb-economics-history.mjs';
 import {fetchOzonCommission} from './ozon-tariff.mjs';
@@ -66,6 +67,12 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
    if(!user)throw new ApiError(401,'Войдите в сервис');
    if(request.method!=='GET')requireCsrf(request,user);
    if(path==='/api/auth/logout'&&request.method==='POST') {await logout(pool,request);return json({ok:true},200,{'Set-Cookie':sessionCookie('',secure,0)});}
+   if(['/api/yandex-rnp','/api/yandex-calculator-context'].includes(path)&&request.method==='GET') {
+    if(url.searchParams.get('project')!=='droprise')throw new ApiError(400,'РНП Яндекс Маркета подключён только для ИП Москвина');
+    if(path==='/api/yandex-calculator-context'){const code=url.searchParams.get('code');if(!code||code.length>100)throw new ApiError(400,'Некорректный товар');return json(await loadYandexCalculatorContext(pool,code));}
+    const from=url.searchParams.get('from'),to=url.searchParams.get('to'),window=Number(url.searchParams.get('window')||7),valid=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+    if(!valid(from)||!valid(to)||from>to||Date.parse(to)-Date.parse(from)>62*86400000||![7,28].includes(window))throw new ApiError(400,'Некорректный период ЯМ');return json(await loadYandexRnp(pool,from,to,window));
+   }
    if(path==='/api/wb-rnp'&&request.method==='GET') {
     const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to'),window=Number(url.searchParams.get('window')||7);
     const valid=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;

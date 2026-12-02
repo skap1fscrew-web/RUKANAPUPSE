@@ -17,6 +17,7 @@ COPY --from=build --chown=node:node /app/dist ./dist
 COPY --from=build --chown=node:node /app/server ./server
 COPY --from=build --chown=node:node /app/src/lib/ozonEconomics.js ./src/lib/ozonEconomics.js
 COPY --from=build --chown=node:node /app/src/lib/wbEconomics.js ./src/lib/wbEconomics.js
+COPY --from=build --chown=node:node /app/src/lib/yandexEconomics.js ./src/lib/yandexEconomics.js
 USER node
 EXPOSE 3000
 CMD ["node", "server/index.mjs"]
