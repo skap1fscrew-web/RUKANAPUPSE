@@ -1,1 +1,1 @@
-export {mergeMetricSetting, historyCutoff} from '../../server/history-policy.mjs';
+export {mergeMetricSetting, historyCutoff, historyDay} from '../../server/history-policy.mjs';

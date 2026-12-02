@@ -187,9 +187,11 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
     const from=url.searchParams.get('from'),to=url.searchParams.get('to');
     const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value||'')&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
     if(!['melori','droprise'].includes(project)||!['wb','ozon'].includes(marketplace)||!validDate(from)||!validDate(to)||from>to||(Date.parse(to)-Date.parse(from))/86400000>62)throw new ApiError(400,'Некорректный период или площадка');
+    const priceFrom=url.searchParams.get('priceFrom') ?? from;
+    if(!validDate(priceFrom)||priceFrom>from||Date.parse(from)-Date.parse(priceFrom)>45*86400000)throw new ApiError(400,'Некорректный период цен');
     const snapshots=(await pool.query('select snapshot_day::text,captured_at,payload from app_private.stock_snapshots where project=$1 and marketplace=$2 and snapshot_day between $3 and $4 order by snapshot_day',[project,marketplace,from,to])).rows;
     const priceTable=marketplace==='wb'?'wb_price_snapshots':'price_snapshots';
-    const prices=(await pool.query(`select snapshot_day::text,captured_at,payload from app_private.${priceTable} where project=$1 and snapshot_day between $2 and $3 order by snapshot_day`,[project,from,to])).rows;
+    const prices=(await pool.query(`select snapshot_day::text,captured_at,payload from app_private.${priceTable} where project=$1 and snapshot_day between $2 and $3 order by snapshot_day`,[project,priceFrom,to])).rows;
     const logistics=marketplace==='ozon'?(await pool.query('select accrual_day::text,updated_at,payload from app_private.ozon_logistics_days where project=$1 and accrual_day between $2 and $3 order by accrual_day',[project,from,to])).rows:[];
     const logisticsDays=Object.fromEntries(logistics.map(row=>[row.accrual_day,{items:Object.fromEntries(Object.entries(row.payload.items||{}).map(([code,item])=>[code,{average:item.average,units:item.units,expenseCents:item.expenseCents,services:item.services,postings:Object.values(item.postings||{})}])),updatedAt:row.updated_at}]));
     return json({...stockHistoryView(snapshots,marketplace),priceDays:priceHistoryView(prices,marketplace),logisticsDays});

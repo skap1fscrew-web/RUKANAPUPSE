@@ -1,10 +1,12 @@
+import RnpProductGroups from './RnpProductGroups';
+import {groupMetrics, makeRnpGroups, shiftRnpDay, unchangedPriceDays, validCustomGroup} from './lib/rnpGroups';
 import {OWN_WAREHOUSES, scopedMsStock, cardStockSources} from './lib/projectStock';
 import YandexMiniCalculator from './YandexMiniCalculator';
 import { wbEconomics, wbOrderMetric } from "./lib/wbEconomics";
 import WbMiniCalculator from "./WbMiniCalculator";
 import { ozonEconomics } from "./lib/ozonEconomics";
 import { yandexEconomics } from "./lib/yandexEconomics";
-import {mergeMetricSetting, historyCutoff} from "./lib/historyPolicy";
+import {mergeMetricSetting, historyCutoff, historyDay} from "./lib/historyPolicy";
 import { createPortal } from "react-dom";
 import { invokeFunction, isTimeweb } from "./lib/supabase";
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, memo, Fragment } from "react";
@@ -18,7 +20,7 @@ import {
   Bot, SlidersHorizontal,
   Plus, Trash2, ImagePlus, Settings2, X, Check, Download,
   ChevronRight, ChevronDown, ChevronUp, Minus, ArrowRight, ArrowLeftRight, Copy, ExternalLink, Paperclip, Pencil,
-  Target, Focus, Calculator, ChevronLeft, Flag, AlertTriangle, GitBranch, ArrowUpRight, ZoomIn, ZoomOut, Maximize2, Minimize2, Undo2, Redo2, Square, CalendarPlus, Wand2, ListChecks, LayoutTemplate, Repeat, Users, Star, Filter, GripVertical, Columns3, List as ListIcon, Calendar as CalendarIcon, GanttChart, ClipboardCheck, PackagePlus, Megaphone, ShoppingCart, Box, FileText, Eye, EyeOff, History, Search, CalendarCheck, Camera, LogOut, User,
+  PanelRightOpen, Target, Focus, Calculator, ChevronLeft, Flag, AlertTriangle, GitBranch, ArrowUpRight, ZoomIn, ZoomOut, Maximize2, Minimize2, Undo2, Redo2, Square, CalendarPlus, Wand2, ListChecks, LayoutTemplate, Repeat, Users, Star, Filter, GripVertical, Columns3, List as ListIcon, Calendar as CalendarIcon, GanttChart, ClipboardCheck, PackagePlus, Megaphone, ShoppingCart, Box, FileText, Eye, EyeOff, History, Search, CalendarCheck, Camera, LogOut, User,
 } from "lucide-react";
 
 function AiMarker() {
@@ -3173,7 +3175,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         )}
 
         {activeTab === "summary" && <SummaryTab products={products} wbOrders={wbOrders} way={wbWay} wayLoading={wayLoading} wayMsg={wayMsg} onRefreshWay={fetchWbWay} oz={ozData} ozAd={ozAd} ozReady={!!(ozCfg && ozCfg.clientId && ozCfg.apiKey)} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} />}
-        {activeTab === "rnp" && <RnpOverview ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={(id, options) => { setCardUnitOpen(!!options?.unit); setCardModal(id); }} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
+        {activeTab === "rnp" && <RnpOverview ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} wbOrdersMeta={wbOrdersMeta} wbOrdSumMeta={wbOrdSumMeta} purchaseBatches={purchaseBatches} onOpen={(id, options) => { setCardUnitOpen(!!options?.unit); setCardModal(id); }} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
 
         {activeTab === "strategy" && blockEl("strategy")}
 
@@ -10913,7 +10915,7 @@ function RnpProductImage({ src, onOpen, matchSummary }) {
   return <button ref={imageRef} onClick={onOpen} title="Открыть карточку" className="shrink-0 overflow-hidden rounded-md" style={matchSummary ? { width: 63, height: 84 } : { width: 40, height: 56 }}><img src={src} alt="" className="h-full w-full object-cover" /></button>;
 }
 
-function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, purchaseBatches = [], onOpen, onOpenCalculator, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds }) {
+function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, wbOrdersMeta = {}, wbOrdSumMeta = {}, purchaseBatches = [], onOpen, onOpenCalculator, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds }) {
   const [marketplace, setMarketplace] = useState(() => ((project === "droprise" ? ["wb","ozon","ym"] : ["wb","ozon"]).includes(lsGet(project + ":rnp.marketplace", "wb")) ? lsGet(project + ":rnp.marketplace", "wb") : "wb"));
   useEffect(() => lsSet(project + ":rnp.marketplace", marketplace), [project, marketplace]);
   useLayoutEffect(()=>{if(project!=="droprise"&&marketplace==="ym")setMarketplace("wb");},[project,marketplace]);
@@ -10934,6 +10936,30 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const [rows, setRows] = useState(() => [...new Set(lsGet("rnp.ovRows.v6", [...lsGet("rnp.ovRows.v5", [...lsGet("rnp.ovRows.v4", [...lsGet("rnp.ovRows.v3", [...lsGet("rnp.ovRows.v2", [...lsGet("rnp.ovRows", RNP_OV_DEFAULT_ROWS), "stock"]), "ownStock"]), "logistics"]), "redemptionForecast"]), "inventoryCost"]))]);
   const [marketAvailability,setMarketAvailability]=useState({});
   const [saleFilters,setSaleFilters]=useState({});
+  const [groupsOpen, setGroupsOpen] = useState(() => !singleProduct && lsGet("rnp.groupsOpen", !window.matchMedia("(max-width: 900px)").matches));
+  const [groupSelections, setGroupSelections] = useState({});
+  const [customGroups, setCustomGroups] = useState({});
+  const groupScope = `${project}:${marketplace}`;
+  const customSetting = `${project}:rnp.customGroup`;
+  const customRule = customGroups[project] ?? lsGet(customSetting, null);
+  const customGroup = validCustomGroup(customRule) ? customRule : null;
+  const toggleGroups = () => {
+    setGroupsOpen(!groupsOpen);
+    lsSet("rnp.groupsOpen", !groupsOpen);
+  };
+  const chooseGroup = id => {
+    setGroupSelections(previous => ({...previous, [groupScope]: id}));
+    setFocusId(null);
+    setFundPop(null);
+    if (window.matchMedia("(max-width: 900px)").matches) setGroupsOpen(false);
+    if (tableScrollRef.current) tableScrollRef.current.scrollTop = 0;
+  };
+  const saveGroup = rule => {
+    setCustomGroups(previous => ({...previous, [project]: rule}));
+    lsSet(customSetting, rule);
+    chooseGroup("custom");
+  };
+
   const saleScope=project+":"+marketplace;
   const saleFilter=saleFilters[saleScope]??lsGet(saleScope+":rnp.saleFilter","all");
   useEffect(()=>{
@@ -10956,6 +10982,11 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const end = new Date(); end.setHours(0, 0, 0, 0); end.setDate(end.getDate() + endOff);
   const start = new Date(end); start.setDate(start.getDate() - (SPAN - 1));
   const dayList = buildDays(iso(start), SPAN);
+  const lastClosedDay = shiftRnpDay(historyDay(), -1);
+  const groupDay = iso(end) < lastClosedDay ? iso(end) : lastClosedDay;
+  const groupWeek = Array.from({length: 7}, (_, index) => shiftRnpDay(groupDay, index - 6));
+  const groupPriceFrom = shiftRnpDay(groupDay, -45);
+
   const [stockHistory, setStockHistory] = useState({});
   const [inventoryHistory, setInventoryHistory] = useState({});
   const inventoryScope = `${project}:${iso(start)}:${iso(end)}`;
@@ -10970,7 +11001,10 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   useEffect(() => {
     const controller = new AbortController();
     setStockError("");
-    const load = (source) => fetch(`/api/stock-history?${new URLSearchParams({project, marketplace: source, from: iso(start), to: iso(end)})}`, {credentials: "include", signal: controller.signal})
+    const load = (source) => fetch(`/api/stock-history?${new URLSearchParams({
+      project, marketplace: source, from: iso(start), to: iso(end),
+      ...(!singleProduct && marketplace === source && groupDay >= iso(start) && groupPriceFrom < iso(start) ? {priceFrom: groupPriceFrom} : {}),
+    })}`, {credentials: "include", signal: controller.signal})
       .then(async (response) => { const data = await response.json(); if (!response.ok) throw new Error(data.error || "Не удалось загрузить историю остатков"); return data; });
     const marketRequest = load(marketplace === "ym" ? "ozon" : marketplace);
     Promise.all([marketRequest, marketplace === "ozon" ? marketRequest : load("ozon")])
@@ -11056,11 +11090,63 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   useEffect(()=>{if(!lsGet("rnp.adFunnelRowsAdded",false)){setRows(previous=>[...previous,...["adViews","adClicks","adCtr"].filter(id=>!previous.includes(id))]);lsSet("rnp.adFunnelRowsAdded",true);}},[]);
   const changeRows = setRows;
   const shownTasks = availableTasks.filter((t) => selectedRows.includes(t.id));
-  const list = (products || []).filter((p) => p && !p.deletedAt && (singleProduct || marketplace !== "wb" || p.rnp))
+  const filteredProducts = (products || []).filter((p) => p && !p.deletedAt && (singleProduct || marketplace !== "wb" || p.rnp))
     .filter((p) => singleProduct || saleFilter === "all" || saleState(p) === saleFilter)
     .filter((p) => !st || p.status === st)
     .filter((p) => { if (!pur) return true; const bt = (purchaseBatches || []).find((x) => x.id === pur); return !!bt && (bt.items || []).some((it) => it.productId === p.id); })
     .filter((p) => !q.trim() || ((p.name || "") + " " + (p.code || "") + " " + (p.wb || "")).toLowerCase().includes(q.trim().toLowerCase()));
+  const analyses = new Map();
+  if (!singleProduct) {
+    const priceDays = stockHistory.scope === stockScope ? stockHistory.priceDays : {};
+    const historicalStock = inventoryHistory.scope === inventoryScope ? inventoryHistory.days?.[groupDay] : null;
+    const marketStock = stockHistory.scope === stockScope ? stockHistory.days?.[groupDay] : null;
+    const ymStock = ymDay(groupDay)?.stock;
+    const roiItems = marketplace === "ym" ? ymDay(groupDay)?.roi : marketplace === "wb"
+      ? wbDay(groupDay)?.roi?.items : roiHistory.scope === stockScope ? roiHistory.days?.[groupDay]?.items : null;
+    for (const product of filteredProducts) {
+      const code = String(product.code || "");
+      const wbId = String(product.wb || "").trim();
+      const key = marketplace === "wb" ? wbId : code;
+      const linked = Boolean(code && (availability?.items?.[code]?.variants > 0 || saleState(product) === "sale"
+        || (marketplace === "wb" && wbId) || priceDays?.[groupDay]?.items?.[key]
+        || (marketplace === "ozon" && groupWeek.some(day => ozData?.dailyProducts?.[day]?.[code]))
+        || (marketplace === "ym" && groupWeek.some(day => ymDay(day)?.items?.[code]))));
+      if (!linked) continue;
+      const own = historicalStock?.direct ? historicalStock.stock?.own?.[code] : null;
+      const closed = Date.parse(`${groupDay}T20:59:00Z`);
+      const snapshotStock = marketplace === "ym" ? ymStock?.items?.[code]
+        : Date.parse(marketStock?.capturedAt) >= closed ? marketStock.items?.[key] : null;
+      const marketplaceStock = (historicalStock?.direct ? historicalStock.stock?.[marketplace]?.[code] : null) ?? snapshotStock;
+      const age = marketplace === "ym" ? null : unchangedPriceDays(priceDays || {}, key, groupDay, groupPriceFrom);
+      const orders = [], sums = [], spend = [];
+      for (const day of groupWeek) {
+        if (marketplace === "wb") {
+          orders.push(wbId && wbOrdersMeta[day] ? Number(rnpWbCount(RNP_TASKS[0], product, day, wbOrders)) : null);
+          sums.push(wbId && wbOrdSumMeta[day] ? Number(rnpOrderSum(product, day)) : null);
+          spend.push(wbId ? rnpAdDay(product, day) : null);
+        } else if (marketplace === "ozon") {
+          const daily = ozData?.dailyProducts?.[day];
+          const item = daily?.[code];
+          orders.push(daily ? item?.orders ?? 0 : null);
+          sums.push(daily ? item ? item.orderSum : 0 : null);
+          spend.push(ozAd?.dayMeta?.[day]?.complete ? ozAd.dailyProducts?.[day]?.[code] ?? 0 : null);
+        } else {
+          const daily = ymDay(day);
+          orders.push(daily?.complete ? daily.items?.[code]?.orders ?? 0 : null);
+          sums.push(null);
+          spend.push(null);
+        }
+      }
+      analyses.set(product.id, {linked, ...groupMetrics({own, marketplaceStock, orders, sums, spend, roi: roiItems?.[code]?.roi, age})});
+    }
+  }
+  const groups = singleProduct ? [] : makeRnpGroups(filteredProducts, analyses, marketplace, customGroup);
+  const activeGroup = groups.find(group => group.id === groupSelections[groupScope]) || groups[0];
+  const grouping = activeGroup && activeGroup.id !== "all";
+  const productsById = grouping ? new Map(filteredProducts.map(product => [product.id, product])) : null;
+  const list = grouping ? activeGroup.ids.map(id => productsById.get(id)) : filteredProducts;
+  const marketplaceLabel = {wb: "ВБ", ozon: "Ozon", ym: "ЯМ"}[marketplace];
+  const groupDateLabel = new Date(groupDay + "T12:00:00").toLocaleDateString("ru-RU", {day: "numeric", month: "short"});
   const rub = (n) => Math.round(n).toLocaleString("ru-RU");
   const cellTxt = (t, v) => { if (!v) return ""; if (t.kind === "wbOrders") return rnpWbFmt(t, v.count); if (t.kind === "checkbox" || t.kind === "rangeTask") return t.kind === "checkbox" ? "✓" : ""; return v.cost > 0 ? (v.cost >= 10000 ? (Math.round(v.cost / 100) / 10).toLocaleString("ru-RU") + " т" : rub(v.cost)) : (v.count ? String(v.count) : ""); };
   // итого по дням (по показанным товарам)
@@ -11068,7 +11154,8 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const stk = (left, w, bg, z = 3) => ({ position: "sticky", left, width: w, minWidth: w, maxWidth: w, background: bg, zIndex: z });
   const chip = "rounded-full border px-2.5 py-1 text-[11.5px] font-bold transition ";
   return (
-    <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white text-[#1E2023]">
+    <div className={"rnp-groups-layout" + (!singleProduct && groupsOpen ? " rnp-groups-open" : "")}>
+    <div aria-label="Рабочая таблица РНП" className="min-w-0 overflow-hidden rounded-2xl border border-neutral-200 bg-white text-[#1E2023]">
       <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-xs">
         <h2 className="mr-4 text-sm font-semibold text-[#1E2023]">РНП</h2>
         <div role="group" aria-label="Площадка РНП" className="inline-flex h-[28.8px] items-stretch rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">{[["wb", "ВБ"], ["ozon", "Ozon"],...(project === "droprise" ? [["ym","ЯМ"]] : [])].map(([id, label]) => <button key={id} aria-pressed={marketplace === id} onClick={() => switchMarketplace(id)} className="flex items-center rounded-md px-3 text-xs font-semibold transition" style={marketplace === id ? { background: id === "wb" ? "#74477F" : id === "ym" ? "#EADA7D" : "#4C80BC", color: id === "ym" ? "#1E2023" : "white" } : { color: "#636877" }}>{label}</button>)}</div>
@@ -11147,6 +11234,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
           <button onClick={() => setSearchOpen(true)} title="Поиск по товару" className="inline-flex h-[28.8px] w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200"><Search size={15} /></button>
         )}
         </>}
+        {!singleProduct && !groupsOpen && <button type="button" aria-expanded={false} onClick={toggleGroups} className="inline-flex h-[28.8px] shrink-0 items-center gap-1.5 rounded-lg bg-[#EDF0F4] px-2.5 font-semibold text-[#636877] hover:bg-[#E0E3EA]"><PanelRightOpen size={15}/> Группы</button>}
         <div className="relative">
           <button onClick={() => setRowsOpen((o) => !o)} title="Настройка строк РНП" className={"flex h-[28.8px] w-8 items-center justify-center rounded-lg transition " + (rowsOpen ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200")}>
             <Settings2 size={15} />
@@ -11172,8 +11260,15 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
             </div></>)}
         </div>
       </div>
+      {grouping && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-[#F6F7F9] px-4 py-2 text-xs" aria-live="polite">
+        <span className="font-semibold">{activeGroup.label}</span>
+        <span className="text-[#636877]">{activeGroup.unavailable || activeGroup.rule}</span>
+        <span className="ml-auto tabular-nums text-[#636877]">{groupDateLabel} · товаров {list.length}</span>
+        {!!activeGroup.unknown && !activeGroup.unavailable && <span className="text-[#636877]">Без данных: {activeGroup.unknown}</span>}
+        <button type="button" onClick={() => chooseGroup("all")} title="Сбросить группу" aria-label="Сбросить группу" className="rounded-md p-1 text-[#636877] hover:bg-[#E0E3EA]"><X size={15}/></button>
+      </div>}
       {(
-        <div ref={tableScrollRef} className="rnp-grid-extension overflow-auto border-t border-[#CBCFD8]" style={{ maxHeight: singleProduct ? "calc(100vh / 0.8 - 230px)" : "calc(100vh / " + 0.8 + " - 190px)" }}>
+        <div ref={tableScrollRef} className="rnp-grid-extension overflow-auto border-t border-[#CBCFD8]" style={{ maxHeight: singleProduct || grouping ? "calc(100vh / 0.8 - 230px)" : "calc(100vh / 0.8 - 190px)" }}>
           <table className="allplugs-rnp-table border-separate text-xs" style={{ borderSpacing: 0, tableLayout: "fixed", width: "100%", minWidth: W_P + W_F + W_L + dayList.length * W_D }}>
             <colgroup><col style={{ width: W_P }} />{showFund && <col style={{ width: W_F }} />}<col style={{ width: W_L }} />{dayList.map((d) => <col key={d.key} style={{ width: W_D }} />)}<col /></colgroup>
             <thead>
@@ -11184,6 +11279,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
               </tr>
             </thead>
             <tbody>
+              {grouping && !list.length && <tr><td colSpan={dayList.length + (showFund ? 4 : 3)}><div className="sticky left-0 max-w-[360px] px-4 py-8 text-[#636877]">{activeGroup.unavailable || (activeGroup.unknown ? "По доступным данным совпадений пока нет" : "По этому условию товаров нет")}</div></td></tr>}
               {list.map((p) => {
                 const b = rnpBudget(p); const pct = b.allocated > 0 ? Math.min(100, Math.round(b.spent / b.allocated * 100)) : 0; const bar = pct < 70 ? "#16a34a" : pct < 95 ? "#f59e0b" : "#dc2626";
                 const trs = shownTasks.length ? shownTasks : [null];
@@ -11210,6 +11306,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                                 <span className="text-xs font-semibold text-[#959DAD]">{p.code || "—"}</span>
                                 <span className="line-clamp-3 text-[13px] font-semibold leading-tight text-[#1E2023]">{p.name || "Без названия"}</span>
                               </button>
+                              {grouping && activeGroup.reasons.has(p.id) && <span className="mt-1.5 block text-[11px] font-semibold text-[#636877]">{activeGroup.reasons.get(p.id)}</span>}
                               <div className="mt-2 flex items-center gap-1.5">
                                 <button onClick={() => setFocusId(f => f === p.id ? null : p.id)} aria-label={focusId === p.id ? "Выйти из фокуса" : "Фокус на этом товаре"} aria-pressed={focusId === p.id} title={focusId === p.id ? "Выйти из фокуса" : "Фокус на этом товаре"} className={"flex h-6 w-6 items-center justify-center rounded-md transition " + (focusId === p.id ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]")}><Focus size={14} /></button>
                                 <button onClick={(event) => onOpenCalculator?.(p.id, event.currentTarget, marketplace)} aria-label={marketplace === "ym" ? "Калькулятор Яндекс Маркета" : marketplace === "ozon" ? "Калькулятор Ozon" : "Калькулятор Wildberries"} title={marketplace === "ym" ? "Калькулятор Яндекс Маркета" : marketplace === "ozon" ? "Калькулятор Ozon" : "Калькулятор Wildberries"} className="flex h-6 w-6 items-center justify-center rounded-md bg-[#EDF0F4] text-[#636877] transition hover:bg-[#E0E3EA]"><Calculator size={14} /></button>
@@ -11374,6 +11471,8 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
           </table>
         </div>
       )}
+    </div>
+    {!singleProduct && groupsOpen && <RnpProductGroups key={project} groups={groups} selected={activeGroup.id} marketplace={marketplaceLabel} date={groupDateLabel} custom={customGroup} onSelect={chooseGroup} onClose={toggleGroups} onSave={saveGroup}/>}
     </div>
   );
 }

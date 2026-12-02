@@ -205,3 +205,11 @@ body { margin: 0; }
   visibility: hidden;
   pointer-events: none;
 }
+
+.rnp-groups-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px; position: relative; }
+.rnp-groups-open { grid-template-columns: minmax(0, 1fr) 260px; }
+.rnp-groups-panel { max-height: max(360px, calc(100vh / 0.8 - 124px)); }
+@media (max-width: 900px) {
+  .rnp-groups-open { grid-template-columns: minmax(0, 1fr); }
+  .rnp-groups-panel { position: absolute; z-index: 20; top: 0; right: 0; width: min(280px, 100%); box-shadow: 0 8px 26px #1E202326; }
+}
