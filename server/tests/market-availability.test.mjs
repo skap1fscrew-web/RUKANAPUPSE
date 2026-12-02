@@ -27,3 +27,14 @@ test('WB: полный нулевой остаток отличается от �
  const ok=await collectWbAvailability(['test'],[{code:'01'}],snapshot,{fetcher:base,pause:async()=>{}});assert.equal(ok.items['01'].state,'off');
  const fail=await collectWbAvailability(['test'],[{code:'01'}],snapshot,{fetcher:async(...args)=>args[0].endsWith('/warehouses')?new Response('',{status:403}):base(...args),pause:async()=>{}});assert.equal(fail.items['01'].state,'unknown');
 });
+test('Полный каталог Ozon обнаруживает товар, которого ещё нет в сервисе',async()=>{
+ const r=await collectOzonAvailability({clientId:'1',apiKey:'test'},[],{pause:async()=>{},fetcher:async url=>url.endsWith('/v3/product/list')?Response.json({result:{total:1,items:[{product_id:10}]}}):Response.json({items:[{...selling,id:10,offer_id:'00001_XL',name:'Название',primary_image:['https://example.com/a.jpg']}]})});
+ assert.equal(r.items['00001'].state,'sale');assert.equal(r.discovered[0].name,'Название');assert.equal(r.discovered[0].image,'https://example.com/a.jpg');
+});
+test('WB обнаруживает новые карточки и не использует просроченный положительный снимок',async()=>{
+ const fetcher=async url=>url.includes('seller-info')?Response.json({name:'ИП Капитин Сергей'}):url.includes('cards/list')?Response.json({cards:[{nmID:10,vendorCode:'00001_M',title:'Название WB',photos:[{big:'https://example.com/wb.jpg'}],sizes:[]}],cursor:{total:1}}):Response.json([]);
+ const old={captured_at:'2020-01-01',payload:{rows:[{nmId:10,quantity:10}]}},fresh={...old,captured_at:new Date().toISOString()};
+ const a=await collectWbAvailability(['test'],[],old,{fetcher,pause:async()=>{},project:'droprise'});assert.equal(a.discovered[0].state,'unknown');
+ const b=await collectWbAvailability(['test'],[],fresh,{fetcher,pause:async()=>{},project:'droprise'});assert.equal(b.discovered[0].state,'sale');assert.equal(b.items['00001'].state,'sale');assert.equal(b.discovered[0].wb,'10');
+ await assert.rejects(collectWbAvailability(['test'],[],fresh,{fetcher,pause:async()=>{},project:'melori'}),/WB_ACCOUNT_MISMATCH/);
+});

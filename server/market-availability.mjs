@@ -1,3 +1,5 @@
+import {importMarketplaceProducts} from './market-product-import.mjs';
+import {collectYandexProductDiscovery} from './market-product-import.mjs';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const baseCode=value=>String(value||'').trim().split('_')[0];
 const tableFor=project=>project==='melori'?'settings':'droprise_settings';
@@ -37,16 +39,16 @@ export async function collectOzonAvailability(cfg,products,{fetcher=fetch,pause=
   seen.add(data.last_id);cursor=data.last_id;await pause(1100);
  }
  if(catalogue.length!==total||new Set(catalogue.map(x=>x.product_id)).size!==total)throw Error('CATALOGUE_INCOMPLETE');
- const byCode=new Map();for(let i=0;i<catalogue.length;i+=100){
+ const byCode=new Map(),discovered=[];for(let i=0;i<catalogue.length;i+=100){
   const ids=catalogue.slice(i,i+100).map(x=>x.product_id),data=await call('/v3/product/info/list',{product_id:ids});
   if(!Array.isArray(data.items)||data.items.length!==ids.length||new Set(data.items.map(x=>x.id)).size!==ids.length||data.items.some(x=>!ids.includes(x.id)))throw Error('DETAILS_INCOMPLETE');
-  for(const p of data.items){const code=baseCode(p.offer_id);if(!byCode.has(code))byCode.set(code,[]);byCode.get(code).push(ozonAvailability(p));}await pause(1100);
+  for(const p of data.items){const code=baseCode(p.offer_id),availability=ozonAvailability(p);if(!byCode.has(code))byCode.set(code,[]);byCode.get(code).push(availability);discovered.push({code,offerId:p.offer_id,market:'ozon',state:availability.state,name:p.name,image:(Array.isArray(p.primary_image)?p.primary_image[0]:p.primary_image)||p.images?.[0]});}await pause(1100);
  }
- return {checkedAt:stamp(),accountId:String(cfg.clientId),items:Object.fromEntries(products.map(p=>[p.code,aggregateAvailability(byCode.get(String(p.code))||[])]))};
+ return {checkedAt:stamp(),accountId:String(cfg.clientId),catalogueVersion:1,discovered,items:Object.fromEntries([...new Set([...products.map(p=>String(p.code)),...byCode.keys()])].map(code=>[code,aggregateAvailability(byCode.get(code)||[])]))};
 }
-export async function collectWbAvailability(tokens,products,snapshot,{fetcher=fetch,pause=wait}={}){
+export async function collectWbAvailability(tokens,products,snapshot,{fetcher=fetch,pause=wait,project}={}){
  let cards,token;for(const candidate of [...new Set(tokens.filter(x=>typeof x==='string'&&x))]){
-  try{const collected=[];let cursor={limit:100};const seen=new Set();
+  try{if(project){const seller=await request(fetcher,'https://common-api.wildberries.ru/api/v1/seller-info',candidate);if(!seller?.name?.includes(project==='droprise'?'Капитин':'Чатова'))throw Error('WB_ACCOUNT_MISMATCH');}const collected=[];let cursor={limit:100};const seen=new Set();
    for(let page=0;page<1000;page++){
     const data=await request(fetcher,'https://content-api.wildberries.ru/content/v2/get/cards/list',candidate,{settings:{cursor,filter:{withPhoto:-1}}});
     if(!Array.isArray(data.cards)||!Number.isInteger(data.cursor?.total))throw Error('WB_CATALOGUE');collected.push(...data.cards);
@@ -71,14 +73,14 @@ export async function collectWbAvailability(tokens,products,snapshot,{fetcher=fe
  const fbo={},fboComplete=!!snapshot&&Date.now()-Date.parse(snapshot.captured_at)<48*3600000&&Array.isArray(snapshot.payload?.rows);
  if(fboComplete)for(const row of snapshot.payload.rows){if(!Number.isFinite(row.quantity)||row.quantity<0)throw Error('WB_FBO_STOCKS');fbo[row.nmId]=(fbo[row.nmId]||0)+row.quantity;}
  const byNm=new Map(cards.map(x=>[String(x.nmID),x])),byCode=new Map();for(const card of cards){const code=baseCode(card.vendorCode);if(!byCode.has(code))byCode.set(code,[]);byCode.get(code).push(card);}
+ const stateOf=card=>{const a=fboComplete?(fbo[card.nmID]||0):0,b=(card.sizes||[]).reduce((n,s)=>n+(fbs[s.chrtID]||0),0),available=a+b;return {state:available>0?'sale':fboComplete&&fbsComplete?'off':'unknown',available:fboComplete&&fbsComplete?available:null};};
  const items={};for(const p of products){
   const linked=String(p.wb||'').trim();const variants=linked?(byNm.has(linked)?[byNm.get(linked)]:[]):byCode.get(String(p.code))||[];
-  items[p.code]=aggregateAvailability(variants.map(card=>{
-   const a=fbo[card.nmID]||0,b=(card.sizes||[]).reduce((n,s)=>n+(fbs[s.chrtID]||0),0),available=a+b;
-   return {state:available>0?'sale':fboComplete&&fbsComplete?'off':'unknown',available:fboComplete&&fbsComplete?available:null};
-  }));
+  items[p.code]=aggregateAvailability(variants.map(stateOf));
  }
- return {checkedAt:stamp(),stockCapturedAt:snapshot?.captured_at,items,warning:!fboComplete||!fbsComplete?'Часть остатков WB недоступна; неподтверждённые товары помечены отдельно':null,definition:'Карточка присутствует в активном каталоге WB и есть остаток FBW/FBS; региональные ограничения витрины не проверяются'};
+ for(const[code,variants]of byCode)if(!Object.hasOwn(items,code))items[code]=aggregateAvailability(variants.map(stateOf));
+ const discovered=cards.map(card=>({code:baseCode(card.vendorCode),offerId:card.vendorCode,wb:String(card.nmID),market:'wb',state:stateOf(card).state,name:card.title,image:card.photos?.[0]?.big||card.photos?.[0]?.c516x688}));
+ return {checkedAt:stamp(),catalogueVersion:1,discovered,stockCapturedAt:snapshot?.captured_at,items,warning:!fboComplete||!fbsComplete?'Часть остатков WB недоступна; неподтверждённые товары помечены отдельно':null,definition:'Карточка присутствует в активном каталоге WB и есть остаток FBW/FBS; региональные ограничения витрины не проверяются'};
 }
 export async function refreshMarketAvailability(pool,project,{fetcher=fetch,pause=wait}={}){
  const table=tableFor(project),productTable=project==='melori'?'products':'droprise_products';
@@ -86,14 +88,17 @@ export async function refreshMarketAvailability(pool,project,{fetcher=fetch,paus
  const previous=await read(pool,table,'marketAvailability')||{},result={...previous,version:1};
  const cfg=await read(pool,table,'ozCfg'),tokens=await pool.query(`select value from ${table} where key in ('wbAdKey','wbApiKey')`);
  const snapshot=(await pool.query("select captured_at,payload from app_private.stock_snapshots where project=$1 and marketplace='wb' order by snapshot_day desc limit 1",[project])).rows[0];
- for(const market of ['ozon','wb']){
+ for(const market of ['ozon','wb',...(project==='droprise'?['ym']:[])]){
   const old=previous[market];const sameAccount=market!=='ozon'||old?.accountId===String(cfg?.clientId);
-  if(sameAccount&&old?.checkedAt&&Date.now()-Date.parse(old.checkedAt)<6*3600000)continue;
+  if(sameAccount&&old?.catalogueVersion===1&&old?.checkedAt&&Date.now()-Date.parse(old.checkedAt)<6*3600000)continue;
   if(old?.nextAttemptAt&&Date.now()<old.nextAttemptAt)continue;
-  try{result[market]=await (market==='ozon'?collectOzonAvailability(cfg,products,{fetcher,pause}):collectWbAvailability(tokens.rows.map(x=>x.value),products,snapshot,{fetcher,pause}));}
+  try{if(market==='ozon'&&String(cfg?.clientId)!==(project==='droprise'?'738786':'2175209'))throw Error('OZON_ACCOUNT_MISMATCH');result[market]=await (market==='ozon'?collectOzonAvailability(cfg,products,{fetcher,pause}):market==='wb'?collectWbAvailability(tokens.rows.map(x=>x.value),products,snapshot,{fetcher,pause,project}):collectYandexProductDiscovery(await read(pool,table,'ymCfg'),{fetcher,pause}));}
   catch(error){result[market]={...(sameAccount?old:{}),items:sameAccount?old?.items||{}:{},error:/^(HTTP_\d+|MISSING_CREDENTIALS|[A-Z_]+)$/.test(error.message)?error.message:'COLLECTION_FAILED',nextAttemptAt:Date.now()+3600000};}
  }
- await save(pool,table,'marketAvailability',result);return result;
+ await save(pool,table,'marketAvailability',result);
+ const candidates=Object.entries(result).filter(([market,value])=>['ozon','wb','ym'].includes(market)&&!value.error&&value.catalogueVersion===1&&Date.now()-Date.parse(value.checkedAt)<6*3600000).flatMap(([,value])=>value.discovered||[]);
+ const imported=await importMarketplaceProducts(pool,project,candidates);
+ await save(pool,table,'marketProductImport',{...imported,checkedAt:stamp()});return result;
 }
 export function startMarketAvailability(pool){
  let running=false;const tick=async()=>{if(running)return;running=true;let c;try{c=await pool.connect();if(!(await c.query('select pg_try_advisory_lock(74380922) as locked')).rows[0].locked)return;try{for(const project of ['melori','droprise'])await refreshMarketAvailability(pool,project);}finally{await c.query('select pg_advisory_unlock(74380922)');}}catch{console.error('market_availability_failed');}finally{c?.release();running=false;}};
