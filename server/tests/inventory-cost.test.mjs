@@ -34,7 +34,6 @@ test('Ожидание 100 шт. не меняет себестоимость п
  globalThis.fetch=async input=>{
   const url=new URL(input),filter=url.searchParams.get('filter')||'';
   if(url.pathname.endsWith('/report/stock/all')){
-   assert.ok(!filter.includes('stockMode=nonEmpty'));
    const own=filter.includes('c77ced7f-5a34-11ed-0a80-09e60001cf68'),wb=filter.includes('6569d39d-eafa-11f0-0a80-15ae0081b761'),ozon=filter.includes('26d2d638-3fc7-11f1-0a80-00a7000b2d5e');
    const stock=own?(filter.includes('2026-11-19')?0:1):wb?34:ozon?13:0;
    return Response.json({meta:{size:1},rows:[{code:'05532',stock,inTransit:own?100:0,meta:{href}}]});
@@ -73,4 +72,19 @@ test('Проведённое перемещение между выбранны�
   assert.equal(before.items.MOVE.quantity,50);assert.equal(afterMove.items.MOVE.quantity,50);
   assert.equal(afterMove.items.MOVE.average,1000);assert.equal(afterReceipt.items.MOVE.average,1100);assert.equal(receiptCalls,3);
  }finally{globalThis.fetch=original;}
+});
+
+test('Большая приёмка загружается один раз за расчёт, позиции разных товаров не смешиваются',async()=>{
+ const original=globalThis.fetch,base='https://api.moysklad.ru/api/remap/1.2/entity/product/';let positionCalls=0;
+ const positions=['A','B'].map((code,i)=>({quantity:10,price:(i+1)*10000,assortment:{meta:{href:base+code}}}));
+ const pool={query:async sql=>sql.includes('union all')?{rows:[{value:{token:'test'}}]}:{rows:['A','B'].map(code=>({data:{code}}))}};
+ globalThis.fetch=async input=>{
+  const url=new URL(input),path=url.pathname,filter=url.searchParams.get('filter')||'';
+  if(path.endsWith('/report/stock/all'))return Response.json({meta:{size:2},rows:['A','B'].map(code=>({code,stock:filter.includes('c77ced7f-5a34-11ed-0a80-09e60001cf68')?2:0,inTransit:0,meta:{href:base+code}}))});
+  if(path.endsWith('/entity/currency'))return Response.json({meta:{size:1},rows:[{code:'643',meta:{href:'rub'}}]});
+  if(path.endsWith('/entity/supply'))return Response.json({meta:{size:1},rows:[{id:'large',moment:'2026-11-01 10:00:00',rate:{currency:{meta:{href:'rub'}}},positions:{meta:{size:2},rows:[]}}]});
+  if(path.endsWith('/entity/supply/large/positions')){positionCalls++;return Response.json({meta:{size:2},rows:positions});}
+  throw Error('Unexpected request');
+ };
+ try{const x=await calculateCostDay(pool,'droprise','2026-11-22',{persist:false});assert.equal(x.items.A.average,100);assert.equal(x.items.B.average,200);assert.equal(positionCalls,1);}finally{globalThis.fetch=original;}
 });

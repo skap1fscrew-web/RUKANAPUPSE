@@ -15,7 +15,7 @@ try{
   const before=(await pool.query(`select value from ${table} where key=$1`,[key])).rows[0]?.value;
   if(before?.calculationRevision===3||before&&!refresh)continue;
   console.log(JSON.stringify({project,day,status:'calculating',dryRun}));
-  const payload=await calculateCostDay(pool,project,day,{persist:false});
+  const payload=await calculateCostDay(pool,project,day,{persist:false,onProgress:progress=>console.log(JSON.stringify({project,day,status:'progress',...progress}))});
   const changed=Object.keys({...before?.items,...payload.items}).filter(code=>JSON.stringify(before?.items?.[code])!==JSON.stringify(payload.items[code]));
   const report={project,day,status:dryRun?'preview':'saved',changed:changed.length,calculated:Object.values(payload.items).filter(x=>x.average!=null).length,missing:Object.values(payload.items).filter(x=>x.reason).length,example:payload.items['05532']?{code:'05532',before:before?.items?.['05532']?.average,after:payload.items['05532'].average,quantity:payload.items['05532'].quantity}:undefined};
   if(!dryRun){
