@@ -11260,15 +11260,8 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
             </div></>)}
         </div>
       </div>
-      {grouping && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-[#F6F7F9] px-4 py-2 text-xs" aria-live="polite">
-        <span className="font-semibold">{activeGroup.label}</span>
-        <span className="text-[#636877]">{activeGroup.unavailable || activeGroup.rule}</span>
-        <span className="ml-auto tabular-nums text-[#636877]">{groupDateLabel} · товаров {list.length}</span>
-        {!!activeGroup.unknown && !activeGroup.unavailable && <span className="text-[#636877]">Без данных: {activeGroup.unknown}</span>}
-        <button type="button" onClick={() => chooseGroup("all")} title="Сбросить группу" aria-label="Сбросить группу" className="rounded-md p-1 text-[#636877] hover:bg-[#E0E3EA]"><X size={15}/></button>
-      </div>}
       {(
-        <div ref={tableScrollRef} className="rnp-grid-extension overflow-auto border-t border-[#CBCFD8]" style={{ maxHeight: singleProduct || grouping ? "calc(100vh / 0.8 - 230px)" : "calc(100vh / 0.8 - 190px)" }}>
+        <div ref={tableScrollRef} className="rnp-grid-extension overflow-auto border-t border-[#CBCFD8]" style={{ maxHeight: singleProduct ? "calc(100vh / 0.8 - 230px)" : "calc(100vh / 0.8 - 190px)" }}>
           <table className="allplugs-rnp-table border-separate text-xs" style={{ borderSpacing: 0, tableLayout: "fixed", width: "100%", minWidth: W_P + W_F + W_L + dayList.length * W_D }}>
             <colgroup><col style={{ width: W_P }} />{showFund && <col style={{ width: W_F }} />}<col style={{ width: W_L }} />{dayList.map((d) => <col key={d.key} style={{ width: W_D }} />)}<col /></colgroup>
             <thead>
