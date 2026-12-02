@@ -6,8 +6,8 @@ export function ozonEconomics(product){
  let logistics;
  if(product.ozLogisticsMode==='manual')logistics=number(product.logisticsManualOz);
  else{const base=number(product.logisticsOz),buyout=number(product.buybackOz);logistics=base>=0&&buyout>0&&buyout<=100?base/(buyout/100)+(base/(buyout/100)-base):NaN;}
- const rates=[spp,commission,acquiring,tax,drr,brand,stars];
- const valid=price>=0&&cost>=0&&packaging>=0&&logistics>=0&&[price,cost,packaging,logistics,...rates].every(Number.isFinite)&&rates.every(x=>x>=0&&x<=100);
+ const rates=[spp,commission,acquiring,tax,brand,stars];
+ const valid=price>=0&&cost>=0&&packaging>=0&&logistics>=0&&drr>=0&&[price,cost,packaging,logistics,drr,...rates].every(Number.isFinite)&&rates.every(x=>x>=0&&x<=100);
  const afterSpp=price*(1-spp/100);
  const coefficient=1-(commission+acquiring+drr+brand+stars)/100-tax/100*(1-spp/100);
  const expenses={cost,logistics,packaging,commission:price*commission/100,acquiring:price*acquiring/100,tax:afterSpp*tax/100,advertising:price*drr/100,brand:price*brand/100,stars:price*stars/100};

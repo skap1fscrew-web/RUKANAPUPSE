@@ -16,3 +16,7 @@ test('WB использует discountedPrice до СПП и сохраняет 
  const days=priceHistoryView([{snapshot_day:'2026-11-30',captured_at:'2026-11-30T20:59:00Z',payload:{items:[{nmID:123,currencyIsoCode4217:'RUB',sizes:[{price:300,discountedPrice:200,clubDiscountedPrice:180},{price:350,discountedPrice:250}]}]}}],'wb');
  assert.deepEqual(days['2026-11-30'].items['123'],{min:200,max:250});
 });
+test('Дневной снимок сохраняет комиссию FBO вместе с ценой для прогноза ROI',async()=>{
+ const data=await collectPrices({clientId:1,apiKey:'test'},{fetcher:async()=>Response.json({items:[{product_id:1,offer_id:'01',price:{price:100},commissions:{sales_percent_fbo:47,sales_percent_fbs:48}}]})});
+ assert.equal(data.items[0].commissions.sales_percent_fbo,47);
+});

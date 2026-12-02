@@ -12,8 +12,10 @@ RUN npm run build && npm --prefix server run build && npm --prefix server prune 
 FROM node:22-bookworm-slim
 ENV NODE_ENV=production PORT=3000
 WORKDIR /app
+COPY --from=build --chown=node:node /app/package.json ./package.json
 COPY --from=build --chown=node:node /app/dist ./dist
 COPY --from=build --chown=node:node /app/server ./server
+COPY --from=build --chown=node:node /app/src/lib/ozonEconomics.js ./src/lib/ozonEconomics.js
 USER node
 EXPOSE 3000
 CMD ["node", "server/index.mjs"]

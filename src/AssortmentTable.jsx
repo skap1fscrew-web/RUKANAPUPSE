@@ -10918,7 +10918,7 @@ function SummaryTab({ products = [], wbOrders = {}, way = null, wayLoading = fal
 // Порядок метрик в обзоре и настройках РНП. Дополнительные строки идут после основных.
 const RNP_OV_DEFAULT_ROWS = [
   "orders", "orderSum", "priceBefore", "priceAfter", "priceDisc",
-  "internal", "drr", "adViews", "adClicks", "adCtr",
+  "internal", "drr", "roiForecast", "adViews", "adClicks", "adCtr",
   "stock", "ownStock", "inventoryCost", "logistics", "rating",
   "redemptionForecast", "sales",
 ];
@@ -11013,6 +11013,13 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
     return () => controller.abort();
   }, [stockScope]);
   const [buyerHistory,setBuyerHistory]=useState({});
+  const [roiHistory,setRoiHistory]=useState({});
+  useEffect(()=>{
+    if(marketplace!=="ozon")return;
+    const controller=new AbortController();
+    const load=()=>fetch(`/api/roi-forecast?${new URLSearchParams({project,from:iso(start),to:iso(end)})}`,{credentials:"include",signal:controller.signal}).then(async r=>{if(!r.ok)throw Error("roi");return r.json();}).then(data=>setRoiHistory({scope:stockScope,days:data.days||{}})).catch(()=>{});
+    void load();const timer=setInterval(load,60000);return()=>{controller.abort();clearInterval(timer);};
+  },[stockScope]);
   useEffect(()=>{
     if(marketplace!=="ozon")return;
     const controller=new AbortController();
@@ -11052,12 +11059,13 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   const fmtRange = (a, b) => { const f = (d) => d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }).replace(/\./g, ""); return f(a) + " – " + f(b); };
   const dow = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
   const statusColor = (name) => (statuses.find((x) => x.name === name) || {}).color || "#a3a3a3";
-  const availableTasks = [{ id: "stock", label: "Остаток на складе", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, { id: "inventoryCost", label: "Себестоимость", kind: "inventoryCost" }, { id: "rating", label: "Рейтинг", kind: "rating" }, { id: "logistics", label: "Средняя логистика", kind: "logistics" }, { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" }, ...RNP_TASKS.flatMap(t => t.id === "internal" && marketplace === "ozon" ? [{id:"adViews",label:"Показы РК",kind:"adFunnel"},{id:"adClicks",label:"Клики РК",kind:"adFunnel"},{id:"adCtr",label:"CTR",kind:"adFunnel"},t] : [t])];
+  const availableTasks = [{ id: "stock", label: "Остаток на складе", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, { id: "inventoryCost", label: "Себестоимость", kind: "inventoryCost" }, { id: "rating", label: "Рейтинг", kind: "rating" }, { id: "logistics", label: "Средняя логистика", kind: "logistics" }, ...(marketplace==="ozon"?[{id:"roiForecast",label:"ROI прогноз",kind:"roiForecast"}]:[]), { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" }, ...RNP_TASKS.flatMap(t => t.id === "internal" && marketplace === "ozon" ? [{id:"adViews",label:"Показы РК",kind:"adFunnel"},{id:"adClicks",label:"Клики РК",kind:"adFunnel"},{id:"adCtr",label:"CTR",kind:"adFunnel"},t] : [t])];
   availableTasks.sort((a, b) => {
     const rank = (id) => { const index = RNP_OV_DEFAULT_ROWS.indexOf(id); return index < 0 ? RNP_OV_DEFAULT_ROWS.length : index; };
     return rank(a.id) - rank(b.id);
   });
   const selectedRows = rows;
+  useEffect(()=>{if(!lsGet("rnp.roiForecastRowAdded",false)){setRows(previous=>previous.includes("roiForecast")?previous:[...previous,"roiForecast"]);lsSet("rnp.roiForecastRowAdded",true);}},[]);
   useEffect(()=>{if(!lsGet("rnp.ratingRowAdded",false)){setRows(previous=>previous.includes("rating")?previous:[...previous,"rating"]);lsSet("rnp.ratingRowAdded",true);}},[]);
   useEffect(()=>{if(!lsGet("rnp.buyerPriceRowAdded",false)){setRows(previous=>previous.includes("priceAfter")?previous:[...previous,"priceAfter"]);lsSet("rnp.buyerPriceRowAdded",true);}},[]);
   useEffect(()=>{if(!lsGet("rnp.marketDiscountRowAdded",false)){setRows(previous=>previous.includes("priceDisc")?previous:[...previous,"priceDisc"]);lsSet("rnp.marketDiscountRowAdded",true);}},[]);
@@ -11246,6 +11254,13 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
                     )}
                     <td title={t?.id === "logistics" ? (() => { const values = dayList.map(d => stockHistory.scope === stockScope ? stockHistory.logisticsDays?.[d.key]?.items?.[p.code]?.average : null).map(Number).filter(v => Number.isFinite(v) && v > 0); return values.length ? `Средняя логистика за период: ${Math.round(values.reduce((a, b) => a + b, 0) / values.length)} ₽ (${values.length} дн.)` : "Нет данных о логистике за период"; })() : t?.id === "redemptionForecast" ? (() => { const values = dayList.map(d => redemption.scope === redemptionScope ? redemption.days?.[d.key]?.items?.[p.code]?.percent : null).map(Number).filter(v => Number.isFinite(v) && v >= 0); return values.length ? `Средний прогноз выкупа за период: ${Math.round(values.reduce((a, b) => a + b, 0) / values.length)}% (${values.length} дн.)` : "Нет прогноза выкупа за период"; })() : undefined} style={{ ...stk(W_P + W_F, W_L, "#fff", 2), padding: 0, fontWeight: 400, color: "#1E2023", fontSize: 12, whiteSpace: "nowrap", borderRight: "1px solid #E0E3EA", borderBottom: "1px solid #E0E3EA" }}>{t ? ((t.kind === "twoRow" || t.kind === "rangeTask") ? <button onClick={() => onOpenDB && onOpenDB(p.id, t)} title="Все записи по строке" className="h-full w-full px-3 text-left font-normal hover:bg-neutral-50 hover:text-neutral-900">{t.label}</button> : <span className="px-2.5">{t.label}</span>) : ""}</td>
                     {t ? dayList.map((d) => {
+                      if(t.id==="roiForecast"){
+                        const day=roiHistory.scope===stockScope?roiHistory.days?.[d.key]:null,item=day?.items?.[p.code],value=item?.roi;
+                        const f=n=>n==null?"—":Number(n).toLocaleString("ru-RU",{maximumFractionDigits:2});
+                        const input=item?.inputs||{},source=item?.sources||{};
+                        const title=d.key<"2026-12-01"?"ROI прогноз рассчитывается с 1 декабря 2026":!item?"Ожидаем дневные данные для прогноза ROI":item.missing?.length?item.missing.join(". "):`Прогноз по калькулятору Ozon FBO, не фактическая ЧП. Цена ${f(input.priceOz)} ₽; скидка МП ${f(input.sppOz)}%; себестоимость ${f(input.cost)} ₽${source.cost?.uncertain?" (предварительная)":""}; ДРР этого дня ${f(input.drrOz)}%. Итоговая логистика ${f(input.logisticsManualOz)} ₽: ${day.from}–${day.to}, ${source.logistics?.days}/14 дней, ${source.logistics?.units} единиц. Комиссия ${f(input.commissionOz)}%: ${source.commission?.source}${source.commission?.capturedAt?", получена "+new Date(source.commission.capturedAt).toLocaleString("ru-RU"):""}. Эквайринг ${f(input.acquiringOz)}%, налог ${f(input.taxRateOz)}%, продвижение бренда ${f(input.brandPromotionOz)}%, звёздные товары ${f(input.starsOz)}%, упаковка ${f(input.packagingOz)} ₽. Настройки калькулятора на ${d.key}; прибыль ${f(item.profit)} ₽ / себестоимость × 100%.`;
+                        return <td key={d.key} title={title} style={{padding:0,height:27,textAlign:"center",fontWeight:600,fontSize:12,color:"#636877",borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value==null?"—":`${item.estimated?"≈ ":""}${Math.round(value)}%`}</td>;
+                      }
                       if (t.id === "rating") {
                         const snapshot=ratingHistory.scope===inventoryScope?ratingHistory.days?.[d.key]?.[marketplace]:null;
                         const value=snapshot?.items?.[p.code];

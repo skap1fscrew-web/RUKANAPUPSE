@@ -97,6 +97,14 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
     const rows=(await pool.query(`select value from ${table} where key >= $1 and key <= $2`,['inventoryCost:'+from,'inventoryCost:'+to])).rows;
     return json({days:Object.fromEntries(rows.filter(x=>x.value.version===2&&(x.value.day<'2026-12-01'||x.value.direct)).map(x=>[x.value.day,x.value]))});
    }
+   if(path==='/api/roi-forecast'&&request.method==='GET') {
+    const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to');
+    const valid=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+    if(!['melori','droprise'].includes(project)||!valid(from)||!valid(to)||from>to||Date.parse(to)-Date.parse(from)>62*86400000)throw new ApiError(400,'Некорректный период');
+    const table=project==='melori'?'settings':'droprise_settings',today=historyDay();
+    const rows=(await pool.query(`select value from ${table} where key between $1 and $2`,['ozRoiDay:'+from,'ozRoiDay:'+to])).rows;
+    return json({start:'2026-12-01',days:Object.fromEntries(rows.filter(x=>x.value.day>='2026-12-01'&&x.value.day<=today&&x.value.version===1).map(x=>[x.value.day,x.value]))});
+   }
    if(path==='/api/yandex-connection'&&request.method==='GET') {
     const project=url.searchParams.get('project');
     if(!['melori','droprise'].includes(project))throw new ApiError(400,'Некорректный проект');

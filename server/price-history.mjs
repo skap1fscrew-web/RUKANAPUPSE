@@ -7,7 +7,7 @@ export async function collectPrices(cfg,{fetcher=fetch}={}){
   if(!response.ok)throw new Error('PRICE_HTTP_'+response.status);
   const data=await response.json();
   if(!Array.isArray(data.items))throw new Error('PRICE_INVALID_RESPONSE');
-  items.push(...data.items.map(x=>({offer_id:x.offer_id,product_id:x.product_id,price:x.price})));
+  items.push(...data.items.map(x=>({offer_id:x.offer_id,product_id:x.product_id,price:x.price,commissions:x.commissions})));
   if(!data.items.length||!data.cursor){
    const total=data.total_items??data.total;
    if(total!=null&&Number(total)!==items.length)throw new Error('PRICE_INCOMPLETE');
