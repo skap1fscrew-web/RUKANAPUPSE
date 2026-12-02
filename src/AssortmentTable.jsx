@@ -1,3 +1,4 @@
+import {OWN_WAREHOUSES, scopedMsStock, cardStockSources} from './lib/projectStock';
 import YandexMiniCalculator from './YandexMiniCalculator';
 import { wbEconomics, wbOrderMetric } from "./lib/wbEconomics";
 import WbMiniCalculator from "./WbMiniCalculator";
@@ -1225,11 +1226,11 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     finally { setWayLoading(false); }
   };
   useEffect(() => {
-    if (activeTab !== "summary" || !loaded || wayLoading) return;
+    if ((activeTab !== "summary" && !cardModal) || !loaded || wayLoading) return;
     const stale = !wbWay || !wbWay.updatedAt || wbWay.v !== 2 || Date.now() - new Date(wbWay.updatedAt).getTime() > 30 * 60 * 1000;
     if (stale && Date.now() - wayTriedRef.current > 5 * 60 * 1000 && (wbApiKey || wbAdKey)) { wayTriedRef.current = Date.now(); fetchWbWay(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, loaded, wbWay, wbApiKey, wbAdKey]);
+  }, [activeTab, cardModal, loaded, wbWay, wbApiKey, wbAdKey]);
   const [ozCfg, setOzCfg] = useState({}); // ключи Озона: { clientId, apiKey, perfId, perfSecret }
   const [ozData, setOzData] = useState(null); // кэш oz-sum
   const [ozAd, setOzAd] = useState(null); // кэш oz-adv
@@ -1261,13 +1262,13 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     setOzLoading(false);
   };
   useEffect(() => {
-    if (activeTab !== "summary" || !loaded || ozLoading) return;
+    if ((activeTab !== "summary" && !cardModal) || !loaded || ozLoading) return;
     const c = ozCfg || {};
     if (!c.clientId || !c.apiKey) return;
     const stale = !ozData || !ozData.updatedAt || Date.now() - new Date(ozData.updatedAt).getTime() > 30 * 60 * 1000;
     if (stale && Date.now() - ozTriedRef.current > 5 * 60 * 1000) { ozTriedRef.current = Date.now(); fetchOz(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, loaded, ozData, ozCfg]);
+  }, [activeTab, cardModal, loaded, ozData, ozCfg]);
   const [msCfg, setMsCfg] = useState({}); // МойСклад: { token }
   const [msData, setMsData] = useState(null); // кэш ms-stock
   const [msLoading, setMsLoading] = useState(false);
@@ -1277,7 +1278,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     if (!c.token) { setMsMsg("Нет токена МойСклад"); return; }
     setMsLoading(true); setMsMsg("");
     try {
-      const resp = await invokeFunction("ms-stock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: c.token, codes: [...new Set((products || []).map((x) => String(x.code || "").trim()).filter(Boolean))] }) });
+      const resp = await invokeFunction("ms-stock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: c.token, project, storeId: OWN_WAREHOUSES[project]?.id, codes: [...new Set((products || []).map((x) => String(x.code || "").trim()).filter(Boolean))] }) });
       const data = await resp.json().catch(() => null);
       if (!resp.ok) throw new Error((data && data.error) || ("ms-stock " + resp.status));
       if (!data || !data.items) throw new Error("пустой ответ");
@@ -1290,10 +1291,10 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const msTriedRef = useRef(0);
   useEffect(() => {
     if (!loaded || msLoading || !(msCfg && msCfg.token)) return;
-    const stale = !msData || msData.v !== 2 || !msData.updatedAt || Date.now() - new Date(msData.updatedAt).getTime() > 60 * 60 * 1000;
+    const stale = !scopedMsStock(msData, project) || !msData.updatedAt || Date.now() - new Date(msData.updatedAt).getTime() > 60 * 60 * 1000;
     if (stale && Date.now() - msTriedRef.current > 5 * 60 * 1000) { msTriedRef.current = Date.now(); fetchMs(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, msData, msCfg]);
+  }, [loaded, msData, msCfg, project]);
   const [wbAdSpend, setWbAdSpend] = useState({}); // { "nmId:YYYY-MM-DD": ₽ } факт внутренней рекламы
   const [wbAdMeta, setWbAdMeta] = useState({}); // { "YYYY-MM-DD": "дата когда забрали" }
   const [wbAdLoading, setWbAdLoading] = useState(false);
@@ -3290,7 +3291,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         />
       )}
 
-      {activeTab === "rnp" && cardCalculator && (() => {
+      {(activeTab === "rnp" || cardModal) && cardCalculator && (() => {
         const product = products.find(p => p.id === cardCalculator.id);
         if (!product) return null;
         if(cardCalculator.marketplace === "ym" && project !== "droprise")return null;
@@ -3305,6 +3306,8 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           <CardTasksModal
             key={cp.id + ":" + cardUnitOpen}
             initialUnitOpen={cardUnitOpen}
+            renderRnp={() => (<RnpOverview singleProduct ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={[withConst(cp)]} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={() => {}} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />)}
+            onCloseExpanded={() => setCardCalculator(null)}
             project={project}
             msData={msData} msReady={!!(msCfg && msCfg.token)} msLoading={msLoading} onFetchMs={() => { fetchMs(); }} ozStockData={ozData} wbWayData={wbWay}
             product={withConst(cp)}
@@ -3356,7 +3359,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             wbLoading={wbLoading}
             wbProgress={wbProgress}
             onFetchWb={fetchWbOrders}
-            onClose={() => { setCardModal(null); setCardUnitOpen(false); }}
+            onClose={() => { setCardModal(null); setCardUnitOpen(false); setCardCalculator(null); }}
           />
         );
       })()}
@@ -6965,23 +6968,32 @@ function SizesBoard({ sizes = [], oneSize, oneLabel, onSizesSet, onSetOneSize, o
   );
 }
 
-function stockSrc(product, msData, ozStockData, wbWayData) {
-  const pc = String(product.code || "").trim();
-  const msRows = msData && msData.items && pc ? msData.items.filter((it) => String(it.code || "").split("_")[0].trim() === pc) : [];
-  const ms = msRows.reduce((a, x) => a + (x.stock || 0), 0);
-  const wbw = wbWayData && wbWayData.items ? (wbWayData.items[pc] || wbWayData.items[String(product.wb || "")]) : null;
-  const wb = wbw ? (wbw.st || 0) : 0;
-  const oz = ozStockData && ozStockData.stock && ozStockData.stock.codes && pc ? (ozStockData.stock.codes[pc] || 0) : 0;
-  return { pc, msRows, ms, wb, oz, all: ms + wb + oz, hasMs: msRows.length > 0, hasWb: !!wbw, hasOz: !!(ozStockData && ozStockData.stock) };
-}
-
 const CARD_DASHBOARDS = [
   ["tasks", "ЗАДАЧИ"], ["unit", "ЮНИТ-ЭКОНОМИКА"], ["promo", "РНП"],
   ["purchase", "ЗАКУПКА"], ["mktfund", "ФОНД МАРКЕТИНГА"], ["content", "КОНТЕНТ"],
   ["analytics", "АНАЛИТИКА"], ["sizes", "РАЗМЕРЫ"], ["stock", "ОСТАТКИ"],
 ];
 
-function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSetCompetitors, onSetSeasonality, analyticsCriteria = [], onSetCriteria, onSetAnalytics, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, subjects = [], unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalComponents, onCalBuffer, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onSetRnpBudget, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, onClose, initialUnitOpen = false }) {
+function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSetCompetitors, onSetSeasonality, analyticsCriteria = [], onSetCriteria, onSetAnalytics, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, subjects = [], unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalComponents, onCalBuffer, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onSetRnpBudget, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData: cachedMsData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, renderRnp, onCloseExpanded, onClose, initialUnitOpen = false }) {
+  const scopedMs = scopedMsStock(cachedMsData, project);
+  const msData = scopedMs && Date.now() - Date.parse(scopedMs.updatedAt) <= 3600000 ? scopedMs : null;
+  const ownStore = OWN_WAREHOUSES[project];
+  const cardOverlayRootRef = useRef(null);
+  const previewEnd = isoYMD(new Date());
+  const previewStartDate = new Date(previewEnd + "T12:00:00");
+  previewStartDate.setDate(previewStartDate.getDate() - 6);
+  const previewStart = isoYMD(previewStartDate);
+  const [ymPreview, setYmPreview] = useState(null);
+  useEffect(() => {
+    if (project !== "droprise") return;
+    const controller = new AbortController();
+    const load = () => fetch(`/api/yandex-rnp?${new URLSearchParams({project, from:previewStart, to:previewEnd})}`, {credentials:"include",signal:controller.signal})
+      .then(async response => { if (!response.ok) throw Error("ЯМ orders"); return response.json(); })
+      .then(data => { if (!controller.signal.aborted) setYmPreview({project,from:previewStart,to:previewEnd,days:data.days || {}}); }).catch(() => {});
+    void load(); const timer = setInterval(load, 60000);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, [project, previewStart, previewEnd]);
+
   const [dashboardMenuOpen, setDashboardMenuOpen] = useState(false);
   const [requestedUnitVisible, setRequestedUnitVisible] = useState(initialUnitOpen);
   const [dashboardPreferences, setDashboardPreferences] = useState(() => ({[project]: lsGet(project + ":cardDashboards.v1", {})}));
@@ -7021,6 +7033,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
   const [seasonOpen, setSeasonOpen] = useState(false);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [fullBlock, setFullBlock] = useState(null); // "promo" | "purchase" | "analytics" — раскрытый на весь экран блок
+  const closeFullBlock = () => { setFullBlock(null); onCloseExpanded?.(); };
   const [calBlockOpen, setCalBlockOpen] = useState(false);
   const [unitOpen, setUnitOpen] = useState(initialUnitOpen);
   const [promoOpen, setPromoOpen] = useState(false);
@@ -7271,7 +7284,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
   );
 
   return (
-    <div className="product-detail-restyled fixed inset-0 z-50 flex flex-col bg-neutral-50" onClick={(e) => e.stopPropagation()}>
+    <div ref={cardOverlayRootRef} className="product-detail-restyled fixed inset-0 z-50 flex flex-col bg-neutral-50" onClick={(e) => e.stopPropagation()}>
       {/* Шапка */}
       <div className="flex items-stretch gap-3.5 bg-white px-5 py-2 sm:px-8">
         <input ref={photoRef} type="file" accept="image/*" className="hidden" onChange={onPhoto} />
@@ -7564,9 +7577,15 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                 <Maximize2 size={13} className="absolute right-3 top-3 text-[#959DAD] transition group-hover:text-[#636877]" />
                 <div className="flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wide text-neutral-400"><span className="h-2 w-2 rounded-full bg-orange-400" /> РНП</div>
                 {(() => {
-                  const days = Array.from({length: 7}, (_, i) => { const date = new Date(); date.setDate(date.getDate() - 6 + i); const key = `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`; return {key, label: `${date.getDate()}.${String(date.getMonth()+1).padStart(2,"0")}`, value: (Number(rnpWbCount(RNP_TASKS[0], product, key, wbOrders || {})) || 0) + (Number(ozStockData?.dailyProducts?.[key]?.[product.code]?.orders) || 0)}; });
+                  const days = buildDays(previewStart, 7).map(({key}) => {
+                    const wb = Number(rnpWbCount(RNP_TASKS[0], product, key, wbOrders || {})) || 0;
+                    const ozon = Number(ozStockData?.dailyProducts?.[key]?.[product.code]?.orders) || 0;
+                    const ymReady = project !== "droprise" || (ymPreview?.project === project && ymPreview.from === previewStart && ymPreview.to === previewEnd);
+                    const ym = ymReady ? Number(ymPreview?.days?.[key]?.items?.[product.code]?.orders) || 0 : null;
+                    return {key, value:wb + ozon + (ym || 0), wb, ozon, ym};
+                  });
                   const max = Math.max(1, ...days.map(d => d.value));
-                  return <><div className="mt-3 text-lg font-bold">{days.reduce((sum,d) => sum+d.value,0)} <span className="text-xs font-normal text-[#636877]">заказов · 7 дней</span></div><div className="mt-3 flex h-28 items-end gap-1.5">{days.map(d => <div key={d.key} className="flex min-w-0 flex-1 flex-col items-center justify-end" title={`${d.key}: ${d.value}`}><span className="text-xs text-[#636877]">{d.value}</span><div className="w-full rounded-t-lg" style={{height: Math.max(2,d.value/max*70), background: `rgba(0,245,160,${d.value ? .2+.8*d.value/max : .08})`}} /><span className="mt-1 text-[9px] text-[#636877]">{d.label}</span></div>)}</div><span className="mt-2 text-[10px] text-[#636877]">Все подключённые маркетплейсы · WB + Ozon</span></>;
+                  return <div className="mt-3 flex h-28 items-end gap-1.5" aria-label="Заказы по всем подключённым маркетплейсам">{days.map(d => <div key={d.key} className="flex min-w-0 flex-1 flex-col items-center justify-end" title={`${d.key}: ВБ ${d.wb}, Ozon ${d.ozon}${project === "droprise" ? `, ЯМ ${d.ym ?? "загрузка"}` : ""}`}><span className="text-xs text-[#636877]">{d.value}</span><div className="w-full rounded-t-lg" style={{height: Math.max(2,d.value/max*70), background: `rgba(76,245,177,${d.value ? .2+.8*d.value/max : .08})`}} /></div>)}</div>;
                 })()}
               </button>}
 
@@ -7646,7 +7665,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
               </button>}
 
               {dashboardVisible("stock") && (() => {
-                const src = stockSrc(product, msData, ozStockData, wbWayData);
+                const src = cardStockSources(product, msData, ozStockData, wbWayData, project);
                 const pc = src.pc, rows = src.msRows;
                 const SZ = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "XXXL"];
                 const szOf = (it) => { const sfx = String(it.code || "").split("_")[1] || ""; return { k: sfx || "—" }; };
@@ -7655,10 +7674,10 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                 const lvl = (n) => n <= 0 ? ["#dc2626", "#fee2e2"] : n <= 5 ? ["#c2410c", "#ffedd5"] : ["#15803d", "#dcfce7"];
                 const isoD = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
                 let o7 = 0; for (let i = 0; i < 7; i++) { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - i); o7 += rnpWbCount(RNP_TASKS[0], product, isoD(d), wbOrders || {}); }
-                const days = tot > 0 && o7 > 0 ? Math.round(tot / (o7 / 7)) : null;
+                const days = src.complete && tot > 0 && o7 > 0 ? Math.round(tot / (o7 / 7)) : null;
                 const warn = srt.length > 0 && srt.some((x) => (x.stock || 0) <= 5);
                 const none = !pc || (!src.hasMs && src.wb === 0 && src.oz === 0);
-                const parts = [["Склад", src.ms, "#16a34a"], ["WB", src.wb, "#cb11ab"], ["Озон", src.oz, "#005bff"]];
+                const parts = [["Склад", src.ms, "#16a34a", src.hasMs], ["WB", src.wb, "#cb11ab", src.hasWb], ["Озон", src.oz, "#005bff", src.hasOz]];
                 return (
                   <button onClick={() => setFullBlock("stock")} className={"group relative flex h-full flex-col rounded-2xl border p-4 text-left transition hover:shadow-sm " + (none ? "border-neutral-200 bg-white hover:border-orange-300" : warn ? "border-orange-200 bg-gradient-to-b from-white to-orange-50/50 hover:border-orange-300" : "border-neutral-200 bg-white hover:border-orange-300")}>
                     <Maximize2 size={13} className="absolute right-3 top-3 text-[#959DAD] transition group-hover:text-[#636877]" />
@@ -7671,9 +7690,9 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                     ) : (
                       <>
                         <div className="mt-3 text-2xl font-bold tabular-nums text-neutral-900">{tot} <span className="text-base font-semibold text-neutral-400">шт</span></div>
-                        <div className="text-[11px] text-neutral-400">всего{days !== null ? " · хватит на ~" + days + " дн." : ""}</div>
+                        <div className="text-[11px] text-neutral-400">{src.complete ? "всего" : "подтверждено · часть источников недоступна"}{days !== null ? " · хватит на ~" + days + " дн." : ""}</div>
                         {tot > 0 && <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-neutral-100">{parts.map(([n, v, c]) => v > 0 ? <div key={n} style={{ width: (v / tot * 100) + "%", background: c }} /> : null)}</div>}
-                        <div className="mt-1.5 flex flex-wrap gap-x-2 text-[11px] text-neutral-500">{parts.map(([n, v, c]) => <span key={n}><i className="mr-0.5 inline-block h-1.5 w-1.5 rounded-full" style={{ background: c }} />{n} {v}</span>)}</div>
+                        <div className="mt-1.5 flex flex-wrap gap-x-2 text-[11px] text-neutral-500">{parts.map(([n, v, c, has]) => <span key={n}><i className="mr-0.5 inline-block h-1.5 w-1.5 rounded-full" style={{ background: c }} />{n} {has ? v : "—"}</span>)}</div>
                         {srt.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{srt.slice(0, 8).map((x) => { const [c, bg] = lvl(x.stock || 0); return (<span key={x.id} className="rounded-md px-1.5 py-0.5 text-[11px] font-bold" style={{ color: c, background: bg }}>{x.sz.k} {x.stock || 0}</span>); })}</div>}
                       </>
                     )}
@@ -7683,9 +7702,9 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
             </div>}
 
             {/* Полноэкранный просмотр выбранного блока */}
-            {fullBlock && (
-              <div className="fixed inset-0 z-[70] flex items-start justify-center bg-neutral-900/40 p-3 sm:p-6" onClick={() => setFullBlock(null)}>
-                <div className={"flex flex-col overflow-hidden rounded-2xl bg-white shadow-xl " + (fullBlock === "promo" ? "h-[96vh] max-h-[96vh] w-full max-w-[98vw]" : "max-h-[94vh] w-full " + (fullBlock === "analytics" ? "max-w-6xl" : (fullBlock === "mktfund" || fullBlock === "content" || fullBlock === "stock") ? "max-w-2xl" : "max-w-5xl"))} onClick={(e) => e.stopPropagation()}>
+            {fullBlock && cardOverlayRootRef.current && createPortal(
+              <div data-card-dashboard-backdrop className="fixed inset-0 z-[70] flex items-start justify-center bg-neutral-900/40 p-3 sm:p-6" style={{margin:0}} onClick={closeFullBlock}>
+                <div role="dialog" aria-modal="true" aria-label={fullBlock === "promo" ? "РНП товара" : "Дашборд товара"} className={"flex flex-col overflow-hidden rounded-2xl bg-white shadow-xl " + (fullBlock === "promo" ? "h-[96vh] max-h-[96vh] w-full max-w-[98vw]" : "max-h-[94vh] w-full " + (fullBlock === "analytics" ? "max-w-6xl" : (fullBlock === "mktfund" || fullBlock === "content" || fullBlock === "stock") ? "max-w-2xl" : "max-w-5xl"))} onClick={(e) => e.stopPropagation()}>
                   <div className="flex flex-wrap items-center gap-2 border-b border-neutral-100 px-5 py-3">
                     <h3 className="text-sm font-semibold uppercase text-neutral-800">{fullBlock === "promo" ? "РНП" : fullBlock === "purchase" ? "Закупка" : fullBlock === "sizes" ? "Размеры" : fullBlock === "stock" ? "Остатки" : fullBlock === "mktfund" ? "Фонд маркетинга" : fullBlock === "content" ? "Контент" : "Аналитика"}</h3>
                     {fullBlock === "sizes" && (
@@ -7694,13 +7713,11 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                         <button onClick={() => onSetOneSize(true)} className={"rounded-md px-3 py-1 text-xs font-semibold transition " + (oneSize ? "bg-white text-teal-700 shadow-sm" : "text-neutral-500")}>One size</button>
                       </div>
                     )}
-                    <button onClick={() => setFullBlock(null)} className="ml-auto rounded-md p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700" title="Свернуть"><X size={18} /></button>
+                    <button onClick={closeFullBlock} className="ml-auto rounded-md p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700" title="Свернуть"><X size={18} /></button>
                   </div>
                   <div className="min-w-0 flex-1 overflow-auto p-5">
 
-                    {fullBlock === "promo" && (
-                      <GanttBlock product={product} hiddenTasks={hiddenTasks} onToggleTask={onToggleTask} rnpOrder={rnpOrder} onSetRnpOrder={onSetRnpOrder} startDate={rnpStartDate} days={rnpDays} onSetStartDate={onSetRnpStartDate} onSetDays={onSetRnpDays} onSetCell={onSetRnpCell} onSetEntries={onSetRnpEntries} onSetFill={onSetRnpFill} onSetFlag={onSetRnpFlag} onSetBudget={onSetRnpBudget} onSetSaleStart={onCalEntry} onOpenPopup={onOpenPopup} onOpenDB={onOpenDB} wbOrders={wbOrders} wbLoading={wbLoading} wbProgress={wbProgress} onFetchWb={onFetchWb} hideBudget monthNav />
-                    )}
+                    {fullBlock === "promo" && renderRnp?.()}
 
                     {fullBlock === "stock" && (() => {
                       const pc = String(product.code || "").trim();
@@ -7711,26 +7728,26 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                       const col = (n) => n <= 0 ? "#dc2626" : n <= 5 ? "#c2410c" : "#15803d";
                       return (
                         <div>
-                          {(() => { const sr = stockSrc(product, msData, ozStockData, wbWayData); return (
+                          {(() => { const sr = cardStockSources(product, msData, ozStockData, wbWayData, project); return (
                             <div className="mb-4">
                               <div className="grid grid-cols-3 gap-2">
                                 {[["Наш склад · МС", sr.ms, "#16a34a", sr.hasMs], ["Wildberries", sr.wb, "#cb11ab", sr.hasWb], ["Озон", sr.oz, "#005bff", sr.hasOz]].map(([n, v, c, has]) => (
-                                  <div key={n} className="rounded-xl border border-neutral-200 p-3">
+                                  <div key={n} title={n === "Наш склад · МС" ? msData?.updatedAt : n === "Wildberries" ? wbWayData?.updatedAt : ozStockData?.updatedAt} className="rounded-xl border border-neutral-200 p-3">
                                     <div className="text-[11px] font-bold text-neutral-500"><i className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: c }} />{n}</div>
                                     <div className="text-2xl font-extrabold tabular-nums text-neutral-900">{has ? v : "—"} <span className="text-xs font-semibold text-neutral-400">{has ? "шт" : "нет данных"}</span></div>
                                   </div>
                                 ))}
                               </div>
-                              <div className="mt-2 flex flex-wrap items-center gap-x-4 rounded-xl bg-neutral-50 px-3 py-2 text-sm"><b>Всего {sr.all} шт</b><span className="text-[11px] text-neutral-400">WB и Озон отдают остаток по товару целиком, без разбивки по размерам</span></div>
+                              <div className="mt-2 flex flex-wrap items-center gap-x-4 rounded-xl bg-neutral-50 px-3 py-2 text-sm"><b>{sr.complete ? "Всего" : "Подтверждено"} {sr.all} шт</b><span className="text-[11px] text-neutral-400">Наш склад + склады WB и Ozon; ожидания поставок и FBS повторно не прибавляются</span></div>
                             </div>
                           ); })()}
                           <div className="mb-3 flex items-center gap-2">
-                            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700">МойСклад · {(msData && msData.store) || "НАШ СКЛАД / ОДЕЖДА"}</span>
+                            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700">МойСклад · {(msData && msData.store) || ownStore?.name || "Склад проекта не настроен"}</span>
                             <span className="ml-auto text-[11px] text-neutral-400">{msData && msData.updatedAt ? "обновлено " + new Date(msData.updatedAt).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}</span>
                             <button onClick={() => onFetchMs && onFetchMs()} disabled={!msReady || msLoading} className="rounded-md border border-neutral-200 px-2 py-0.5 text-xs font-semibold text-neutral-600 hover:bg-neutral-50 disabled:opacity-40">{msLoading ? "…" : "⟳ обновить"}</button>
                           </div>
                           {rows.length === 0 ? (
-                            <div className="py-10 text-center text-sm text-neutral-400">{!msReady ? "МойСклад не подключён (Настройки → Интеграции)" : !pc ? "У товара не заполнен код" : "Товар с кодом " + pc + " не найден на складе в МойСклад"}</div>
+                            <div className="py-10 text-center text-sm text-neutral-400">{!msReady ? "МойСклад не подключён (Настройки → Интеграции)" : msLoading ? "Загружаем остатки выбранного склада…" : !msData ? "Данные выбранного склада ещё не загружены или устарели" : !pc ? "У товара не заполнен код" : "Товар с кодом " + pc + " не найден на складе в МойСклад"}</div>
                           ) : (
                             <table className="w-full text-sm">
                               <thead><tr className="text-left text-[11px] font-bold text-neutral-400"><th className="px-2 py-1.5">Размер</th><th>Код МС</th><th className="text-right">Остаток</th><th className="text-right">Резерв</th><th className="text-right">Себест.</th><th className="text-right">Стоимость</th></tr></thead>
@@ -7749,7 +7766,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                               </tbody>
                             </table>
                           )}
-                          <p className="mt-3 text-[11px] text-neutral-400">Остаток — только склад «НАШ СКЛАД / ОДЕЖДА». Себестоимость — цена последней приёмки в МойСклад.</p>
+                          <p className="mt-3 text-[11px] text-neutral-400">Остаток — только склад «{msData?.store || ownStore?.name || "не настроен"}». Себестоимость — цена последней проведённой приёмки этого склада в МойСклад.</p>
                         </div>
                       );
                     })()}
@@ -7970,7 +7987,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
 
                   </div>
                 </div>
-              </div>
+              </div>, cardOverlayRootRef.current
             )}
           </div>}
           {visibleDashboards.length === 0 && <div className="w-full py-16 text-center text-sm text-[#959DAD]">Все дашборды скрыты. Включите нужные в настройках справа.</div>}
@@ -10896,7 +10913,7 @@ function RnpProductImage({ src, onOpen, matchSummary }) {
   return <button ref={imageRef} onClick={onOpen} title="Открыть карточку" className="shrink-0 overflow-hidden rounded-md" style={matchSummary ? { width: 63, height: 84 } : { width: 40, height: 56 }}><img src={src} alt="" className="h-full w-full object-cover" /></button>;
 }
 
-function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, purchaseBatches = [], onOpen, onOpenCalculator, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds }) {
+function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, purchaseBatches = [], onOpen, onOpenCalculator, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds }) {
   const [marketplace, setMarketplace] = useState(() => ((project === "droprise" ? ["wb","ozon","ym"] : ["wb","ozon"]).includes(lsGet(project + ":rnp.marketplace", "wb")) ? lsGet(project + ":rnp.marketplace", "wb") : "wb"));
   useEffect(() => lsSet(project + ":rnp.marketplace", marketplace), [project, marketplace]);
   useLayoutEffect(()=>{if(project!=="droprise"&&marketplace==="ym")setMarketplace("wb");},[project,marketplace]);
@@ -11039,8 +11056,8 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
   useEffect(()=>{if(!lsGet("rnp.adFunnelRowsAdded",false)){setRows(previous=>[...previous,...["adViews","adClicks","adCtr"].filter(id=>!previous.includes(id))]);lsSet("rnp.adFunnelRowsAdded",true);}},[]);
   const changeRows = setRows;
   const shownTasks = availableTasks.filter((t) => selectedRows.includes(t.id));
-  const list = (products || []).filter((p) => p && !p.deletedAt && (marketplace !== "wb" || p.rnp))
-    .filter((p) => saleFilter === "all" || saleState(p) === saleFilter)
+  const list = (products || []).filter((p) => p && !p.deletedAt && (singleProduct || marketplace !== "wb" || p.rnp))
+    .filter((p) => singleProduct || saleFilter === "all" || saleState(p) === saleFilter)
     .filter((p) => !st || p.status === st)
     .filter((p) => { if (!pur) return true; const bt = (purchaseBatches || []).find((x) => x.id === pur); return !!bt && (bt.items || []).some((it) => it.productId === p.id); })
     .filter((p) => !q.trim() || ((p.name || "") + " " + (p.code || "") + " " + (p.wb || "")).toLowerCase().includes(q.trim().toLowerCase()));
@@ -11096,7 +11113,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
             </div></>);
         })()}
         <span className="ml-auto" />
-        <div className="relative">
+        {!singleProduct && <><div className="relative">
           <Box size={14} className={"pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 " + (pur ? "text-orange-600" : "text-neutral-400")} />
           <select value={pur} onChange={(e) => setPur(e.target.value)} title="Показать только товары выбранной закупки" className={"h-[28.8px] max-w-[210px] cursor-pointer appearance-none rounded-lg border pl-8 pr-7 text-xs font-semibold focus:outline-none " + (pur ? "border-orange-300 bg-orange-50 text-orange-700" : "border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50")}>
             <option value="">Закупка: все</option>
@@ -11129,6 +11146,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
         ) : (
           <button onClick={() => setSearchOpen(true)} title="Поиск по товару" className="inline-flex h-[28.8px] w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200"><Search size={15} /></button>
         )}
+        </>}
         <div className="relative">
           <button onClick={() => setRowsOpen((o) => !o)} title="Настройка строк РНП" className={"flex h-[28.8px] w-8 items-center justify-center rounded-lg transition " + (rowsOpen ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200")}>
             <Settings2 size={15} />
@@ -11155,7 +11173,7 @@ function RnpOverview({ ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, pro
         </div>
       </div>
       {(
-        <div ref={tableScrollRef} className="rnp-grid-extension overflow-auto border-t border-[#CBCFD8]" style={{ maxHeight: "calc(100vh / " + 0.8 + " - 190px)" }}>
+        <div ref={tableScrollRef} className="rnp-grid-extension overflow-auto border-t border-[#CBCFD8]" style={{ maxHeight: singleProduct ? "calc(100vh / 0.8 - 230px)" : "calc(100vh / " + 0.8 + " - 190px)" }}>
           <table className="allplugs-rnp-table border-separate text-xs" style={{ borderSpacing: 0, tableLayout: "fixed", width: "100%", minWidth: W_P + W_F + W_L + dayList.length * W_D }}>
             <colgroup><col style={{ width: W_P }} />{showFund && <col style={{ width: W_F }} />}<col style={{ width: W_L }} />{dayList.map((d) => <col key={d.key} style={{ width: W_D }} />)}<col /></colgroup>
             <thead>
