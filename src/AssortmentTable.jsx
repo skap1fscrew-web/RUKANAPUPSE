@@ -82,7 +82,7 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 const PRIORITIES = {
   high: { label: "Высокий", color: "#ef4444", bg: "#fef0f0", soft: "#fdf5f5" },
   med: { label: "Средний", color: "#f59e0b", bg: "#fef7eb", soft: "#fdf8ef" },
-  low: { label: "Низкий", color: "#a3a3a3", bg: "#FAFCFF", soft: "#FAFCFF" },
+  low: { label: "Низкий", color: "#a3a3a3", bg: "#FFFFFF", soft: "#FFFFFF" },
 };
 const KANBAN_DEFAULT = [
   { id: "backlog", name: "Бэклог", color: "#94a3b8" },
@@ -8877,7 +8877,7 @@ function FocusView({ jobs = [], opTypes = [], opDone = {}, onToggleDone, onEditO
   const ProjTile = ({ j }) => {
     const manual = isMain(j); const t = tierOf(j, "project"); const isToday = t !== 0 && j.date === todayStr; const chip = null; const dueTxt = (t === 0 || isToday || !j.date || stageOf(j) === "done") ? null : j.date.slice(8, 10) + "." + j.date.slice(5, 7); const st = STAGES[stageOf(j)]; const overDays = t === 0 ? Math.round((new Date(todayStr) - new Date(j.date)) / 86400000) : 0;
     return (
-      <div onClick={() => onOpen(j)} className={"group relative flex min-h-[101px] cursor-pointer flex-col rounded-xl border p-2.5 transition hover:shadow-sm " + (t === 0 ? "border-[#EA2A5D] bg-[#EA2A5D]" : isToday ? "border-[#FF6633] bg-[#FF6633]" : j.priority === "high" ? "border-red-300 bg-red-50" : j.priority === "med" ? "border-amber-300 bg-amber-50" : "border-[#d4d4d8] bg-[#FAFCFF]")}>
+      <div onClick={() => onOpen(j)} className={"group relative flex min-h-[101px] cursor-pointer flex-col rounded-xl border p-2.5 transition hover:shadow-sm " + (t === 0 ? "border-[#EA2A5D] bg-[#EA2A5D]" : isToday ? "border-[#FF6633] bg-[#FF6633]" : j.priority === "high" ? "border-red-300 bg-red-50" : j.priority === "med" ? "border-amber-300 bg-amber-50" : "border-[#d4d4d8] bg-white")}>
         {t === 0 && <span className="absolute bottom-2 right-2 rounded-[7px] bg-white inline-flex items-center justify-center px-[10px] py-[5px] text-[11px] font-black leading-none text-[#EA2A5D]">−{overDays} д</span>}
         {dueTxt && <span className="absolute bottom-2 right-2 rounded-[7px] bg-white inline-flex items-center justify-center px-[10px] py-[5px] text-[11px] font-black leading-none text-neutral-700">{dueTxt}</span>}
         {isToday && <span className="absolute bottom-2 right-2 rounded-[7px] bg-white inline-flex items-center justify-center px-[10px] py-[5px] text-[11px] font-black leading-none text-amber-700">сегодня</span>}
@@ -8987,7 +8987,7 @@ function FocusView({ jobs = [], opTypes = [], opDone = {}, onToggleDone, onEditO
                 </div>
                 <div className="mt-1.5 flex gap-[3px]">{stg.map((x, k) => <i key={x.id || k} title={x.name} className={"h-[5px] flex-1 rounded-[3px] " + (x.done ? "bg-[#a7e3b9]" : k === ci ? "bg-orange-400" : "bg-neutral-200")} />)}</div>
                 {tasks.length > 0 && <div className="mt-2 space-y-1">{tasks.map((j) => { const dc = dueChip(j); return (
-                  <div key={j.id} onClick={() => onOpen(j)} className={"flex cursor-pointer items-center gap-2 rounded-[9px] border px-2 py-1.5 transition hover:shadow-sm " + (j.priority === "high" ? "border-red-200 bg-red-50/60" : j.priority === "med" ? "border-amber-200 bg-amber-50/60" : "border-neutral-200 bg-[#FAFCFF]")}>
+                  <div key={j.id} onClick={() => onOpen(j)} className={"flex cursor-pointer items-center gap-2 rounded-[9px] border px-2 py-1.5 transition hover:shadow-sm " + (j.priority === "high" ? "border-red-200 bg-red-50/60" : j.priority === "med" ? "border-amber-200 bg-amber-50/60" : "border-neutral-200 bg-white")}>
                     <StIcon st={stageOf(j)} />
                     <span className="min-w-0 flex-1 truncate text-[12.5px] font-bold text-neutral-800">{(markIcon(j.mark) ? markIcon(j.mark) + " " : "") + j.title}</span>
                     {dc && <span className={"shrink-0 rounded-full px-2 py-px text-[11px] font-extrabold " + dc.cls}>{dc.txt}</span>}
