@@ -27,20 +27,21 @@ body { margin: 0; }
 .allplugs-products-shell { overflow: visible; border: 0.5px solid #CBCFD8; border-radius: 16px; background: #fff; }
 .allplugs-products-toolbar {
   display: flex;
-  min-height: 58px;
+  min-height: 52.8px;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   flex-wrap: wrap;
-  padding: 10px 12px;
+  padding: 12px 16px;
   border-bottom: 0.5px solid #CBCFD8;
   border-radius: 16px 16px 0 0;
   background: #fff;
+  font-size: 12px;
 }
 .allplugs-products-toolbar-start,
 .allplugs-products-toolbar-actions { display: flex; min-width: 0; align-items: center; gap: 8px; flex-wrap: wrap; }
 .allplugs-products-toolbar-actions { margin-left: auto; justify-content: flex-end; }
-.allplugs-products-title { margin: 0 8px 0 2px; color: #1E2023; font-size: 18px; font-weight: 700; white-space: nowrap; }
+.allplugs-products-title { margin: 0 16px 0 0; color: #1E2023; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .allplugs-products-toolbar .bg-white { color: #1E2023; }
 .allplugs-products-toolbar .text-neutral-500,
 .allplugs-products-toolbar .text-neutral-600 { color: #636877; }
