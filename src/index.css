@@ -14,7 +14,7 @@ body { margin: 0; }
 .product-identity-code {
   @apply tracking-tight;
   color: #A5AAB5;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
 }
 .product-identity-name {
   color: var(--product-identity-name-color, #1E2023);
