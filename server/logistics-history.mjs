@@ -14,9 +14,11 @@ export function moneyCents(value){
 // История уже содержит число продаж и расходы, включая дни без продаж.
 export function logisticsPerSale(item) {
  const soldUnits = item?.soldUnits;
+ const returnedUnits = item?.returnedUnits;
  const expenseCents = item?.expenseCents;
- if (!Number.isSafeInteger(soldUnits) || soldUnits < 0 || !Number.isSafeInteger(expenseCents)) return null;
- return {soldUnits, expenseCents, average:soldUnits > 0 ? Math.round(expenseCents / soldUnits) / 100 : null};
+ if (!Number.isSafeInteger(soldUnits) || soldUnits < 0 || !Number.isSafeInteger(returnedUnits) || returnedUnits < 0 || !Number.isSafeInteger(expenseCents)) return null;
+ const netSoldUnits = soldUnits - returnedUnits;
+ return {soldUnits, returnedUnits, netSoldUnits, expenseCents, average:netSoldUnits > 0 ? Math.round(expenseCents / netSoldUnits) / 100 : null};
 }
 export function summarizeLogistics(rows,skuMap){
  const buckets={},seen=new Set(),unmapped=new Set(),unknown=new Set();
@@ -77,7 +79,7 @@ export async function syncLogistics(pool,project,days,{logger=console,fetcher=fe
    cursor=data.last_id;cursors.add(cursor);
   }
   const summary=summarizeLogistics(rows,skuMap);
-  await pool.query('insert into app_private.ozon_logistics_days(project,accrual_day,payload) values($1,$2,$3) on conflict(project,accrual_day) do update set payload=excluded.payload,updated_at=now()',[project,day,JSON.stringify({v:4,source:'/v1/finance/accrual/by-day',accountId:String(cfg.clientId),...summary,accruals:rows})]);
+  await pool.query('insert into app_private.ozon_logistics_days(project,accrual_day,payload) values($1,$2,$3) on conflict(project,accrual_day) do update set payload=excluded.payload,updated_at=now()',[project,day,JSON.stringify({v:5,source:'/v1/finance/accrual/by-day',accountId:String(cfg.clientId),...summary,accruals:rows})]);
   logger.info('logistics_day_saved',{project,day,products:Object.keys(summary.items).length,unmapped:summary.unmappedSkus.length,unknownTypes:summary.unknownDeliveryTypes});
  }
 }

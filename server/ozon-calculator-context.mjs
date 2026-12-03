@@ -10,7 +10,7 @@ export function calculatorContext({code,today,orders={},advertising={},logistics
  for(const row of logistics){
   const item=logisticsPerSale(row.item);
   if(!days.includes(row.day)||!item)continue;
-  expenseCents+=item.expenseCents;units+=item.soldUnits;logisticsDays++;
+  expenseCents+=item.expenseCents;units+=item.netSoldUnits;logisticsDays++;
  }
  const buyerDays=new Map(buyers.filter(row=>String(row.payload?.accountId)===String(accountId)&&accountId!=null).map(row=>[row.key.slice(11),row.payload]));
  for(const day of days){

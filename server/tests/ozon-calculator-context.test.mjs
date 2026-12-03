@@ -8,7 +8,7 @@ const snapshot=(day,values,account_id='moskvin')=>({snapshot_day:day,captured_at
 const fixture=()=>({code,today,accountId:'moskvin',
  orders:{dailyProducts:{'2026-11-18':{[code]:{orders:1,orderSum:1000}},'2026-11-20':{},'2026-12-01':{[code]:{orders:9,orderSum:9000}},'2026-12-02':{[code]:{orders:1,orderSum:100000}}}},
  advertising:{dayMeta:{'2026-11-18':{complete:true},'2026-11-20':{complete:true},'2026-12-01':{complete:true}},dailyProducts:{'2026-11-18':{[code]:100},'2026-11-20':{[code]:50},'2026-12-01':{}}},
- logistics:[{day:'2026-11-18',item:{soldUnits:1,expenseCents:10000}},{day:'2026-12-01',item:{soldUnits:9,expenseCents:270000}},{day:'2026-12-02',item:{soldUnits:1,expenseCents:999999}}],
+ logistics:[{day:'2026-11-18',item:{soldUnits:1,returnedUnits:0,expenseCents:10000}},{day:'2026-12-01',item:{soldUnits:9,returnedUnits:0,expenseCents:270000}},{day:'2026-12-02',item:{soldUnits:1,returnedUnits:0,expenseCents:999999}}],
  buyers:[{key:'ozBuyerDay:2026-11-18',payload:{accountId:'moskvin',items:{[code]:{units:1,sumCents:50000,complete:true}}}},{key:'ozBuyerDay:2026-12-01',payload:{accountId:'moskvin',items:{[code]:{units:9,sumCents:810000,complete:true}}}}],
  cost:{key:'inventoryCost:2026-12-02',value:{uncertain:true,items:{[code]:{average:1734}}}},
 });

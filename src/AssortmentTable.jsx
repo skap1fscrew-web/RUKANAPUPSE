@@ -10734,12 +10734,12 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                       </>
                     )}
                     <td title={t?.id === "logistics" ? (() => { if (marketplace === "ozon") {
-                      const entries = stockHistory.scope === stockScope ? dayList.map(d => stockHistory.logisticsDays?.[d.key]?.items?.[p.code]).filter(entry => entry?.soldUnits != null) : [];
-                      const soldUnits = entries.reduce((sum, entry) => sum + entry.soldUnits, 0);
+                      const entries = stockHistory.scope === stockScope ? dayList.map(d => stockHistory.logisticsDays?.[d.key]?.items?.[p.code]).filter(entry => entry?.netSoldUnits != null) : [];
+                      const soldUnits = entries.reduce((sum, entry) => sum + entry.netSoldUnits, 0);
                       const expenseCents = entries.reduce((sum, entry) => sum + entry.expenseCents, 0);
-                      return soldUnits > 0 ? `Средняя логистика за период: ${Math.round(expenseCents / 100 / soldUnits)} ₽ (${soldUnits} продано)` : "Нет данных для расчёта логистики на продажу";
+                      return soldUnits > 0 ? `Средняя логистика за период: ${Math.round(expenseCents / 100 / soldUnits)} ₽ (${soldUnits} чистых продаж)` : "Нет данных для расчёта логистики на продажу";
                     } const values = dayList.map(d => marketplace === "ym" ? ymDay(d.key)?.items?.[p.code]?.logistics : marketplace === "wb" ? wbDay(d.key)?.finance?.items?.[p.wb]?.average : stockHistory.scope === stockScope ? stockHistory.logisticsDays?.[d.key]?.items?.[p.code]?.average : null).filter(v=>v!=null).map(Number).filter(v => Number.isFinite(v) && v > 0); return values.length ? `Средняя логистика за период: ${Math.round(values.reduce((a, b) => a + b, 0) / values.length)} ₽ (${values.length} дн.)` : "Нет данных о логистике за период"; })() : t?.id === "redemptionForecast" ? (() => { if (marketplace === "ozon") {
-                      const entries = stockHistory.scope === stockScope ? dayList.map(d => stockHistory.logisticsDays?.[d.key]?.items?.[p.code]).filter(entry => entry?.soldUnits != null) : [];
+                      const entries = stockHistory.scope === stockScope ? dayList.map(d => stockHistory.logisticsDays?.[d.key]?.items?.[p.code]).filter(entry => entry?.netSoldUnits != null) : [];
                       const soldUnits = entries.reduce((sum, entry) => sum + entry.soldUnits, 0);
                       const expenseCents = entries.reduce((sum, entry) => sum + entry.expenseCents, 0);
                       return soldUnits > 0 ? `Средняя логистика за период: ${Math.round(expenseCents / 100 / soldUnits)} ₽ (${soldUnits} продано)` : "Нет данных для расчёта логистики на продажу";
@@ -10797,8 +10797,8 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                         const exactRub = (cents) => (cents / 100).toLocaleString("ru-RU", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " ₽";
                         const title = entry?.soldUnits != null ? [
                           `Начислено за ${d.key}: ${exactRub(entry.expenseCents)}`,
-                          `Продано по начислениям: ${entry.soldUnits} шт.`,
-                          entry.average == null ? "За день нет продаж для расчёта среднего." : `Среднее на проданную единицу: ${Number(entry.average).toLocaleString("ru-RU", {minimumFractionDigits: 2, maximumFractionDigits: 2})} ₽`,
+                          `Чистые продажи: ${entry.soldUnits} − ${entry.returnedUnits} = ${entry.netSoldUnits} шт.`,
+                          entry.average == null ? "За день нет положительного числа чистых продаж." : `Среднее на чистую продажу: ${Number(entry.average).toLocaleString("ru-RU", {minimumFractionDigits: 2, maximumFractionDigits: 2})} ₽`,
                           "Без хранения и упаковки. В расходах учитывается обратная логистика.",
                           "", ...Object.entries(entry.services || {}).map(([id, cents]) => `${logisticsNames[id] || "Услуга " + id}: ${exactRub(cents)}`),
                           "", ...(entry.postings || []).map((p) => `${p.posting} · ${p.schema ? p.schema.toUpperCase() : "схема не указана"} · ${p.quantity} шт. · ${exactRub(p.expenseCents)}`)
