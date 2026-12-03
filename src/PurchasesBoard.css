@@ -48,10 +48,17 @@
 }
 
 .purchase-summary-tile {
-  min-height: 54px;
+  display: grid;
+  align-content: center;
+  min-height: 42px;
+  padding: 4px 10px;
   border-radius: 9px;
   background-color: var(--purchase-fill);
   color: var(--purchase-ink);
+}
+
+.purchase-summary-tile .purchase-label {
+  line-height: 1.25;
 }
 
 .purchase-summary-paid {

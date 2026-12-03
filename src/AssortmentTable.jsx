@@ -4438,22 +4438,23 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
             );
           })()}
           <dl aria-label="Итоги партии" className="ml-auto flex flex-wrap items-stretch gap-1.5 tabular-nums">
-            {[["Позиций", rows.length], ["Кол-во", tot.qty.toLocaleString("ru-RU") + " шт."], ["Вес", (Math.round(tot.wkg * 10) / 10).toLocaleString("ru-RU") + " кг"]].map(([k, v]) => (
-              <div key={k} className="purchase-summary-tile grid content-center px-2.5 py-1.5">
+            {[
+              ["Позиций", rows.length],
+              ["Кол-во", tot.qty.toLocaleString("ru-RU") + " шт."],
+              ["Вес", (Math.round(tot.wkg * 10) / 10).toLocaleString("ru-RU") + " кг"],
+              ["Сумма ₽", fmtRub(tot.rubSum)],
+              ["Сумма ¥", fmtCny(tot.cnySum)],
+            ].map(([k, v]) => (
+              <div key={k} className="purchase-summary-tile">
                 <dt className="purchase-label">{k}</dt>
                 <dd className="purchase-value whitespace-nowrap">{v}</dd>
               </div>
             ))}
-            <div className="purchase-summary-tile grid content-center px-2.5 py-1.5">
-              <dt className="purchase-label">Сумма партии</dt>
-              <dd className="purchase-value whitespace-nowrap">{fmtRub(tot.rubSum)}</dd>
-              <dd className="purchase-secondary whitespace-nowrap">{fmtCny(tot.cnySum)}</dd>
-            </div>
             <div className="flex">
               <dt className="sr-only">Оплачено</dt>
               <dd className="flex">
                 <button type="button" onClick={() => setPayOpen((o) => !o)} aria-expanded={payOpen} title="Фактическая оплата — показать транзакции"
-                  className="purchase-summary-tile purchase-summary-paid grid content-center px-2.5 py-1.5 text-left transition">
+                  className="purchase-summary-tile purchase-summary-paid text-left transition">
                   <span className="purchase-label flex items-center gap-1">Оплачено <ChevronDown size={11} aria-hidden="true" className={payOpen ? "rotate-180" : ""} /></span>
                   <span className="purchase-value whitespace-nowrap">{fmtRub(paidRub)}</span>
                 </button>
