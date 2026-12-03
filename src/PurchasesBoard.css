@@ -1,0 +1,99 @@
+.purchase-lines thead th,
+.purchase-lines tbody :is(th, td) {
+  padding: 8px 10px;
+  vertical-align: middle;
+}
+
+.purchase-lines textarea {
+  field-sizing: content;
+  min-height: 2lh;
+  max-height: 4lh;
+}
+
+.purchase-line-flag-label,
+.purchase-mobile-status {
+  display: none;
+}
+
+@media (max-width: 950px) {
+  .purchase-lines thead th,
+  .purchase-lines tbody :is(th, td) {
+    padding-inline: 5px;
+  }
+}
+
+@media (max-width: 760px) {
+  .purchase-lines,
+  .purchase-lines tbody {
+    display: block;
+  }
+
+  .purchase-lines colgroup {
+    display: none;
+  }
+
+  .purchase-lines thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .purchase-lines tbody tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px;
+    padding: 10px;
+  }
+
+  .purchase-lines tbody :is(th, td) {
+    padding: 0;
+  }
+
+  .purchase-line-product,
+  .purchase-line-note {
+    grid-column: 1 / -1;
+  }
+
+  .purchase-lines tbody .purchase-line-product {
+    padding-right: 22px;
+  }
+
+  .purchase-lines td.purchase-line-number {
+    grid-column: span 2;
+    text-align: left;
+  }
+
+  .purchase-line-number::before {
+    display: block;
+    content: attr(data-label);
+    margin-bottom: 3px;
+    color: #636877;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+
+  .purchase-lines td.purchase-line-flag {
+    grid-column: span 3;
+    text-align: left;
+  }
+
+  .purchase-lines td.purchase-line-remove {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+  }
+
+  .purchase-line-flag-label {
+    display: inline;
+  }
+
+  .purchase-mobile-status {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+}

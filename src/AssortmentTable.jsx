@@ -17,6 +17,7 @@ import OzonMiniCalculator from "./OzonMiniCalculator";
 import { createProjectCloud } from "./lib/cloud";
 import { stableJson } from "./lib/stableJson";
 import ProjectSwitch from "./ProjectSwitch";
+import "./PurchasesBoard.css";
 import allplugsLogo from "./logo.png";
 import {
   Bot, SlidersHorizontal,
@@ -4349,6 +4350,8 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
     return { it, p, w, rubUnit: hasUnit ? rubUnit : NaN, sumCny: (!isNaN(pc) && !isNaN(q)) ? pc * q : NaN, sumRub: (hasUnit && !isNaN(q)) ? rubUnit * q : NaN, wkg: (isNaN(w) ? 0 : w) / 1000 * (isNaN(q) ? 0 : q) };
   });
   const tot = rows.reduce((a, r) => ({ qty: a.qty + (isNaN(toNum(r.it.qty)) ? 0 : toNum(r.it.qty)), cnySum: a.cnySum + (isNaN(r.sumCny) ? 0 : r.sumCny), rubSum: a.rubSum + (isNaN(r.sumRub) ? 0 : r.sumRub), wkg: a.wkg + r.wkg }), { qty: 0, cnySum: 0, rubSum: 0, wkg: 0 });
+  const orderedCount = rows.filter(({ it }) => it.ordered).length;
+  const certificateCount = rows.filter(({ it }) => it.cert).length;
   const payments = active.payments || [];
   const paidRub = payments.reduce((a, p) => a + (isNaN(toNum(p.amount)) ? 0 : toNum(p.amount)), 0); // фактически оплачено, ₽
 
@@ -4372,7 +4375,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
       <div className="rounded-xl border border-neutral-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center gap-3 border-b border-neutral-100 px-4 py-3">
           {(() => { const curEnd = curStage && cycDates[curStage.id] ? cycDates[curStage.id].endISO : null; const late = !!(curEnd && curEnd < todayISO()); return (
-          <button onClick={() => setCycOpen((o) => !o)} title={!cycStarted ? "Запустить производственный цикл" : curStage ? "Текущий этап цикла" + (curEnd ? " · до " + curEnd.slice(8, 10) + "." + curEnd.slice(5, 7) + (late ? " (просрочено)" : "") : "") : "Все этапы цикла пройдены"} className="inline-flex min-w-[230px] flex-col gap-[5px] rounded-xl border border-neutral-200 bg-white px-3.5 pb-2 pt-[7px] text-left transition hover:bg-neutral-50">
+          <button onClick={() => setCycOpen((o) => !o)} title={!cycStarted ? "Запустить производственный цикл" : curStage ? "Текущий этап цикла" + (curEnd ? " · до " + curEnd.slice(8, 10) + "." + curEnd.slice(5, 7) + (late ? " (просрочено)" : "") : "") : "Все этапы цикла пройдены"} className="inline-flex min-w-[136px] max-w-full flex-col gap-[5px] rounded-xl border border-[#CBD1DB] bg-white px-3 pb-2 pt-[7px] text-left transition hover:bg-[#F4F5F7]">
             <span className="flex items-center gap-2 text-[12.5px] font-extrabold" style={{ color: !cycStarted ? "#737373" : "#262626" }}>
               {!cycStarted ? "Запустить цикл" : curStage ? curStage.name : "Готово"}
               <span className="ml-auto text-[10.5px] font-bold" style={{ color: late ? "#dc2626" : "#a3a3a3" }}>
@@ -4386,7 +4389,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
           </button>
           ); })()}
           <div className="relative">
-            <button onClick={() => setRatesOpen((o) => !o)} title="Ставки партии" className={"inline-flex h-[42px] items-center gap-1.5 rounded-xl border px-3.5 text-[12.5px] font-bold transition " + (ratesOpen ? "border-neutral-800 bg-neutral-900 text-white" : "border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50")}>
+            <button onClick={() => setRatesOpen((o) => !o)} title="Ставки партии" className={"inline-flex h-[36px] items-center gap-1.5 rounded-xl border px-3 text-[12.5px] font-semibold transition " + (ratesOpen ? "border-neutral-800 bg-neutral-900 text-white" : "border-[#CBD1DB] bg-white text-neutral-700 hover:bg-[#F4F5F7]")}>
               Ставки
               <ChevronDown size={12} className={"transition " + (ratesOpen ? "rotate-180" : "")} />
             </button>
@@ -4402,9 +4405,9 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
             const fmtD = (d) => d ? `${d.slice(8, 10)}.${d.slice(5, 7)}` : "";
             return (
               <div className="relative">
-                <button onClick={() => setTasksOpen((o) => !o)} title="Задачи по партии" className={"inline-flex h-[42px] items-center gap-1.5 rounded-xl border px-3.5 text-[12.5px] font-bold transition " + (tasksOpen ? "border-cyan-400 bg-cyan-50 text-cyan-700" : "border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50")}>
+                <button onClick={() => setTasksOpen((o) => !o)} title="Задачи по партии" className={"inline-flex h-[36px] items-center gap-1.5 rounded-xl border px-3 text-[12.5px] font-semibold transition " + (tasksOpen ? "border-neutral-800 bg-neutral-900 text-white" : "border-[#CBD1DB] bg-white text-neutral-700 hover:bg-[#F4F5F7]")}>
                   Задачи
-                  <span className={"inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 text-[11px] font-extrabold " + (batchJobs.length ? "bg-cyan-600 text-white" : "bg-neutral-100 text-neutral-500")}>{batchJobs.length}</span>
+                  <span className={"inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 text-[11px] font-bold " + (tasksOpen ? "bg-white/15 text-white" : "bg-[#ECEFF3] text-[#636877]")}>{batchJobs.length}</span>
                   <ChevronDown size={12} className={"transition " + (tasksOpen ? "rotate-180" : "")} />
                 </button>
                 {tasksOpen && (<><div className="fixed inset-0 z-10" onClick={() => setTasksOpen(false)} />
@@ -4432,15 +4435,29 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
               </div>
             );
           })()}
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            {[["Позиций", rows.length], ["Кол-во", tot.qty.toLocaleString("ru-RU")], ["Вес", (Math.round(tot.wkg * 10) / 10).toLocaleString("ru-RU") + " кг"], ["Сумма ¥", fmtCny(tot.cnySum)], ["Сумма ₽", fmtRub(tot.rubSum)]].map(([k, v]) => (
-              <div key={k} className="rounded-lg bg-neutral-50 px-3 py-1.5"><div className="text-[10px] uppercase tracking-wide text-neutral-400">{k}</div><div className="text-sm font-bold text-neutral-800">{v}</div></div>
+          <dl aria-label="Итоги партии" className="ml-auto flex flex-wrap items-stretch gap-1.5 tabular-nums">
+            {[["Позиций", rows.length], ["Кол-во", tot.qty.toLocaleString("ru-RU") + " шт."], ["Вес", (Math.round(tot.wkg * 10) / 10).toLocaleString("ru-RU") + " кг"]].map(([k, v]) => (
+              <div key={k} className="grid min-h-[54px] content-center rounded-[9px] bg-[#EEF1F5] px-2.5 py-1.5">
+                <dt className="text-[10px] font-semibold uppercase text-[#636877]">{k}</dt>
+                <dd className="mt-0.5 whitespace-nowrap text-sm font-bold text-[#1E2023]">{v}</dd>
+              </div>
             ))}
-            <button onClick={() => setPayOpen((o) => !o)} title="Фактическая оплата — показать транзакции" className={"rounded-lg border px-3 py-1.5 text-left transition " + (payOpen ? "border-emerald-300 bg-emerald-50" : "border-emerald-200/70 bg-white hover:bg-emerald-50")}>
-              <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wide text-neutral-400">Оплачено <ChevronDown size={11} className={"text-neutral-400 transition " + (payOpen ? "rotate-180" : "")} /></div>
-              <div className="text-sm font-bold text-emerald-600">{fmtRub(paidRub)}</div>
-            </button>
-          </div>
+            <div className="grid min-h-[54px] content-center rounded-[9px] bg-[#EEF1F5] px-2.5 py-1.5">
+              <dt className="text-[10px] font-semibold uppercase text-[#636877]">Сумма партии</dt>
+              <dd className="whitespace-nowrap text-base font-bold leading-tight text-[#1E2023]">{fmtRub(tot.rubSum)}</dd>
+              <dd className="whitespace-nowrap text-[11px] leading-tight text-[#636877]">{fmtCny(tot.cnySum)}</dd>
+            </div>
+            <div className="flex">
+              <dt className="sr-only">Оплачено</dt>
+              <dd className="flex">
+                <button type="button" onClick={() => setPayOpen((o) => !o)} aria-expanded={payOpen} title="Фактическая оплата — показать транзакции"
+                  className={"grid min-h-[54px] content-center rounded-[9px] px-2.5 py-1.5 text-left transition " + (payOpen ? "bg-[#D9F3E8]" : "bg-[#EAF8F2] hover:bg-[#D9F3E8]")}>
+                  <span className="flex items-center gap-1 text-[10px] font-semibold uppercase text-[#636877]">Оплачено <ChevronDown size={11} aria-hidden="true" className={payOpen ? "rotate-180" : ""} /></span>
+                  <span className="mt-0.5 whitespace-nowrap text-sm font-bold text-[#008160]">{fmtRub(paidRub)}</span>
+                </button>
+              </dd>
+            </div>
+          </dl>
         </div>
 
         {payOpen && (
@@ -4555,21 +4572,25 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
           </div>
         )}
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse">
-            <thead><tr className="text-[10px] uppercase tracking-wide text-neutral-400">
-              <th className="px-3 py-2 text-left font-semibold">Товар</th>
-              <th className="px-3 py-2 text-left font-semibold">Предмет</th>
-              <th className="px-3 py-2 text-left font-semibold">Примечание</th>
-              <th className="px-3 py-2 text-right font-semibold">Цена ¥/ед</th>
-              <th className="px-3 py-2 text-right font-semibold">Вес, г</th>
-              <th className="px-3 py-2 text-right font-semibold">Цена ₽/ед</th>
-              <th className="px-3 py-2 text-right font-semibold">Кол-во</th>
-              <th className="px-3 py-2 text-right font-semibold">Сумма ¥</th>
-              <th className="px-3 py-2 text-right font-semibold">Сумма ₽</th>
-              <th className="px-3 py-2 text-left font-semibold">Ссылка</th>
-              <th className="px-3 py-2 text-center font-semibold" title="Отметьте, когда товар заказан у поставщика">Заказан <span className="font-bold text-neutral-400">{rows.filter((r) => r.it.ordered).length}/{rows.length}</span></th>
-              <th className="px-3 py-2 text-center font-semibold" title="Отметьте, когда на товар есть сертификат">Сертификат <span className="font-bold text-neutral-400">{rows.filter((r) => r.it.cert).length}/{rows.length}</span></th>
-              <th className="px-3 py-2" />
+          <table aria-label="Товары партии" className="purchase-lines w-full table-fixed border-collapse">
+            <colgroup>
+              <col /><col className="w-[18%]" />
+              <col className="w-[10%]" /><col className="w-[10%]" /><col className="w-[12%]" />
+              <col className="w-[8%]" /><col className="w-[9%]" /><col className="w-8" />
+            </colgroup>
+            <thead><tr className="bg-[#F4F5F7] text-[10px] uppercase tracking-wide text-[#636877]">
+              <th scope="col" className="text-left font-semibold">Товар</th>
+              <th scope="col" className="text-left font-semibold">Примечание</th>
+              <th scope="col" className="text-right font-semibold">Цена за ед.</th>
+              <th scope="col" className="text-right font-semibold">Кол-во / вес</th>
+              <th scope="col" className="text-right font-semibold">Сумма</th>
+              <th scope="col" className="text-center font-semibold" title="Заказан у поставщика">
+                Заказан <span aria-live="polite" className="block font-bold">{orderedCount}/{rows.length}</span>
+              </th>
+              <th scope="col" className="text-center font-semibold" title="Есть сертификат">
+                Сертификат <span aria-live="polite" className="block font-bold">{certificateCount}/{rows.length}</span>
+              </th>
+              <th scope="col"><span className="sr-only">Действия</span></th>
             </tr></thead>
             <tbody>
               {rows.map(({ it, p, w, rubUnit, sumCny, sumRub }) => {
@@ -4577,28 +4598,42 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
                 const pOne = !!p.plan?.oneSize;
                 const open = !!qtyOpen[it.id];
                 const qTotal = toNum(it.qty);
+                const productLabel = p.code || p.name || "Без названия";
                 return (
-                <Fragment key={it.id}>
-                <tr className="border-t border-neutral-100 text-sm text-neutral-700">
-                  <td className="px-3 py-2">
+                <tr key={it.id} className="border-t border-[#E2E6ED] text-sm text-[#1E2023]">
+                  <th scope="row" className="purchase-line-product text-left font-normal">
                     <div className="flex items-center gap-2.5">
-                      <div className="flex h-11 w-9 shrink-0 items-center justify-center overflow-hidden rounded-md bg-neutral-100 text-neutral-300">{p.image ? <img src={p.image} alt="" className="h-full w-full object-cover" /> : <ImagePlus size={14} />}</div>
-                      <div className="min-w-0"><div className="text-[11px] text-neutral-400">{p.code || "—"}</div><button onClick={() => onOpenCard && onOpenCard(it.productId)} title="Открыть карточку товара" className="block max-w-full truncate text-left font-medium text-neutral-800 hover:text-orange-700 hover:underline" style={{ maxWidth: 276 }}>{p.name || "Без названия"}</button></div>
+                      <div className="flex aspect-[3/4] w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#F4F5F7] text-neutral-300">{p.image ? <img src={p.image} alt="" className="h-full w-full object-cover" /> : <ImagePlus size={14} />}</div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[11px] text-[#636877]">
+                          <span className="text-xs font-semibold">{p.code || "—"}</span>
+                          {p.subject && <span className="min-w-0 truncate" title={p.subject}>{p.subject}</span>}
+                          {p.purchase?.link && <a href={p.purchase.link} target="_blank" rel="noreferrer" aria-label={`Ссылка поставщика для ${productLabel}`} className="inline-flex items-center gap-1 whitespace-nowrap text-blue-600 hover:underline">Ссылка <ExternalLink size={10} aria-hidden="true" /></a>}
+                        </div>
+                        <button type="button" onClick={() => onOpenCard && onOpenCard(it.productId)} title={p.name || "Открыть карточку товара"} className="mt-0.5 block max-w-full break-words text-left text-[13px] font-semibold leading-snug hover:underline">{p.name || "Без названия"}</button>
+                      </div>
                     </div>
+                  </th>
+                  <td className="purchase-line-note">
+                    <textarea aria-label={`Примечание для ${productLabel}`} value={it.note || ""} onChange={(e) => setItem(it.id, "note", e.target.value)}
+                      rows={2} placeholder="Примечание…" className="block w-full resize-none rounded-md border border-transparent bg-transparent px-1.5 py-1 text-xs leading-snug text-[#636877] placeholder:text-[#778093] hover:border-[#CBD1DB] focus:border-[#CBD1DB] focus:outline-none focus:ring-1 focus:ring-blue-500" />
                   </td>
-                  <td className="px-3 py-2 text-sm text-neutral-600">{p.subject ? <span className="block max-w-[160px] truncate" title={p.subject}>{p.subject}</span> : <span className="text-neutral-300">—</span>}</td>
-                  <td className="px-3 py-2"><input value={it.note || ""} onChange={(e) => setItem(it.id, "note", e.target.value)} placeholder="примечание…" className="w-full min-w-[120px] rounded-md border border-transparent bg-transparent px-2 py-1 text-sm text-neutral-700 placeholder:text-neutral-300 hover:border-neutral-200 focus:border-neutral-300 focus:outline-none focus:ring-2 focus:ring-orange-200" /></td>
-                  <td className="px-3 py-2 text-right"><input value={it.priceCny} onChange={(e) => setItem(it.id, "priceCny", e.target.value)} inputMode="decimal" placeholder="0" className="w-16 rounded-md border border-neutral-200 px-2 py-1 text-right focus:outline-none focus:ring-2 focus:ring-orange-200" /></td>
-                  <td className="px-3 py-2 text-right text-neutral-500">{isNaN(w) ? "—" : w}</td>
-                  <td className="px-3 py-2 text-right text-neutral-500">{fmtRub(rubUnit)}</td>
-                  <td className="px-3 py-2 text-right">
+                  <td className="purchase-line-number text-right tabular-nums" data-label="Цена за ед.">
+                    <label className="inline-flex max-w-full items-center gap-1 rounded-md border border-[#CBD1DB] px-1.5 py-0.5 focus-within:ring-1 focus-within:ring-blue-500">
+                      <input aria-label={`Цена в юанях для ${productLabel}`} value={it.priceCny ?? ""} onChange={(e) => setItem(it.id, "priceCny", e.target.value)}
+                        inputMode="decimal" placeholder="—" className="w-14 min-w-0 bg-transparent text-right text-xs outline-none" />
+                      <span className="shrink-0 text-[11px] text-[#636877]">¥</span>
+                    </label>
+                    <div className="mt-0.5 text-[11px] text-[#636877]">{fmtRub(rubUnit)}</div>
+                  </td>
+                  <td className="purchase-line-number text-right tabular-nums" data-label="Кол-во / вес">
                     <button onClick={(e) => toggleQty(it.id, e.currentTarget)} title="Количество по размерам" className={"inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-sm font-semibold transition " + (open ? "border-orange-300 bg-orange-50 text-orange-700" : "border-neutral-200 text-neutral-800 hover:border-neutral-300")}>
                       {qTotal ? qTotal.toLocaleString("ru-RU") : "0"}
                       {open ? <ChevronUp size={12} className="text-neutral-400" /> : <ChevronDown size={12} className="text-neutral-400" />}
                     </button>
                     {open && qtyPop && (<>
                       <div className="fixed inset-0 z-40" onClick={() => setQtyPop(null)} />
-                      <div className="fixed z-50 w-[300px] rounded-2xl border border-neutral-200 bg-white p-3.5 text-left shadow-2xl" style={{ right: qtyPop.right, ...(qtyPop.up ? { bottom: qtyPop.bottom } : { top: qtyPop.top }) }}>
+                      <div className="fixed z-50 w-[min(300px,calc(100%-16px))] rounded-2xl border border-neutral-200 bg-white p-3.5 text-left shadow-2xl" style={{ right: `clamp(8px, ${qtyPop.right}px, calc(100% - 308px))`, ...(qtyPop.up ? { bottom: qtyPop.bottom } : { top: qtyPop.top }) }}>
                         <div className="mb-2.5 flex items-center gap-2">
                           <span className="text-[11px] font-bold uppercase tracking-wide text-neutral-500">{pOne || pSizes.length > 0 ? "Количество по размерам" : "Количество"}</span>
                           <button onClick={() => setQtyPop(null)} className="ml-auto text-neutral-300 hover:text-neutral-600"><X size={14} /></button>
@@ -4628,19 +4663,32 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
                         </div>
                       </div>
                     </>)}
+                    <div className="mt-0.5 text-[11px] text-[#636877]">{isNaN(w) ? "—" : w.toLocaleString("ru-RU") + " г"}</div>
                   </td>
-                  <td className="px-3 py-2 text-right">{fmtCny(sumCny)}</td>
-                  <td className="px-3 py-2 text-right font-semibold text-neutral-900">{fmtRub(sumRub)}</td>
-                  <td className="px-3 py-2 text-left">{p?.purchase?.link ? <a href={p.purchase.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline">ссылка <ExternalLink size={11} /></a> : <span className="text-xs text-neutral-300">—</span>}</td>
-                  <td className="px-3 py-2 text-center"><input type="checkbox" checked={!!it.ordered} onChange={(e) => setItem(it.id, "ordered", e.target.checked)} title={it.ordered ? "Заказан" : "Ещё не заказан"} className="h-4 w-4 cursor-pointer accent-green-600" /></td>
-                  <td className="px-3 py-2 text-center"><input type="checkbox" checked={!!it.cert} onChange={(e) => setItem(it.id, "cert", e.target.checked)} title={it.cert ? "Сертификат есть" : "Сертификата ещё нет"} className="h-4 w-4 cursor-pointer accent-green-600" /></td>
-                  <td className="px-3 py-2 text-right"><button onClick={() => removeItem(it.id)} className="text-neutral-300 hover:text-red-500" title="Убрать из партии"><X size={14} /></button></td>
+                  <td className="purchase-line-number text-right tabular-nums" data-label="Сумма">
+                    <div className="font-semibold">{fmtRub(sumRub)}</div>
+                    <div className="mt-0.5 text-[11px] text-[#636877]">{fmtCny(sumCny)}</div>
+                  </td>
+                  <td className="purchase-line-flag text-center"><label className="inline-flex min-h-7 cursor-pointer items-center gap-1.5">
+                    <input type="checkbox" aria-label={`Заказан ${productLabel}`} checked={!!it.ordered} onChange={(e) => setItem(it.id, "ordered", e.target.checked)} className="h-4 w-4 cursor-pointer accent-[#008160]" />
+                    <span className="purchase-line-flag-label text-xs text-[#636877]">Заказан</span>
+                  </label></td>
+                  <td className="purchase-line-flag text-center"><label className="inline-flex min-h-7 cursor-pointer items-center gap-1.5">
+                    <input type="checkbox" aria-label={`Сертификат ${productLabel}`} checked={!!it.cert} onChange={(e) => setItem(it.id, "cert", e.target.checked)} className="h-4 w-4 cursor-pointer accent-[#008160]" />
+                    <span className="purchase-line-flag-label text-xs text-[#636877]">Сертификат</span>
+                  </label></td>
+                  <td className="purchase-line-remove text-center">
+                    <button type="button" onClick={() => removeItem(it.id)} aria-label={`Убрать из партии ${productLabel}`} title="Убрать из партии" className="inline-flex p-0.5 text-neutral-400 hover:text-red-500"><X size={14} aria-hidden="true" /></button>
+                  </td>
                 </tr>
-                </Fragment>
                 );
               })}
             </tbody>
           </table>
+          <div className="purchase-mobile-status border-t border-[#E2E6ED] px-3 py-2 text-xs text-[#636877]" aria-live="polite">
+            <span>Заказан <strong>{orderedCount}/{rows.length}</strong></span>
+            <span>Сертификат <strong>{certificateCount}/{rows.length}</strong></span>
+          </div>
         </div>
         <div className="relative border-t border-neutral-100 px-3 py-3">
           <button ref={addBtnRef} onClick={() => setPicker((o) => { const next = !o; if (next && addBtnRef.current) { const r = addBtnRef.current.getBoundingClientRect(); const below = window.innerHeight - r.bottom; setPickerUp(below < 360 && r.top > below); } return next; })} className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-neutral-300 px-3 py-1.5 text-sm font-semibold text-neutral-500 hover:border-neutral-400 hover:text-neutral-700"><Plus size={14} /> Товар в партию</button>
