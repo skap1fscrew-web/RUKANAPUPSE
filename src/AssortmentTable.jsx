@@ -156,24 +156,6 @@ const ANALYTICS_CRIT_DEFAULT = [
   { id: "price", name: "Цена" },
   { id: "nuance", name: "Нюансы типа изделия" },
 ];
-// светофорная оценка: зелёный=2 балла, оранжевый=1, красный=0
-const TL_META = {
-  green: { color: "#16a34a", bg: "#dcfce7", points: 2, label: "хорошо" },
-  orange: { color: "#d97706", bg: "#fef3c7", points: 1, label: "средне" },
-  red: { color: "#dc2626", bg: "#fee2e2", points: 0, label: "плохо" },
-};
-const TL_LEVELS = ["green", "orange", "red"];
-// рейтинг карточки: сумма баллов / максимум → 0..10
-const analyticsScore = (crits, ratings) => {
-  const r = ratings || {};
-  const list = Array.isArray(crits) ? crits : [];
-  const counts = { green: 0, orange: 0, red: 0 };
-  let got = 0, rated = 0;
-  list.forEach((c) => { const lv = r[c.id]; if (lv && TL_META[lv]) { counts[lv]++; got += TL_META[lv].points; rated++; } });
-  const max = list.length * 2;
-  const score10 = max > 0 ? Math.round((got / max) * 10) : 0;
-  return { got, max, score10, counts, rated, total: list.length };
-};
 // пресеты размерных рядов для дашборда «Размеры»
 const SIZE_PRESETS = [
   { label: "RU 40–52", sizes: ["40", "42", "44", "46", "48", "50", "52"] },
@@ -182,14 +164,6 @@ const SIZE_PRESETS = [
   { label: "XS–XXL", sizes: ["XS", "S", "M", "L", "XL", "XXL"] },
   { label: "Школа 122–164", sizes: ["122", "128", "134", "140", "146", "152", "158", "164"] },
 ];
-const scoreVerdict = (sc) => {
-  if (!sc.rated) return { text: "Ещё не оценено", color: "#94a3b8" };
-  if (sc.score10 >= 8) return { text: "Отлично — брать в работу", color: "#16a34a" };
-  if (sc.score10 >= 6) return { text: "Хорошо — можно брать в работу", color: "#16a34a" };
-  if (sc.score10 >= 4) return { text: "Средне — есть риски", color: "#d97706" };
-  return { text: "Слабо — высокий риск", color: "#dc2626" };
-};
-
 // Группы. tab — к какой вкладке относится группа. kind:
 //   "columns" — добавляет столбцы к каждой строке товара (как Юнит);
 //   "matrix"  — раскрывается под строкой товара (метрики × интеграции, как Внешка).
@@ -1829,12 +1803,6 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     setProducts((p) => p.map((x) => (x.id === id ? { ...x, [field]: value } : x)));
   const setProductTasks = (id, tasks) =>
     setProducts((p) => p.map((x) => (x.id === id ? { ...x, tasks } : x)));
-  const setProductCompetitors = (id, competitors) =>
-    setProducts((p) => p.map((x) => (x.id === id ? { ...x, competitors } : x)));
-  const setProductSeasonality = (id, seasonality) =>
-    setProducts((p) => p.map((x) => (x.id === id ? { ...x, seasonality } : x)));
-  const setProductAnalytics = (id, analytics) =>
-    setProducts((p) => p.map((x) => (x.id === id ? { ...x, analytics } : x)));
   const upsertJob = (job) => setJobs((js) => {
     const i = js.findIndex((j) => j.id === job.id);
     const prev = i === -1 ? null : js[i];
@@ -2052,7 +2020,6 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const setCalEntry = (pid, val) => editCal(pid, (c) => ({ ...c, entry: val }));
   const setCalStart = (pid, val) => editCal(pid, (c) => ({ ...c, start: val }));
   const setCalName = (pid, val) => editCal(pid, (c) => ({ ...c, name: val }));
-  const setCalBuffer = (pid, val) => editCal(pid, (c) => ({ ...c, buffer: val }));
   const setCalComponents = (pid, components) => editCal(pid, (c) => ({ ...c, components }));
   // копировать календарь из товара-источника в целевой (одинаковые модели разных цветов)
   const copyCalendarFrom = (targetPid, sourcePid) => {
@@ -3371,11 +3338,6 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             onCardAddTask={(title) => { const t = String(title || "").trim(); if (!t) return; upsertJob({ id: uid(), title: t.slice(0, 200), type: "product", productId: cp.id, date: null, start: null, done: false, priority: "low", assignee: null, tags: [], stage: "wait", note: "", checklist: [], createdAt: isoYMD(new Date()) }); }}
             onOpenJob={(job) => setJobEditor({ ...job })}
             onUpdateJob={upsertJob}
-            onSetCompetitors={(c) => setProductCompetitors(cp.id, c)}
-            onSetSeasonality={(s) => setProductSeasonality(cp.id, s)}
-            analyticsCriteria={analyticsCriteria}
-            onSetCriteria={setAnalyticsCriteria}
-            onSetAnalytics={(a) => setProductAnalytics(cp.id, a)}
             onSizesSet={(arr) => setSizes(cp.id, arr)}
             onSetOneSize={(v) => setPlanField(cp.id, "oneSize", v)}
             onSetOneLabel={(v) => setPlanField(cp.id, "oneLabel", v)}
@@ -3387,8 +3349,6 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             onCalEntry={(v) => setCalEntry(cp.id, v)}
             onCalStart={(v) => setCalStart(cp.id, v)}
             onCalName={(v) => setCalName(cp.id, v)}
-            onCalComponents={(c) => setCalComponents(cp.id, c)}
-            onCalBuffer={(v) => setCalBuffer(cp.id, v)}
             onCalCopyFrom={(sid) => copyCalendarFrom(cp.id, sid)}
             hiddenTasks={hiddenTasks}
             onToggleTask={(id) => setHiddenTasks((h) => ({ ...h, [id]: !h[id] }))}
@@ -6327,63 +6287,8 @@ function LabelSelect({ labels, value, onChange, compact }) {
   );
 }
 
-/* --- Конкуренты (карточки ВБ) --- */
-const wbNmFromUrl = (url) => {
-  if (!url) return null;
-  const s = String(url);
-  const m = s.match(/catalog\/(\d+)/) || s.match(/(\d{5,})/);
-  return m ? m[1] : null;
-};
-const wbBasketHost = (vol) => {
-  const ranges = [
-    [143, 1], [287, 2], [431, 3], [719, 4], [1007, 5], [1061, 6], [1115, 7], [1169, 8], [1313, 9], [1601, 10],
-    [1655, 11], [1919, 12], [2045, 13], [2189, 14], [2405, 15], [2621, 16], [2837, 17], [3053, 18], [3269, 19], [3485, 20],
-    [3701, 21], [3917, 22], [4133, 23], [4349, 24], [4565, 25], [4877, 26], [5193, 27], [5509, 28], [5825, 29], [6141, 30],
-    [6457, 31], [6773, 32], [7089, 33], [7405, 34], [7721, 35], [8037, 36], [8353, 37], [8669, 38], [8985, 39], [9301, 40],
-  ];
-  for (const [max, host] of ranges) if (vol <= max) return host;
-  return 41;
-};
-// Список кандидатов URL картинки: начинаем с вычисленной корзины, затем перебираем остальные
-const wbImageCandidates = (nm) => {
-  const id = parseInt(nm, 10);
-  if (!id) return [];
-  const vol = Math.floor(id / 100000);
-  const part = Math.floor(id / 1000);
-  const guess = wbBasketHost(vol);
-  const order = [guess];
-  for (let i = 1; i <= 45; i++) if (i !== guess) order.push(i);
-  return order.map((h) => `https://basket-${String(h).padStart(2, "0")}.wbbasket.ru/vol${vol}/part${part}/${id}/images/big/1.webp`);
-};
-
-function CompetitorThumb({ url, onRemove }) {
-  const nm = wbNmFromUrl(url);
-  const cands = nm ? wbImageCandidates(nm) : [];
-  const [i, setI] = useState(0);
-  const [failed, setFailed] = useState(false);
-  const src = cands[i];
-  return (
-    <div className="group relative">
-      <a href={url} target="_blank" rel="noreferrer" className="block aspect-[3/4] overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50" title={url}>
-        {src && !failed ? (
-          <img
-            src={src}
-            alt=""
-            loading="lazy"
-            className="h-full w-full object-cover"
-            onError={() => setI((x) => { if (x + 1 < cands.length) return x + 1; setFailed(true); return x; })}
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center px-1 text-center text-[11px] text-neutral-400">нет превью</div>
-        )}
-      </a>
-      <button onClick={onRemove} className="rounded-md absolute right-1 top-1 bg-white/90 p-0.5 text-neutral-400 opacity-0 shadow transition hover:text-red-500 group-hover:opacity-100" title="Удалить"><X size={14} /></button>
-    </div>
-  );
-}
-
 /* ----------------------------------------------------------------------------
-   Сезонность: чтение xlsx прямо в браузере (без внешних зависимостей)
+   Чтение xlsx прямо в браузере (без внешних зависимостей)
 ---------------------------------------------------------------------------- */
 async function inflateRaw(bytes) {
   const ds = new DecompressionStream("deflate-raw");
@@ -6428,7 +6333,6 @@ const decodeXml = (s) => s
   .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
   .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 const colIndex = (ref) => { const m = ref.match(/^[A-Z]+/); let n = 0; for (const ch of m[0]) n = n * 26 + (ch.charCodeAt(0) - 64); return n - 1; };
-const serialToISO = (n) => new Date(Math.round((n - 25569) * 86400000)).toISOString().slice(0, 10);
 
 // Чтение первого листа xlsx → массив строк [{rnum, cells}]
 async function readSheetRows(arrayBuffer) {
@@ -6500,303 +6404,6 @@ async function parseCommissionsXlsx(arrayBuffer) {
   }
   if (!out.length) throw new Error("Не удалось прочитать комиссии из файла.");
   return out;
-}
-
-async function parseSeasonalityXlsx(arrayBuffer) {
-  const rows = await readSheetRows(arrayBuffer);
-  if (!rows.length) throw new Error("Лист пуст.");
-
-  // шапка: ищем нужные столбцы по названию
-  const header = rows[0].cells;
-  const norm = (s) => String(s || "").toLowerCase().replace(/\s|\n/g, "");
-  let colDate = -1, colOrders = -1, colCheck = -1;
-  for (const [k, v] of Object.entries(header)) {
-    const h = norm(v);
-    if (colDate < 0 && h.includes("дата")) colDate = +k;
-    if (colOrders < 0 && h.includes("заказы") && (h.includes("₽") || h.includes("руб"))) colOrders = +k;
-    if (colCheck < 0 && h.includes("среднийчек")) colCheck = +k;
-  }
-  if (colDate < 0 || colOrders < 0 || colCheck < 0)
-    throw new Error("Нужные столбцы не найдены (Дата, «Заказы, ₽», «Средний чек, ₽»). Загрузите Лист 1 (mpstats).");
-
-  const raw = [];
-  for (let i = 1; i < rows.length; i++) {
-    const c = rows[i].cells;
-    const ds = c[colDate], o = parseFloat(c[colOrders]), ch = parseFloat(c[colCheck]);
-    if (ds == null || isNaN(o) || isNaN(ch)) continue;
-    const dnum = parseFloat(ds);
-    const d = !isNaN(dnum) && dnum > 20000 && dnum < 80000 ? serialToISO(dnum) : String(ds).slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
-    raw.push({ d, o, ch });
-  }
-  if (!raw.length) throw new Error("Не удалось прочитать данные по дням.");
-
-  const meanO = raw.reduce((s, r) => s + r.o, 0) / raw.length;
-  const meanC = raw.reduce((s, r) => s + r.ch, 0) / raw.length;
-  const points = raw
-    .map((r) => ({ d: r.d, s: +((r.o / meanO) * (r.ch / meanC)).toFixed(4) }))
-    .sort((a, b) => (a.d < b.d ? -1 : 1));
-  return points;
-}
-
-const MON_SHORT = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
-
-function SeasonalityPanel({ data, onChange, cal, onSetComponents, onSetBuffer }) {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const [anchor, setAnchor] = useState("entry"); // "entry" = от входа, "today" = от сегодня
-  const fileRef = useRef(null);
-  const points = (data && Array.isArray(data.points)) ? data.points : [];
-  const entry = data?.entry || null;
-  const exit = data?.exit || null;
-
-  // ---- производственный цикл (из календаря) ----
-  const comps = (cal && Array.isArray(cal.components)) ? cal.components : [];
-  const buffer = Math.max(0, parseInt(cal?.buffer) || 0);
-  const totalDays = comps.reduce((s, c) => s + Math.max(0, parseInt(c.days) || 0), 0);
-  const canEditCal = typeof onSetComponents === "function";
-  const setCompDays = (id, v) => { if (canEditCal) onSetComponents(comps.map((c) => (c.id === id ? { ...c, days: Math.max(0, parseInt(v) || 0) } : c))); };
-
-  // ---- реальные даты для вердикта «успеем ли» ----
-  const pad2 = (x) => String(x).padStart(2, "0");
-  const fmtRu = (d) => `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}`;
-  const addDays = (d, k) => { const x = new Date(d); x.setDate(x.getDate() + k); return x; };
-  const diffDays = (a, b) => Math.round((b - a) / 86400000);
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const entryMD = entry ? { m: +entry.slice(5, 7) - 1, d: +entry.slice(8, 10) } : null;
-  const nextOccur = (md) => { let c = new Date(today.getFullYear(), md.m, md.d); c.setHours(0, 0, 0, 0); if (c < today) c = new Date(today.getFullYear() + 1, md.m, md.d); return c; };
-  const targetOnShelf = entryMD ? nextOccur(entryMD) : null;           // ближайший «вход» в будущем
-  const crucialStart = targetOnShelf ? addDays(targetOnShelf, -(totalDays + buffer)) : null; // крайний старт цикла
-  const slack = crucialStart ? diffDays(today, crucialStart) : null;   // запас в днях (>0 есть, <0 опоздание)
-  let verdict = null;
-  if (crucialStart != null) {
-    if (slack < 0) verdict = { kind: "late", text: `⛔ Опоздание · старт был нужен ${fmtRu(crucialStart)} (−${-slack} дн)` };
-    else if (slack <= 14) verdict = { kind: "warn", text: `⚠️ Впритык · крайний старт ${fmtRu(crucialStart)} · запас ${slack} дн` };
-    else verdict = { kind: "ok", text: `✅ Успеваем · крайний старт ${fmtRu(crucialStart)} · запас ${slack} дн` };
-  }
-  // проекция «если стартуем сегодня» → когда на полке
-  const projOnShelf = addDays(today, totalDays + buffer);
-
-  const onFile = async (file) => {
-    if (!file) return;
-    setBusy(true); setErr("");
-    try {
-      const buf = await file.arrayBuffer();
-      const pts = await parseSeasonalityXlsx(buf);
-      onChange({ points: pts, entry: null, exit: null });
-    } catch (e) {
-      setErr(e?.message || "Не удалось обработать файл.");
-    } finally {
-      setBusy(false);
-      if (fileRef.current) fileRef.current.value = "";
-    }
-  };
-
-  // геометрия графика
-  const VBW = 760, VBH = 210, padX = 6, padT = 12, padB = 20;
-  const n = points.length;
-  const maxS = points.reduce((m, p) => Math.max(m, p.s), 0.0001);
-  const xAt = (i) => padX + (n <= 1 ? 0 : (i / (n - 1)) * (VBW - 2 * padX));
-  const yAt = (s) => padT + (1 - s / maxS) * (VBH - padT - padB);
-  const idxOf = (d) => points.findIndex((p) => p.d === d);
-  const linePath = points.map((p, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(p.s).toFixed(1)}`).join(" ");
-  const areaPath = n ? `${linePath} L${xAt(n - 1).toFixed(1)},${yAt(0).toFixed(1)} L${xAt(0).toFixed(1)},${yAt(0).toFixed(1)} Z` : "";
-
-  const monthTicks = [];
-  let lastM = -1;
-  points.forEach((p, i) => { const m = +p.d.slice(5, 7) - 1; if (m !== lastM) { monthTicks.push({ i, m }); lastM = m; } });
-
-  const onChartClick = (e) => {
-    if (!n) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const frac = (e.clientX - rect.left) / rect.width;
-    const i = Math.max(0, Math.min(n - 1, Math.round(frac * (n - 1))));
-    const d = points[i].d;
-    if (!entry || (entry && exit)) onChange({ ...data, points, entry: d, exit: null });
-    else onChange({ ...data, points, entry, exit: d });
-  };
-
-  const ei = entry ? idxOf(entry) : -1;
-  const xi = exit ? idxOf(exit) : -1;
-  const peak = n ? points.reduce((a, b) => (b.s > a.s ? b : a)) : null;
-  const low = n ? points.reduce((a, b) => (b.s < a.s ? b : a)) : null;
-  const fmtD = (d) => d ? `${d.slice(8, 10)} ${MON_SHORT[+d.slice(5, 7) - 1]}` : "—";
-  let windowAvg = null;
-  if (ei >= 0 && xi >= 0) {
-    const a = Math.min(ei, xi), b = Math.max(ei, xi);
-    const seg = points.slice(a, b + 1);
-    windowAvg = seg.reduce((s, p) => s + p.s, 0) / seg.length;
-  }
-
-  // ---- наложение производственного цикла на график ----
-  const spanDays = n > 1 ? Math.max(1, diffDays(new Date(points[0].d + "T00:00:00"), new Date(points[n - 1].d + "T00:00:00"))) : 364;
-  const ppd = (VBW - 2 * padX) / spanDays; // пикселей на день
-  const bandH = 12, bandY = VBH - padB - bandH - 1;
-  const mdToIdx = (mo, da) => { const t = mo * 100 + da; let bi = 0, bd = 1e9; points.forEach((p, i) => { const v = (+p.d.slice(5, 7)) * 100 + (+p.d.slice(8, 10)); const dd = Math.abs(v - t); if (dd < bd) { bd = dd; bi = i; } }); return bi; };
-  const todayX = n ? xAt(mdToIdx(today.getMonth() + 1, today.getDate())) : 0;
-  let bandStartX = null, bandEndX = null; const stageRects = [];
-  if (totalDays > 0 && (anchor === "entry" ? ei >= 0 : n > 0)) {
-    if (anchor === "entry") { bandEndX = xAt(ei) - buffer * ppd; bandStartX = bandEndX - totalDays * ppd; }
-    else { bandStartX = todayX; bandEndX = todayX + totalDays * ppd; }
-    let cx = bandStartX;
-    comps.forEach((c, i) => { const w = Math.max(0, parseInt(c.days) || 0) * ppd; stageRects.push({ x: cx, w, color: c.color || CAL_STAGE_COLORS[i % CAL_STAGE_COLORS.length], name: c.name }); cx += w; });
-  }
-  const vColor = verdict ? (verdict.kind === "ok" ? { bg: "#ecfdf5", fg: "#059669", bd: "#a7f3d0" } : verdict.kind === "warn" ? { bg: "#fffbeb", fg: "#b45309", bd: "#fde68a" } : { bg: "#fef2f2", fg: "#dc2626", bd: "#fecaca" }) : null;
-
-  return (
-    <div>
-      <input ref={fileRef} type="file" accept=".xlsx" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
-      {n === 0 ? (
-        <button
-          onClick={() => fileRef.current?.click()}
-          disabled={busy}
-          className="flex w-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-neutral-200 py-6 text-sm text-neutral-500 hover:border-sky-300 hover:bg-sky-50/40 disabled:opacity-50"
-        >
-          <Download size={18} className="rotate-180 text-neutral-400" />
-          {busy ? "Обработка…" : "Загрузить таблицу (Лист 1, mpstats) — .xlsx"}
-        </button>
-      ) : (
-        <>
-          <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-neutral-500">
-            <span>Дней: <b className="text-neutral-700">{n}</b></span>
-            {peak && <span>Пик: <b className="text-neutral-700">{fmtD(peak.d)}</b> ({peak.s.toFixed(2)})</span>}
-            {low && <span>Спад: <b className="text-neutral-700">{fmtD(low.d)}</b> ({low.s.toFixed(2)})</span>}
-            {totalDays > 0 && (
-              <span className="ml-auto inline-flex items-center rounded-lg bg-neutral-100 p-0.5" title="Куда откладывать цикл">
-                <button onClick={() => setAnchor("entry")} className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${anchor === "entry" ? "bg-white text-neutral-800 shadow-sm" : "text-neutral-500"}`}>Цикл от входа</button>
-                <button onClick={() => setAnchor("today")} className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${anchor === "today" ? "bg-white text-neutral-800 shadow-sm" : "text-neutral-500"}`}>от сегодня</button>
-              </span>
-            )}
-            <button onClick={() => fileRef.current?.click()} className={`${totalDays > 0 ? "" : "ml-auto"} inline-flex items-center gap-1 text-sky-600 hover:underline`}>Загрузить заново</button>
-          </div>
-
-          <svg viewBox={`0 0 ${VBW} ${VBH}`} className="w-full cursor-crosshair select-none" style={{ height: 210 }} onClick={onChartClick}>
-            {/* окно вход→выход */}
-            {ei >= 0 && xi >= 0 && (
-              <rect x={Math.min(xAt(ei), xAt(xi))} y={padT} width={Math.abs(xAt(xi) - xAt(ei))} height={VBH - padT - padB} fill="#16a34a" opacity="0.07" />
-            )}
-            {/* базовая линия сезон = 1 */}
-            <line x1={padX} x2={VBW - padX} y1={yAt(1)} y2={yAt(1)} stroke="#cbd5e1" strokeWidth="1" strokeDasharray="4 3" />
-            <text x={padX + 2} y={yAt(1) - 3} fontSize="9" fill="#94a3b8">1,0 (среднее)</text>
-            {/* область и линия сезонности */}
-            <path d={areaPath} fill="#0ea5e9" opacity="0.08" />
-            <path d={linePath} fill="none" stroke="#0284c7" strokeWidth="1.5" />
-            {/* метки месяцев */}
-            {monthTicks.map((t) => (
-              <g key={t.i}>
-                <line x1={xAt(t.i)} x2={xAt(t.i)} y1={VBH - padB} y2={VBH - padB + 3} stroke="#cbd5e1" strokeWidth="1" />
-                <text x={xAt(t.i)} y={VBH - padB + 13} fontSize="9" fill="#94a3b8" textAnchor="middle">{MON_SHORT[t.m]}</text>
-              </g>
-            ))}
-            {/* точка входа */}
-            {ei >= 0 && (
-              <g>
-                <line x1={xAt(ei)} x2={xAt(ei)} y1={padT} y2={VBH - padB} stroke="#16a34a" strokeWidth="1.5" />
-                <circle cx={xAt(ei)} cy={yAt(points[ei].s)} r="3.5" fill="#16a34a" />
-              </g>
-            )}
-            {/* точка выхода */}
-            {xi >= 0 && (
-              <g>
-                <line x1={xAt(xi)} x2={xAt(xi)} y1={padT} y2={VBH - padB} stroke="#dc2626" strokeWidth="1.5" />
-                <circle cx={xAt(xi)} cy={yAt(points[xi].s)} r="3.5" fill="#dc2626" />
-              </g>
-            )}
-            {/* линия «сегодня» */}
-            {n > 0 && (
-              <g>
-                <line x1={todayX} x2={todayX} y1={padT} y2={VBH - padB} stroke="#f59e0b" strokeWidth="1.3" strokeDasharray="5 4" />
-                <text x={todayX + (todayX > VBW - 60 ? -4 : 4)} y={padT + 9} fontSize="9" fontWeight="700" fill="#d97706" textAnchor={todayX > VBW - 60 ? "end" : "start"}>сегодня</text>
-              </g>
-            )}
-            {/* полоса производственного цикла */}
-            {stageRects.length > 0 && (
-              <g>
-                {/* запас до входа (пунктирный зазор), только в режиме «от входа» */}
-                {anchor === "entry" && buffer > 0 && (
-                  <rect x={bandEndX} y={bandY} width={buffer * ppd} height={bandH} fill="#f3f4f6" stroke="#d4d4d8" strokeWidth="0.8" strokeDasharray="3 2" />
-                )}
-                {stageRects.map((s, i) => (
-                  <rect key={i} x={s.x} y={bandY} width={Math.max(0, s.w)} height={bandH} fill={s.color} opacity="0.92">
-                    <title>{s.name}</title>
-                  </rect>
-                ))}
-                {/* рамка всего цикла */}
-                <rect x={bandStartX} y={bandY} width={Math.max(0, bandEndX - bandStartX)} height={bandH} fill="none" stroke="#ffffff" strokeWidth="1" />
-                <text x={bandStartX} y={bandY - 3} fontSize="9" fontWeight="700" fill="#525252">◀ старт цикла</text>
-                {anchor === "entry"
-                  ? <text x={xAt(ei) - 3} y={bandY - 3} fontSize="9" fontWeight="700" fill="#16a34a" textAnchor="end">на полке</text>
-                  : <text x={Math.min(bandEndX + 3, VBW - padX)} y={bandY - 3} fontSize="9" fontWeight="700" fill="#2563eb">выйдем на полку</text>}
-              </g>
-            )}
-          </svg>
-
-          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-            <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-green-600" /> Вход: <b className="text-neutral-700">{fmtD(entry)}</b></span>
-            <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-red-600" /> Выход: <b className="text-neutral-700">{fmtD(exit)}</b></span>
-            {windowAvg != null && <span className="text-neutral-500">Ср. сезон в окне: <b className="text-neutral-700">{windowAvg.toFixed(2)}</b></span>}
-            {(entry || exit) && <button onClick={() => onChange({ ...data, points, entry: null, exit: null })} className="ml-auto text-neutral-400 hover:text-red-500">Сбросить точки</button>}
-          </div>
-          <p className="mt-1 text-[11px] text-neutral-400">Кликните по графику, чтобы отметить точку входа, затем ещё раз — точку выхода.</p>
-
-          {/* ---- производственный цикл ---- */}
-          <div className="mt-4 border-t border-neutral-100 pt-3">
-            <div className="mb-2 flex flex-wrap items-center gap-2">
-              <h5 className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">Производственный цикл</h5>
-              {verdict ? (
-                <span className="ml-auto inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold" style={{ background: vColor.bg, color: vColor.fg, borderColor: vColor.bd }}>{verdict.text}</span>
-              ) : (
-                <span className="ml-auto text-[11px] text-neutral-400">{entry ? "добавьте этапы цикла ниже" : "отметьте точку входа на графике"}</span>
-              )}
-            </div>
-
-            {comps.length > 0 && (
-              <div className="flex flex-wrap items-end gap-2">
-                {comps.map((c, i) => (
-                  <label key={c.id} className="flex flex-col gap-1">
-                    <span className="text-[10px] text-neutral-500">{c.name || `Этап ${i + 1}`}</span>
-                    <span className="flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2 py-1">
-                      <span className="h-2 w-2 rounded-sm" style={{ background: c.color || CAL_STAGE_COLORS[i % CAL_STAGE_COLORS.length] }} />
-                      <input type="number" min="0" value={c.days} onChange={(e) => setCompDays(c.id, e.target.value)} disabled={!canEditCal} className="w-11 border-none p-0 text-right text-sm font-bold text-neutral-800 outline-none disabled:bg-transparent" />
-                      <span className="text-[10px] text-neutral-400">дн</span>
-                    </span>
-                  </label>
-                ))}
-                <label className="flex flex-col gap-1">
-                  <span className="text-[10px] text-neutral-500">Запас до входа</span>
-                  <span className="flex items-center gap-1.5 rounded-lg border border-dashed border-neutral-300 bg-white px-2 py-1">
-                    <input type="number" min="0" value={buffer} onChange={(e) => typeof onSetBuffer === "function" && onSetBuffer(Math.max(0, parseInt(e.target.value) || 0))} disabled={typeof onSetBuffer !== "function"} className="w-11 border-none p-0 text-right text-sm font-bold text-neutral-800 outline-none disabled:bg-transparent" />
-                    <span className="text-[10px] text-neutral-400">дн</span>
-                  </span>
-                </label>
-              </div>
-            )}
-
-            {totalDays > 0 && (
-              <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-neutral-100 pt-2 text-xs">
-                <span className="text-neutral-500">Цикл всего: <b className="text-neutral-800">{totalDays} дн</b>{buffer > 0 && <span className="text-neutral-400"> + запас {buffer}</span>}</span>
-                {anchor === "entry" ? (
-                  <>
-                    {targetOnShelf && <span className="text-neutral-500">Цель «на полке»: <b className="text-neutral-800">{fmtRu(targetOnShelf)}</b></span>}
-                    {crucialStart && <span className="text-neutral-500">Крайний старт: <b className="text-neutral-800">{fmtRu(crucialStart)}</b></span>}
-                    <span className="text-neutral-500">Сегодня: <b className="text-neutral-800">{fmtRu(today)}</b></span>
-                    {slack != null && <span className="text-neutral-500">Запас: <b style={{ color: vColor?.fg }}>{slack < 0 ? `опоздание ${-slack} дн` : `${slack} дн`}</b></span>}
-                  </>
-                ) : (
-                  <>
-                    <span className="text-neutral-500">Старт сегодня: <b className="text-neutral-800">{fmtRu(today)}</b></span>
-                    <span className="text-neutral-500">Выйдем на полку: <b className="text-neutral-800">{fmtRu(projOnShelf)}</b></span>
-                    {targetOnShelf && <span className="text-neutral-500">Цель входа: <b className="text-neutral-800">{fmtRu(targetOnShelf)}</b> <span style={{ color: diffDays(projOnShelf, targetOnShelf) >= 0 ? "#059669" : "#dc2626" }}>({diffDays(projOnShelf, targetOnShelf) >= 0 ? `успеваем на ${diffDays(projOnShelf, targetOnShelf)} дн раньше` : `позже на ${-diffDays(projOnShelf, targetOnShelf)} дн`})</span></span>}
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-        </>
-      )}
-      {err && <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600">{err}</p>}
-    </div>
-  );
 }
 
 // Вид «Календарь» для блока продвижения одного товара
@@ -6923,136 +6530,6 @@ function SubjectCombo({ value, subjects = [], onChange, auto = false }) {
   );
 }
 
-// Светофорный переключатель оценки критерия (зелёный / оранжевый / красный)
-function TrafficToggle({ value, onChange }) {
-  return (
-    <div className="inline-flex items-center gap-1.5 rounded-xl bg-neutral-50 p-1">
-      {TL_LEVELS.map((lv) => {
-        const m = TL_META[lv];
-        const on = value === lv;
-        return (
-          <button
-            key={lv}
-            onClick={() => onChange(lv)}
-            title={m.label}
-            className="flex h-7 w-7 items-center justify-center rounded-lg transition"
-            style={on ? { background: m.bg } : {}}
-          >
-            <span
-              className="block h-3.5 w-3.5 rounded-full"
-              style={on ? { background: m.color } : { border: `2px solid ${m.color}`, opacity: 0.55 }}
-            />
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-// Оценочная карта карточки: рейтинг-кольцо + саммари + критерии (светофор + комментарий) + настройка критериев
-function CritScorecard({ criteria = [], onSetCriteria, analytics, onSetAnalytics }) {
-  const crits = Array.isArray(criteria) ? criteria : [];
-  const ratings = analytics?.ratings || {};
-  const comments = analytics?.comments || {};
-  const sc = analyticsScore(crits, ratings);
-  const verdict = scoreVerdict(sc);
-
-  const [editOpen, setEditOpen] = useState(false);
-  const [draft, setDraft] = useState("");
-  const dragId = useRef(null);
-
-  const setRating = (cid, lv) =>
-    onSetAnalytics({ ratings: { ...ratings, [cid]: ratings[cid] === lv ? undefined : lv }, comments });
-  const setComment = (cid, text) =>
-    onSetAnalytics({ ratings, comments: { ...comments, [cid]: text } });
-
-  const addCrit = () => { const t = draft.trim(); if (!t) return; onSetCriteria([...crits, { id: uid(), name: t }]); setDraft(""); };
-  const renameCrit = (cid, name) => onSetCriteria(crits.map((c) => (c.id === cid ? { ...c, name } : c)));
-  const removeCrit = (cid) => onSetCriteria(crits.filter((c) => c.id !== cid));
-  const reorder = (from, to) => { if (from === to || from == null || to == null) return; const a = crits.slice(); const [m] = a.splice(from, 1); a.splice(to, 0, m); onSetCriteria(a); };
-
-  // геометрия кольца
-  const R = 26, C = 2 * Math.PI * R;
-  const frac = sc.max > 0 ? sc.got / sc.max : 0;
-
-  return (
-    <div className="rounded-2xl border border-neutral-200 p-4">
-      {/* саммари — компактно, в одну строку */}
-      <div className="flex items-center gap-3">
-        <div className="relative h-12 w-12 shrink-0">
-          <svg viewBox="0 0 64 64" className="h-12 w-12 -rotate-90">
-            <circle cx="32" cy="32" r={R} fill="none" stroke="#eef0f2" strokeWidth="6" />
-            <circle cx="32" cy="32" r={R} fill="none" stroke={verdict.color} strokeWidth="6" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - frac)} />
-          </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
-            <span className="text-sm font-bold tabular-nums text-neutral-900">{sc.rated ? sc.score10 : "—"}</span>
-            <span className="text-[8px] text-neutral-400">{sc.rated ? "из 10" : "рейтинг"}</span>
-          </div>
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="text-sm font-bold" style={{ color: verdict.color }}>{verdict.text}</div>
-          <div className="mt-1 flex h-1.5 overflow-hidden rounded-full bg-neutral-100">
-            {sc.max > 0 && (<><div style={{ width: `${(sc.counts.green * 2 / sc.max) * 100}%`, background: TL_META.green.color }} /><div style={{ width: `${(sc.counts.orange / sc.max) * 100}%`, background: TL_META.orange.color }} /><div style={{ width: `${(sc.counts.red * 0 / sc.max) * 100}%` }} /></>)}
-          </div>
-          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-neutral-500">
-            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ background: TL_META.green.color }} />{sc.counts.green} хорошо</span>
-            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ background: TL_META.orange.color }} />{sc.counts.orange} средне</span>
-            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ background: TL_META.red.color }} />{sc.counts.red} плохо</span>
-          </div>
-        </div>
-      </div>
-
-      {/* шапка «Критерии» + кнопка настройки */}
-      <div className="mt-4 flex items-center gap-2">
-        <h4 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Критерии</h4>
-        <span className="rounded-full bg-neutral-100 px-1.5 text-xs font-semibold text-neutral-500">{crits.length}</span>
-        <button onClick={() => setEditOpen((v) => !v)} className={"ml-auto inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition " + (editOpen ? "border-neutral-800 bg-neutral-900 text-white" : "border-neutral-200 text-neutral-500 hover:bg-neutral-50")}><Settings2 size={13} /> Настроить</button>
-      </div>
-
-      {/* панель настройки критериев (общие для всех карточек) */}
-      {editOpen && (
-        <div className="mt-2 rounded-xl border border-neutral-200 bg-neutral-50/60 p-3">
-          <p className="mb-2 text-[11px] text-neutral-400">Критерии общие для всех карточек — изменения применятся везде.</p>
-          <div className="flex flex-col gap-1.5">
-            {crits.map((c, i) => (
-              <div
-                key={c.id}
-                draggable
-                onDragStart={() => { dragId.current = i; }}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={() => { reorder(dragId.current, i); dragId.current = null; }}
-                className="flex items-center gap-2"
-              >
-                <span className="cursor-grab text-neutral-300" title="Перетащить"><GripVertical size={15} /></span>
-                <input value={c.name} onChange={(e) => renameCrit(c.id, e.target.value)} className="min-w-0 flex-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-sm focus:border-neutral-400 focus:outline-none" />
-                <button onClick={() => removeCrit(c.id)} className="shrink-0 rounded p-0.5 text-neutral-300 hover:bg-red-50 hover:text-red-500" title="Удалить критерий"><X size={15} /></button>
-              </div>
-            ))}
-          </div>
-          <div className="mt-2 flex items-center gap-2">
-            <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCrit(); } }} placeholder="Новый критерий…" className="min-w-0 flex-1 rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-sm focus:border-neutral-400 focus:outline-none" />
-            <button onClick={addCrit} disabled={!draft.trim()} className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-neutral-800 disabled:opacity-40"><Plus size={14} /> Добавить</button>
-          </div>
-        </div>
-      )}
-
-      {/* оценка по каждому критерию — компактные строки без карточек */}
-      <div className="mt-2">
-        {crits.length === 0 && <p className="py-4 text-center text-sm text-neutral-400">Критериев пока нет — добавьте в «Настроить».</p>}
-        {crits.map((c) => (
-          <div key={c.id} className="border-t border-neutral-100 py-2.5 first:border-t-0">
-            <div className="flex items-center gap-2">
-              <span className="min-w-0 flex-1 text-sm font-semibold text-neutral-800">{c.name}</span>
-              <TrafficToggle value={ratings[c.id]} onChange={(lv) => setRating(c.id, lv)} />
-            </div>
-            <input value={comments[c.id] || ""} onChange={(e) => setComment(c.id, e.target.value)} placeholder="комментарий…" className="mt-1 w-full border-0 border-b border-dashed border-neutral-200 bg-transparent px-0.5 py-0.5 text-sm text-neutral-700 placeholder:text-neutral-300 focus:border-neutral-400 focus:border-solid focus:outline-none" />
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 // Дашборд «Размеры»: размерный ряд (пилюли + пресеты) либо режим One size
 function SizesBoard({ sizes = [], oneSize, oneLabel, onSizesSet, onSetOneSize, onSetOneLabel }) {
   const [draft, setDraft] = useState("");
@@ -7119,10 +6596,10 @@ function SizesBoard({ sizes = [], oneSize, oneLabel, onSizesSet, onSetOneSize, o
 const CARD_DASHBOARDS = [
   ["tasks", "ЗАДАЧИ"], ["unit", "ЮНИТ-ЭКОНОМИКА"], ["promo", "РНП"],
   ["purchase", "ЗАКУПКА"], ["mktfund", "ФОНД МАРКЕТИНГА"], ["content", "КОНТЕНТ"],
-  ["analytics", "АНАЛИТИКА"], ["sizes", "РАЗМЕРЫ"], ["stock", "ОСТАТКИ"],
+  ["sizes", "РАЗМЕРЫ"], ["stock", "ОСТАТКИ"],
 ];
 
-function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSetCompetitors, onSetSeasonality, analyticsCriteria = [], onSetCriteria, onSetAnalytics, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, subjects = [], unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalComponents, onCalBuffer, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onSetRnpBudget, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData: cachedMsData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, renderRnp, onCloseExpanded, onClose, initialUnitOpen = false }) {
+function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, subjects = [], unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onSetRnpBudget, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData: cachedMsData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, renderRnp, onCloseExpanded, onClose, initialUnitOpen = false }) {
   const ownStore = OWN_WAREHOUSES[project];
   const cardOverlayRootRef = useRef(null);
   const previewEnd = isoYMD(new Date());
@@ -7197,9 +6674,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
   const toggleJob = (j) => { const d = stageOf(j) === "done"; onUpdateJob && onUpdateJob({ ...j, done: !d, stage: !d ? "done" : "wait" }); };
   const [newText, setNewText] = useState("");
   const [showDone, setShowDone] = useState(false);
-  const [seasonOpen, setSeasonOpen] = useState(false);
-  const [analyticsOpen, setAnalyticsOpen] = useState(false);
-  const [fullBlock, setFullBlock] = useState(null); // "promo" | "purchase" | "analytics" — раскрытый на весь экран блок
+  const [fullBlock, setFullBlock] = useState(null); // раскрытый блок карточки
   const rnpPreviewRef = useRef(null);
   const closeFullBlock = () => {
     setFullBlock(null);
@@ -7348,20 +6823,6 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
       </div>
     );
   };
-
-  // --- конкуренты ---
-  const competitors = Array.isArray(product.competitors) ? product.competitors : [];
-  const [compUrl, setCompUrl] = useState("");
-  const addComp = () => {
-    const u = compUrl.trim();
-    if (!u || !wbNmFromUrl(u)) return;
-    onSetCompetitors([...competitors, { id: uid(), url: u }]);
-    setCompUrl("");
-  };
-  const removeComp = (id) => onSetCompetitors(competitors.filter((c) => c.id !== id));
-
-  // --- аналитика: рейтинг карточки по критериям ---
-  const aScore = analyticsScore(analyticsCriteria, product.analytics?.ratings);
 
   // --- размеры ---
   const planSizes = Array.isArray(product.plan?.sizes) ? product.plan.sizes : [];
@@ -7743,7 +7204,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
               )}
             </section>}
 
-            {/* Блоки-плитки: Продвижение / Закупка / Фонд маркетинга / Аналитика / Размеры (раскрываются на весь экран) */}
+            {/* Плитки дашбордов товара */}
             {tileDashboardsVisible && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {dashboardVisible("promo") && <button ref={rnpPreviewRef} onClick={() => setFullBlock("promo")} className="group relative flex h-full flex-col rounded-2xl border border-neutral-200 bg-white p-4 text-left transition hover:border-orange-300 hover:shadow-sm">
                 <Maximize2 size={13} className="absolute right-3 top-3 text-[#959DAD] transition group-hover:text-[#636877]" />
@@ -7810,14 +7271,6 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                 <div className="mt-1.5 flex justify-between text-[10px]"><span className="font-semibold text-emerald-600">{contentCount} из {CONTENT_ITEMS.length}</span><span className="text-neutral-400">пунктов</span></div>
               </button>}
 
-              {dashboardVisible("analytics") && <button onClick={() => setFullBlock("analytics")} className="group relative flex h-full flex-col rounded-2xl border border-neutral-200 bg-white p-4 text-left transition hover:border-violet-300 hover:shadow-sm">
-                <Maximize2 size={13} className="absolute right-3 top-3 text-[#959DAD] transition group-hover:text-[#636877]" />
-                <div className="flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wide text-neutral-400"><span className="h-2 w-2 rounded-full bg-violet-400" /> Аналитика</div>
-                <div className="mt-3 text-2xl font-bold tabular-nums text-neutral-900">{aScore.rated > 0 ? <>{aScore.score10}<span className="text-base font-semibold text-neutral-400">/10</span></> : "—"}</div>
-                <div className="text-[11px] text-neutral-400">рейтинг карточки</div>
-                <div className="mt-2 text-[11px] text-neutral-400">{aScore.rated > 0 ? `оценено: ${aScore.rated}/${aScore.total}` : competitors.length > 0 ? `конкурентов: ${competitors.length}` : "появится после анализа"}</div>
-              </button>}
-
               {dashboardVisible("sizes") && <button onClick={() => setFullBlock("sizes")} className="group relative flex h-full flex-col rounded-2xl border border-neutral-200 bg-white p-4 text-left transition hover:border-teal-300 hover:shadow-sm">
                 <Maximize2 size={13} className="absolute right-3 top-3 text-[#959DAD] transition group-hover:text-[#636877]" />
                 <div className="flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wide text-neutral-400"><span className="h-2 w-2 rounded-full bg-teal-500" /> Размеры</div>
@@ -7847,10 +7300,10 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                     onClick={(event) => event.stopPropagation()}>
                     {renderRnp?.(closeFullBlock)}
                   </div>
-                ) : <div role="dialog" aria-modal="true" aria-label={fullBlock === "stock" ? "Остатки" : "Дашборд товара"} className={"flex max-h-[94vh] w-full flex-col overflow-hidden rounded-2xl bg-white shadow-xl " + (fullBlock === "analytics" ? "max-w-6xl" : (fullBlock === "mktfund" || fullBlock === "content" || fullBlock === "stock") ? "max-w-2xl" : "max-w-5xl")} onClick={(e) => e.stopPropagation()}>
+                ) : <div role="dialog" aria-modal="true" aria-label={fullBlock === "stock" ? "Остатки" : "Дашборд товара"} className={"flex max-h-[94vh] w-full flex-col overflow-hidden rounded-2xl bg-white shadow-xl " + (["mktfund", "content", "stock"].includes(fullBlock) ? "max-w-2xl" : "max-w-5xl")} onClick={(e) => e.stopPropagation()}>
                   <div className="flex flex-wrap items-center gap-2 border-b border-neutral-100 px-5 py-3">
                     <div className={fullBlock === "stock" ? "min-w-0 flex-1" : undefined}>
-                      <h3 className="text-sm font-semibold uppercase text-neutral-800">{fullBlock === "purchase" ? "Закупка" : fullBlock === "sizes" ? "Размеры" : fullBlock === "stock" ? "Остатки" : fullBlock === "mktfund" ? "Фонд маркетинга" : fullBlock === "content" ? "Контент" : "Аналитика"}</h3>
+                      <h3 className="text-sm font-semibold uppercase text-neutral-800">{fullBlock === "purchase" ? "Закупка" : fullBlock === "sizes" ? "Размеры" : fullBlock === "stock" ? "Остатки" : fullBlock === "mktfund" ? "Фонд маркетинга" : "Контент"}</h3>
                       {fullBlock === "stock" && <div className="text-xs text-[#646C7C]">{[product.code, product.name].filter(Boolean).join(" · ")}</div>}
                     </div>
                     {fullBlock === "sizes" && (
@@ -8045,30 +7498,6 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                           ); })}
                         </div>
                       </>
-                    )}
-
-                    {fullBlock === "analytics" && (
-                      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,440px)_1fr]">
-                        {/* ЛЕВО: оценочная карта по критериям */}
-                        <CritScorecard
-                          criteria={analyticsCriteria}
-                          onSetCriteria={onSetCriteria}
-                          analytics={product.analytics}
-                          onSetAnalytics={onSetAnalytics}
-                        />
-                        {/* ПРАВО: сезонность + конкуренты */}
-                        <div className="space-y-4">
-                          <div className="rounded-2xl border border-neutral-200 p-4">
-                            <div className="mb-2 flex items-center gap-2"><h4 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Сезонность и производство</h4>{product.seasonality?.points?.length > 0 && <span className="ml-auto rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-700">график построен</span>}</div>
-                            <SeasonalityPanel data={product.seasonality} onChange={onSetSeasonality} cal={normalizeCalendar(product.calendar)} onSetComponents={onCalComponents} onSetBuffer={onCalBuffer} />
-                          </div>
-                          <div className="rounded-2xl border border-neutral-200 p-4">
-                            <div className="mb-2 flex items-center gap-2"><h4 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Конкуренты</h4>{competitors.length > 0 && <span className="rounded-full bg-neutral-100 px-1.5 text-xs font-semibold text-neutral-500">{competitors.length}</span>}</div>
-                            {competitors.length > 0 ? (<div className="grid grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-6">{competitors.map((c) => (<CompetitorThumb key={c.id} url={c.url} onRemove={() => removeComp(c.id)} />))}</div>) : (<p className="text-xs text-neutral-400">Пока пусто. Вставьте ссылку на карточку конкурента на ВБ ниже.</p>)}
-                            <div className="mt-3 flex items-center gap-2"><input value={compUrl} onChange={(e) => setCompUrl(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addComp()} placeholder="Ссылка на карточку ВБ…" className="min-w-0 flex-1 rounded-lg border border-neutral-200 px-3 py-2 text-sm focus:border-neutral-400 focus:outline-none focus:ring-2 focus:ring-orange-200" /><button onClick={addComp} disabled={!wbNmFromUrl(compUrl.trim())} className="rounded-lg inline-flex shrink-0 items-center gap-1 bg-neutral-900 px-3 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-40"><Plus size={14} /> Добавить</button></div>
-                          </div>
-                        </div>
-                      </div>
                     )}
 
                     {fullBlock === "sizes" && (
