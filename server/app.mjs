@@ -12,6 +12,7 @@ import {stockHistoryView} from './stock-history-view.mjs';
 import {loadInventoryCostHistory} from './inventory-cost.mjs';
 import {loadCalculatorContext} from './ozon-calculator-context.mjs';
 import {loadOzonFinanceSummary,validOzonFinanceRange} from './ozon-finance-summary.mjs';
+import {loadProductSalesHistory} from './product-sales-history.mjs';
 import {isFrozenDay,historyCutoff,historyDay} from './history-policy.mjs';
 import {ApiError,runQuery,changes} from './data.mjs';
 import {login,session,logout,sessionCookie,requireCsrf,requestReset,resetPassword,sameSecret,rateLimit,sha} from './auth.mjs';
@@ -75,6 +76,11 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
     const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to');
     if(project!=='droprise'||!validOzonFinanceRange(from,to))throw new ApiError(400,'Доступен октябрь 2026 года по Ozon ИП Москвин');
     return json({report:await loadOzonFinanceSummary(pool,from,to)});
+   }
+   if(path==='/api/product-sales-history'&&request.method==='GET'){
+    const code=url.searchParams.get('code')?.trim();
+    if(url.searchParams.get('project')!=='droprise'||!code?.split('_')[0]||code.length>100)throw new ApiError(400,'Некорректный проект или товар');
+    return json(await loadProductSalesHistory(pool,code));
    }
    if(request.method!=='GET')requireCsrf(request,user);
    if(path==='/api/auth/logout'&&request.method==='POST') {await logout(pool,request);return json({ok:true},200,{'Set-Cookie':sessionCookie('',secure,0)});}

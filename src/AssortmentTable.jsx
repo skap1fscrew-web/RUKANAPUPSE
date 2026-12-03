@@ -3,6 +3,7 @@ import RnpProductGroups from './RnpProductGroups';
 import {groupMetrics, makeRnpGroups, shiftRnpDay, unchangedPriceDays, validCustomGroup} from './lib/rnpGroups';
 import {OWN_WAREHOUSES, scopedMsStock, cardStockSources} from './lib/projectStock';
 import {ProductStockDetails, ProductStockPreview} from './ProductStock';
+import {ProductSalesDynamicsDetails, ProductSalesDynamicsPreview, useProductSalesHistory} from './ProductSalesDynamics';
 import YandexMiniCalculator from './YandexMiniCalculator';
 import { wbEconomics, wbOrderMetric } from "./lib/wbEconomics";
 import WbMiniCalculator from "./WbMiniCalculator";
@@ -6618,7 +6619,7 @@ function SizesBoard({ sizes = [], oneSize, oneLabel, onSizesSet, onSetOneSize, o
 const CARD_DASHBOARDS = [
   ["tasks", "ЗАДАЧИ"], ["unit", "ЮНИТ-ЭКОНОМИКА"], ["promo", "РНП"],
   ["purchase", "ЗАКУПКА"], ["mktfund", "ФОНД МАРКЕТИНГА"], ["content", "КОНТЕНТ"],
-  ["sizes", "РАЗМЕРЫ"], ["stock", "ОСТАТКИ"],
+  ["sizes", "РАЗМЕРЫ"], ["stock", "ОСТАТКИ"], ["salesDynamics", "ДИНАМИКА"],
 ];
 
 function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onSetRnpBudget, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData: cachedMsData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, renderRnp, onCloseExpanded, onClose, initialUnitOpen = false }) {
@@ -6647,6 +6648,9 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
   const dashboardVisible = id => (id === "unit" && requestedUnitVisible) || hiddenDashboards?.[id] !== true;
   const stockVisible = dashboardVisible("stock");
   const stockCode = String(product.code ?? "").trim();
+  const availableDashboards = CARD_DASHBOARDS.filter(([id]) => id !== "salesDynamics" || project === "droprise");
+  const salesDynamicsVisible = project === "droprise" && dashboardVisible("salesDynamics");
+  const productSales = useProductSalesHistory(project, stockCode, salesDynamicsVisible);
   const [ymStock, setYmStock] = useState(null);
   useEffect(() => {
     if (project !== "droprise" || !stockCode || !stockVisible) return;
@@ -6671,7 +6675,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
     if (id === "unit") setRequestedUnitVisible(false);
     setDashboardPreferences(previous => ({...previous,[project]:{...(previous[project] || hiddenDashboards),[id]:hide}}));
   };
-  const visibleDashboards = CARD_DASHBOARDS.filter(([id]) => dashboardVisible(id));
+  const visibleDashboards = availableDashboards.filter(([id]) => dashboardVisible(id));
   const rightDashboardsVisible = visibleDashboards.some(([id]) => id !== "tasks");
   const tileDashboardsVisible = visibleDashboards.some(([id]) => !["tasks", "unit"].includes(id));
   useEffect(() => { if (dashboardPreferences[project]) lsSet(project + ":cardDashboards.v1", dashboardPreferences[project]); }, [project, dashboardPreferences]);
@@ -6697,10 +6701,12 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
   const [showDone, setShowDone] = useState(false);
   const [fullBlock, setFullBlock] = useState(null); // раскрытый блок карточки
   const rnpPreviewRef = useRef(null);
+  const salesPreviewRef = useRef(null);
   const closeFullBlock = () => {
     setFullBlock(null);
     onCloseExpanded?.();
     if (fullBlock === "promo") rnpPreviewRef.current?.focus();
+    if (fullBlock === "salesDynamics") salesPreviewRef.current?.focus();
   };
   const [calBlockOpen, setCalBlockOpen] = useState(false);
   const [unitOpen, setUnitOpen] = useState(initialUnitOpen);
@@ -7033,7 +7039,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
           {dashboardMenuOpen && <div role="dialog" aria-label="Отображение дашбордов" className="absolute right-0 top-full z-[80] mt-2 max-h-[70vh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-[#CBCFD8] bg-white p-3.5 text-[#636877] shadow-xl">
             <div className="mb-1 flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-[#1E2023]">Дашборды <span className="ml-1 text-xs text-[#959DAD]">{visibleDashboards.length}</span></h3><button type="button" onClick={() => {setDashboardMenuOpen(false);dashboardButtonRef.current?.focus();}} aria-label="Закрыть настройки дашбордов" className="flex h-6 w-6 items-center justify-center rounded-md text-[#959DAD] hover:bg-[#EDF0F4] hover:text-[#636877]"><X size={14} /></button></div>
             <div className="mb-2 text-[11px] text-[#959DAD]">Для всех товаров проекта в этом браузере</div>
-            {CARD_DASHBOARDS.map(([id,label]) => <button key={id} type="button" role="switch" aria-checked={dashboardVisible(id)} onClick={() => toggleDashboard(id)} className="flex min-h-9 w-full items-center justify-between gap-3 rounded-lg px-1 text-left text-sm font-semibold hover:bg-[#F6F7F9]"><span>{label}</span><span aria-hidden="true" className={"relative h-[18px] w-8 shrink-0 rounded-full " + (dashboardVisible(id) ? "bg-[#1E2023]" : "bg-[#CBCFD8]")}><span className={"absolute top-0.5 h-[14px] w-[14px] rounded-full bg-white transition-all " + (dashboardVisible(id) ? "left-[16px]" : "left-0.5")} /></span></button>)}
+            {availableDashboards.map(([id,label]) => <button key={id} type="button" role="switch" aria-checked={dashboardVisible(id)} onClick={() => toggleDashboard(id)} className="flex min-h-9 w-full items-center justify-between gap-3 rounded-lg px-1 text-left text-sm font-semibold hover:bg-[#F6F7F9]"><span>{label}</span><span aria-hidden="true" className={"relative h-[18px] w-8 shrink-0 rounded-full " + (dashboardVisible(id) ? "bg-[#1E2023]" : "bg-[#CBCFD8]")}><span className={"absolute top-0.5 h-[14px] w-[14px] rounded-full bg-white transition-all " + (dashboardVisible(id) ? "left-[16px]" : "left-0.5")} /></span></button>)}
           </div>}
         </div>
         <button onClick={onClose} className="rounded-lg shrink-0 self-start p-2 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700" title="Закрыть"><X size={20} /></button>
@@ -7310,6 +7316,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
               </button>}
 
               {stockVisible && <ProductStockPreview stock={stock} onOpen={() => setFullBlock("stock")} />}
+              {salesDynamicsVisible && <ProductSalesDynamicsPreview buttonRef={salesPreviewRef} sales={productSales} onOpen={() => setFullBlock("salesDynamics")} />}
             </div>}
 
             {/* Полноэкранный просмотр выбранного блока */}
@@ -7320,11 +7327,14 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                     onClick={(event) => event.stopPropagation()}>
                     {renderRnp?.(closeFullBlock)}
                   </div>
-                ) : <div role="dialog" aria-modal="true" aria-label={fullBlock === "stock" ? "Остатки" : "Дашборд товара"} className={"flex max-h-[94vh] w-full flex-col overflow-hidden rounded-2xl bg-white shadow-xl " + (["mktfund", "content", "stock"].includes(fullBlock) ? "max-w-2xl" : "max-w-5xl")} onClick={(e) => e.stopPropagation()}>
+                ) : <div role="dialog" aria-modal="true" aria-label={fullBlock === "salesDynamics" ? "Динамика продаж" : fullBlock === "stock" ? "Остатки" : "Дашборд товара"} className={"flex max-h-[94vh] w-full flex-col overflow-hidden rounded-2xl bg-white shadow-xl " + (["mktfund", "content", "stock", "salesDynamics"].includes(fullBlock) ? "max-w-2xl" : "max-w-5xl")} onClick={(e) => e.stopPropagation()}
+                  onKeyDown={fullBlock === "salesDynamics" ? event => {
+                    if (event.key === "Escape") { event.stopPropagation(); closeFullBlock(); }
+                  } : undefined}>
                   <div className="flex flex-wrap items-center gap-2 border-b border-neutral-100 px-5 py-3">
-                    <div className={fullBlock === "stock" ? "min-w-0 flex-1" : undefined}>
-                      <h3 className="text-sm font-semibold uppercase text-neutral-800">{fullBlock === "purchase" ? "Закупка" : fullBlock === "sizes" ? "Размеры" : fullBlock === "stock" ? "Остатки" : fullBlock === "mktfund" ? "Фонд маркетинга" : "Контент"}</h3>
-                      {fullBlock === "stock" && <div className="text-xs text-[#646C7C]">{[product.code, product.name].filter(Boolean).join(" · ")}</div>}
+                    <div className={["stock", "salesDynamics"].includes(fullBlock) ? "min-w-0 flex-1" : undefined}>
+                      <h3 className="text-sm font-semibold uppercase text-neutral-800">{fullBlock === "salesDynamics" ? "Динамика продаж" : fullBlock === "purchase" ? "Закупка" : fullBlock === "sizes" ? "Размеры" : fullBlock === "stock" ? "Остатки" : fullBlock === "mktfund" ? "Фонд маркетинга" : "Контент"}</h3>
+                      {["stock", "salesDynamics"].includes(fullBlock) && <div className="text-xs text-[#646C7C]">{[product.code, product.name].filter(Boolean).join(" · ")}</div>}
                     </div>
                     {fullBlock === "sizes" && (
                       <div className="ml-2 inline-flex rounded-lg bg-neutral-100 p-0.5">
@@ -7332,9 +7342,10 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                         <button onClick={() => onSetOneSize(true)} className={"rounded-md px-3 py-1 text-xs font-semibold transition " + (oneSize ? "bg-white text-teal-700 shadow-sm" : "text-neutral-500")}>One size</button>
                       </div>
                     )}
-                    <button onClick={closeFullBlock} className="ml-auto rounded-md p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700" title="Свернуть"><X size={18} /></button>
+                    <button autoFocus={fullBlock === "salesDynamics"} onClick={closeFullBlock} className="ml-auto rounded-md p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700" title="Свернуть"><X size={18} /></button>
                   </div>
                   <div className="min-w-0 flex-1 overflow-auto p-5">
+                    {fullBlock === "salesDynamics" && <ProductSalesDynamicsDetails sales={productSales} />}
 
                     {fullBlock === "stock" && (
                       <ProductStockDetails stock={stock} product={product} storeName={ownStore?.name}
