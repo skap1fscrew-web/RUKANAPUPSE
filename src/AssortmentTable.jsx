@@ -20,7 +20,7 @@ import ProjectSwitch from "./ProjectSwitch";
 import allplugsLogo from "./logo.png";
 import {
   Bot, SlidersHorizontal,
-  Plus, Trash2, ImagePlus, Settings2, X, Check, Download,
+  Plus, Trash2, Archive, ImagePlus, Settings2, X, Check, Download,
   ChevronRight, ChevronDown, ChevronUp, Minus, ArrowRight, ArrowLeftRight, Copy, ExternalLink, Paperclip, Pencil,
   PanelRightOpen, Target, Focus, Calculator, ChevronLeft, Flag, AlertTriangle, GitBranch, ArrowUpRight, ZoomIn, ZoomOut, Maximize2, Minimize2, Undo2, Redo2, Square, CalendarPlus, Wand2, ListChecks, LayoutTemplate, Repeat, Users, Star, Filter, GripVertical, Columns3, List as ListIcon, Calendar as CalendarIcon, GanttChart, ClipboardCheck, PackagePlus, Megaphone, ShoppingCart, Box, FileText, Eye, EyeOff, History, Search, CalendarCheck, Camera, LogOut, User,
 } from "lucide-react";
@@ -1063,6 +1063,8 @@ const SubjectsDatalist = memo(function SubjectsDatalist({ subjects }) {
   );
 });
 
+const BATCH_ARCHIVE_PREFIX = "purchaseBatchArchive:";
+
 export default function AssortmentTable({ userEmail = null, onSignOut, project = "melori", onProjectChange, initialTab = null, serverReadOnly = false }) {
   const { fetchAll, upsertProduct, deleteProductRow, upsertSetting, upsertJobRow, deleteJobRow, subscribe } = useMemo(() => createProjectCloud(project), [project]);
   const [projectLoadError, setProjectLoadError] = useState("");
@@ -1077,6 +1079,12 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const [warehouses, setWarehouses] = useState(DEFAULT_WAREHOUSES);
   const [purchases, setPurchases] = useState([]);
   const [purchaseBatches, setPurchaseBatches] = useState([]); // блок «Закупки» — партии [{id,name,status,cny,usd,cargo,items:[{id,productId,priceCny,qty}]}]
+  const [batchArchive, setBatchArchive] = useState({});
+  const [archiveSaving, setArchiveSaving] = useState(false);
+  const workingPurchaseBatches = useMemo(() => purchaseBatches.filter((batch) => !batchArchive[batch.id]), [purchaseBatches, batchArchive]);
+  const archivedPurchaseBatches = useMemo(() => purchaseBatches
+    .filter((batch) => batchArchive[batch.id])
+    .sort((a, b) => batchArchive[b.id].localeCompare(batchArchive[a.id])), [purchaseBatches, batchArchive]);
   const [jobs, setJobs] = useState([]); // блок «Задачи» — задачи с датой [{id,title,date,done,labelId,productId}]
   const liveJobs = useMemo(() => jobs.filter((j) => j && !j.deletedAt), [jobs]); // без корзины
   const trashJobs = useMemo(() => jobs.filter((j) => j && j.deletedAt).sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt))), [jobs]);
@@ -1371,6 +1379,9 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         if (Array.isArray(settings.warehouses) && settings.warehouses.length) { setWarehouses(settings.warehouses); syncedRef.current.settings.warehouses = stableJson(settings.warehouses); }
         if (Array.isArray(settings.purchases)) { setPurchases(settings.purchases); syncedRef.current.settings.purchases = stableJson(settings.purchases); }
         if (Array.isArray(settings.purchaseBatches)) { setPurchaseBatches(settings.purchaseBatches); syncedRef.current.settings.purchaseBatches = stableJson(settings.purchaseBatches); }
+        setBatchArchive(Object.fromEntries(Object.entries(settings)
+          .filter(([key, value]) => key.startsWith(BATCH_ARCHIVE_PREFIX) && typeof value === "string")
+          .map(([key, value]) => [key.slice(BATCH_ARCHIVE_PREFIX.length), value])));
         // Задачи: из таблицы jobs, если там есть строки; иначе фолбэк на старый блоб settings.jobs (до миграции).
         const loadedJobs = (Array.isArray(jobRows) && jobRows.length) ? jobRows : (Array.isArray(settings.jobs) ? settings.jobs : []);
         syncedJobsRef.current = {}; loadedJobs.forEach((j) => { if (j && j.id) syncedJobsRef.current[j.id] = JSON.stringify(j); });
@@ -1721,6 +1732,9 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         else if (key === "warehouses") setWarehouses(value);
         else if (key === "purchases") setPurchases(value);
         else if (key === "purchaseBatches") setPurchaseBatches(value || []);
+        else if (key.startsWith(BATCH_ARCHIVE_PREFIX) && typeof value === "string") {
+          setBatchArchive((current) => ({ ...current, [key.slice(BATCH_ARCHIVE_PREFIX.length)]: value }));
+        }
         else if (key === "bloggerDB") setBloggerDB(value);
         else if (key === "razdachDB") setRazdachDB(value);
         else if (key === "defaultTasks") setDefaultTasks(value || []);
@@ -1782,6 +1796,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
 
   // добавить товар в выбранную партию закупки
   const addProductToBatch = (batchId, productId) => {
+    if (batchArchive[batchId]) return;
     const prod = products.find((x) => x.id === productId);
     setPurchaseBatches((bs) => bs.map((b) => {
       if (b.id !== batchId) return b;
@@ -1912,6 +1927,27 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const restoreFunction = (id) => setDuties((d0) => ({ ...d0, functions: d0.functions.map((f) => { if (f.id !== id) return f; const { deletedAt, deletedBy, ...rest } = f; return { ...rest, areaId: d0.areas.some((a) => a.id === rest.areaId) ? rest.areaId : null }; }) }));
   const purgeFunctions = (ids) => setDuties((d0) => ({ ...d0, functions: d0.functions.filter((f) => !ids.includes(f.id)) }));
   const openTrash = (sec) => { setTrashSec(sec); setTrashOpen(true); };
+  const canChangeBatchArchive = loaded && serverReadOnly === false && !archiveSaving;
+  const setBatchArchived = async (id, archived) => {
+    const batch = purchaseBatches.find((item) => item.id === id);
+    if (!canChangeBatchArchive || !batch || Boolean(batchArchive[id]) === archived) return;
+    // У каждой партии своя запись, чтобы архивирование не перезаписывало закупки целиком.
+    const key = BATCH_ARCHIVE_PREFIX + id;
+    const value = archived ? new Date().toISOString() : "";
+    setArchiveSaving(true);
+    try {
+      const { error } = await upsertSetting(key, value);
+      if (error) throw error;
+      syncedRef.current.settings[key] = stableJson(value);
+      setBatchArchive((current) => ({ ...current, [id]: value }));
+      setToast({ text: archived ? `«${batch.name}» — в архиве` : `«${batch.name}» возвращена в закупки` });
+    } catch (error) {
+      console.error("[Закупки] не удалось сохранить архив партии", error);
+      setToast({ text: archived ? "Не удалось перенести партию в архив" : "Не удалось вернуть партию из архива" });
+    } finally {
+      setArchiveSaving(false);
+    }
+  };
 
   /* --- картинки --- */
   const triggerUpload = (id) => {
@@ -2334,7 +2370,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   /* --- экспорт --- */
   // Экспорт текущей партии закупки в .xlsx (с картинками и кол-вом по размерам)
   const exportPurchaseXlsx = async () => {
-    const b = (purchaseBatches || []).find((x) => x.id === purchActiveId) || (purchaseBatches || [])[0];
+    const b = workingPurchaseBatches.find((x) => x.id === purchActiveId) || workingPurchaseBatches[0];
     if (!b) return;
     const cny = toNum(b.cny), usd = toNum(b.usd), cargo = toNum(b.cargo);
     const feeMul = 1 + ((toNum(b.commission) || 0) + (toNum(b.insurance) || 0)) / 100;
@@ -3111,7 +3147,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                       ? <span className="absolute left-1.5 top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white" style={{ background: sc }} title={p.status} />
                       : <span className="absolute left-2 top-2 inline-flex items-center justify-center rounded-[7px] px-2.5 py-1 text-[11px] font-extrabold leading-none text-white shadow-sm" style={{ background: sc }}>{p.status}</span>)}
                     {tileSize !== "xs" && <button onClick={() => triggerUpload(p.id)} className="rounded-lg absolute bottom-2 left-2 bg-white/90 p-1.5 text-neutral-500 opacity-0 shadow transition hover:text-neutral-800 group-hover:opacity-100" title="Загрузить фото"><ImagePlus size={14} /></button>}
-                    {(() => { const inSupply = (purchaseBatches || []).some((b) => (b.items || []).some((it) => it.productId === p.id)); return (
+                    {(() => { const inSupply = workingPurchaseBatches.some((b) => (b.items || []).some((it) => it.productId === p.id)); return (
                       <button onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setSupplyMenu({ productId: p.id, x: r.right, y: r.bottom }); }} className={"rounded-md absolute right-2 top-2 p-1 shadow transition " + (inSupply ? "bg-teal-600 text-white opacity-100" : "bg-white/90 text-neutral-500 opacity-0 hover:text-teal-700 group-hover:opacity-100")} title="Добавить в поставку"><PackagePlus size={14} /></button>
                     ); })()}
                     {tileSize !== "xs" && <button onClick={() => removeProduct(p.id)} className="rounded-md absolute right-2 bottom-2 bg-white/90 p-1 text-neutral-400 opacity-0 shadow transition hover:text-red-500 group-hover:opacity-100" title="Удалить"><Trash2 size={14} /></button>}
@@ -3138,7 +3174,12 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           <PurchasesBoard
             focusId={purchFocusId}
             batches={purchaseBatches}
+            workingBatches={workingPurchaseBatches}
             onChange={setPurchaseBatches}
+            archiveCount={archivedPurchaseBatches.length}
+            archiveDisabled={!canChangeBatchArchive}
+            onOpenArchive={() => openTrash("batches")}
+            onArchive={(id) => setBatchArchived(id, true)}
             products={products}
             defaultRates={{ cny: unitConst.cny, usd: unitConst.usd, cargo: unitConst.cargo }}
             onOpenCard={(id) => setCardModal(id)}
@@ -3156,7 +3197,11 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
 
         {activeTab === "tasks" && (
           <TasksView project={project}
-            onOpenBatch={(id) => { setPurchFocusId(id); setActiveTab("purchases"); }}
+            onOpenBatch={(id) => {
+              setPurchFocusId(id);
+              setActiveTab("purchases");
+              if (batchArchive[id]) openTrash("batches");
+            }}
             focusLine={myProfile ? (focusLines[myProfile.id] || "") : ""}
             onFocusLine={(t) => { if (myProfile) setFocusLines((m) => ({ ...m, [myProfile.id]: t })); }}
             jobs={liveJobs}
@@ -3378,8 +3423,8 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             <div ref={node => { if (!node) return; const rect = node.getBoundingClientRect(); node.style.top = Math.max(8, Math.min(supplyMenu.y + 6, window.innerHeight - rect.height - 8)) + "px"; }} className="fixed z-[81] flex w-60 flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white p-1 shadow-xl" style={{ width: Math.min(240, window.innerWidth - 16), maxHeight: "calc(100dvh - 16px)", left: Math.max(8, Math.min(supplyMenu.x - 240, window.innerWidth - 248)), top: 8 }}>
               <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-400">Добавить в поставку</div>
               <div className="min-h-0 max-h-64 overflow-auto overscroll-contain">
-                {(purchaseBatches || []).length === 0 && <div className="px-2.5 py-2 text-xs text-neutral-400">Партий ещё нет — создайте ниже.</div>}
-                {(purchaseBatches || []).map((b) => {
+                {workingPurchaseBatches.length === 0 && <div className="px-2.5 py-2 text-xs text-neutral-400">Партий ещё нет — создайте ниже.</div>}
+                {workingPurchaseBatches.map((b) => {
                   const has = (b.items || []).some((it) => it.productId === supplyMenu.productId);
                   const stColor = { draft: "#94a3b8", paid: "#10b981", transit: "#f59e0b", received: "#3b82f6" }[b.status] || "#94a3b8";
                   return (
@@ -3405,7 +3450,15 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           <button onClick={() => { (undoDel.kind === "product" ? restoreProduct : undoDel.kind === "function" ? restoreFunction : restoreJob)(undoDel.id); setUndoDel(null); }} className="shrink-0 font-bold text-amber-300 hover:underline">Вернуть</button>
         </div>
       )}
-      {trashOpen && <TrashPanel jobs={trashJobs} people={profiles} products={allProducts} trashProducts={trashProducts} trashFunctions={trashFunctions} areas={duties.areas} startSection={trashSec} onRestoreProduct={restoreProduct} onPurgeProducts={purgeProducts} onRestoreFunction={restoreFunction} onPurgeFunctions={purgeFunctions} myId={myProfile ? myProfile.id : null} userEmail={userEmail} onRestore={restoreJob} onPurge={(ids) => setJobs((js) => js.filter((j) => !ids.includes(j.id)))} onClose={() => setTrashOpen(false)} />}
+      {trashOpen && <TrashPanel key={trashSec} jobs={trashJobs} people={profiles} products={allProducts}
+        trashProducts={trashProducts} trashFunctions={trashFunctions} areas={duties.areas} startSection={trashSec}
+        archivedBatches={archivedPurchaseBatches} batchArchive={batchArchive}
+        batchRestoreDisabled={!canChangeBatchArchive}
+        onRestoreBatch={(id) => setBatchArchived(id, false)}
+        onRestoreProduct={restoreProduct} onPurgeProducts={purgeProducts}
+        onRestoreFunction={restoreFunction} onPurgeFunctions={purgeFunctions} myId={myProfile ? myProfile.id : null}
+        userEmail={userEmail} onRestore={restoreJob} onPurge={(ids) => setJobs((js) => js.filter((j) => !ids.includes(j.id)))}
+        onClose={() => setTrashOpen(false)} />}
 
       {/* Всплывающее подтверждение */}
       {toast && (
@@ -4086,10 +4139,13 @@ function StagePicker({ label, current, options, onPick, dashed = false }) {
   );
 }
 
-function PurchasesBoard({ focusId = null, batches, onChange, products, defaultRates, onOpenCard, onActiveChange, cycleStages = [], cycles = [], cycleTriggers = [], onCreateStageTask, jobs = [], people = [], onOpenJob, onAddJob }) {
+function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, archiveCount, archiveDisabled,
+  onOpenArchive, onArchive, products, defaultRates, onOpenCard, onActiveChange, cycleStages = [], cycles = [],
+  cycleTriggers = [], onCreateStageTask, jobs = [], people = [], onOpenJob, onAddJob }) {
   const list = Array.isArray(batches) ? batches : [];
-  const [activeId, setActiveId] = useState((focusId && list.some((b) => b.id === focusId)) ? focusId : (list[0]?.id || null));
-  useEffect(() => { if (focusId && list.some((b) => b.id === focusId)) setActiveId(focusId); }, [focusId]);
+  const visibleFocusId = workingBatches.some((batch) => batch.id === focusId) ? focusId : null;
+  const [activeId, setActiveId] = useState(visibleFocusId || workingBatches[0]?.id || null);
+  useEffect(() => { if (visibleFocusId) setActiveId(visibleFocusId); }, [visibleFocusId]);
   const [editingId, setEditingId] = useState(null);
   const [picker, setPicker] = useState(false);
   const [pickerUp, setPickerUp] = useState(false); // открывать выпадашку товаров вверх, если снизу мало места
@@ -4123,13 +4179,13 @@ function PurchasesBoard({ focusId = null, batches, onChange, products, defaultRa
     window.addEventListener("resize", close); window.addEventListener("keydown", key);
     return () => { clearTimeout(arm); window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close); window.removeEventListener("keydown", key); };
   }, [qtyPop]);
-  const active = list.find((b) => b.id === activeId) || list[0] || null;
+  const active = workingBatches.find((b) => b.id === activeId) || workingBatches[0] || null;
   useEffect(() => { onActiveChange && onActiveChange(active ? active.id : null); }, [active && active.id]);
 
   const addBatch = () => { const id = uid(); const b = { id, name: `Партия #${list.length + 1}`, status: "draft", cny: defaultRates.cny || "", usd: defaultRates.usd || "", cargo: defaultRates.cargo || "", commission: "", insurance: "", items: [], payments: [] }; onChange([...list, b]); setActiveId(id); };
   const dupBatch = (id) => { const src = list.find((b) => b.id === id); if (!src) return; const nid = uid(); const copy = JSON.parse(JSON.stringify({ ...src, id: nid, name: `${src.name} (копия)`, items: (src.items || []).map((it) => ({ ...it, id: uid() })) })); const at = list.findIndex((b) => b.id === id); const next = list.slice(); next.splice(at + 1, 0, copy); onChange(next); setActiveId(nid); };
   const renameBatch = (id, name) => onChange(list.map((b) => (b.id === id ? { ...b, name: name.trim() || "Партия" } : b)));
-  const removeBatch = (id) => { const rest = list.filter((b) => b.id !== id); onChange(rest); if (id === activeId) setActiveId(rest[0]?.id || null); };
+  const removeBatch = (id) => { onChange(list.filter((b) => b.id !== id)); if (id === activeId) setActiveId(null); };
   const patchBatch = (p) => onChange(list.map((b) => (b.id === active.id ? { ...b, ...p } : b)));
   // производственный цикл партии
   const cyc = active && active.cycle;
@@ -4212,11 +4268,20 @@ function PurchasesBoard({ focusId = null, batches, onChange, products, defaultRa
   const fmtRub = (n) => (isNaN(n) ? "—" : Math.round(n).toLocaleString("ru-RU") + " ₽");
   const fmtCny = (n) => (isNaN(n) ? "—" : (Math.round(n * 100) / 100).toLocaleString("ru-RU") + " ¥");
 
+  const archiveButton = (
+    <button type="button" onClick={onOpenArchive} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-sm font-semibold text-neutral-600 hover:bg-neutral-50">
+      <Archive size={14} aria-hidden="true" /> Архив
+      {archiveCount > 0 && <span className="rounded-full bg-neutral-100 px-1.5 text-xs text-neutral-500">{archiveCount}</span>}
+    </button>
+  );
   if (!active) {
     return (
       <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-neutral-200 bg-white py-16 text-center">
-        <div className="text-sm text-neutral-400">Пока нет ни одной партии закупки.</div>
-        <button onClick={addBatch} className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-900 px-3 py-1.5 text-sm font-semibold text-white hover:bg-neutral-800"><Plus size={14} /> Партия</button>
+        <div className="text-sm text-neutral-400">{archiveCount ? "В закупках нет партий" : "Пока нет ни одной партии закупки."}</div>
+        <div className="flex items-center gap-2">
+          <button onClick={addBatch} className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-900 px-3 py-1.5 text-sm font-semibold text-white hover:bg-neutral-800"><Plus size={14} /> Партия</button>
+          {archiveButton}
+        </div>
       </div>
     );
   }
@@ -4252,8 +4317,9 @@ function PurchasesBoard({ focusId = null, batches, onChange, products, defaultRa
   // активные партии (цикл запущен и не завершён) — в начале; остальные после разделителя
   const isActiveBatch = (b) => !!(b.cycle && b.cycle.started && Array.isArray(b.cycle.stages) && b.cycle.stages.some((x) => !x.done));
   const batchLate = (b) => { const cur = b.cycle.stages.find((x) => !x.done); const dd = cur ? cycleStageDates(b.cycle.startDate, b.cycle.stages)[cur.id] : null; return !!(dd && dd.endISO < todayISO()); };
-  const nActiveB = list.filter(isActiveBatch).length;
-  const tabList = [...list.filter(isActiveBatch), ...list.filter((b) => !isActiveBatch(b))];
+  const activeBatches = workingBatches.filter(isActiveBatch);
+  const nActiveB = activeBatches.length;
+  const tabList = [...activeBatches, ...workingBatches.filter((b) => !isActiveBatch(b))];
   const shortName = (n) => { const t = String(n || ""); return t.length > 15 ? t.slice(0, 15).trimEnd() + "…" : t; };
 
   return (
@@ -4276,6 +4342,7 @@ function PurchasesBoard({ focusId = null, batches, onChange, products, defaultRa
           );
         })}
         <button onClick={addBatch} className="inline-flex items-center gap-1 rounded-lg border border-dashed border-neutral-300 px-3 py-1.5 text-sm font-semibold text-neutral-500 hover:border-neutral-400 hover:text-neutral-700"><Plus size={14} /> Партия</button>
+        {archiveButton}
       </div>
 
       <div className="rounded-xl border border-neutral-200 bg-white shadow-sm">
@@ -4305,6 +4372,10 @@ function PurchasesBoard({ focusId = null, batches, onChange, products, defaultRa
                 <div className="space-y-1.5">{rate("Курс ¥", "cny", "₽")}{rate("Курс $", "usd", "₽")}{rate("Карго", "cargo", "$/кг")}{rate("Комиссия", "commission", "%")}{rate("Страховка", "insurance", "%")}</div>
               </div></>)}
           </div>
+          <button type="button" onClick={() => onArchive(active.id)} disabled={archiveDisabled}
+            className="order-last ml-auto inline-flex h-[42px] items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3.5 text-[12.5px] font-bold text-neutral-600 hover:bg-neutral-50 disabled:opacity-50">
+            <Archive size={14} aria-hidden="true" /> В архив
+          </button>
           {(() => {
             const batchJobs = (jobs || []).filter((j) => j.batchId === active.id);
             const personById = Object.fromEntries((people || []).map((p) => [p.id, p]));
@@ -8583,8 +8654,12 @@ function StageIcon({ j, size = 15 }) {
 }
 
 // Режим «Фокус»: повестка на сегодня по всем типам задач, горизонтально (под экран ноутбука).
-function TrashPanel({ jobs, people = [], products = [], trashProducts = [], trashFunctions = [], areas = [], startSection = "jobs", myId, userEmail, onRestore, onPurge, onRestoreProduct, onPurgeProducts, onRestoreFunction, onPurgeFunctions, onClose }) {
-  const [sec, setSec] = useState(startSection); // products | functions | jobs
+function TrashPanel({ jobs, people = [], products = [], trashProducts = [], trashFunctions = [], areas = [],
+  startSection = "jobs", archivedBatches = [], batchArchive = {}, batchRestoreDisabled, onRestoreBatch,
+  myId, userEmail, onRestore, onPurge, onRestoreProduct, onPurgeProducts, onRestoreFunction, onPurgeFunctions, onClose }) {
+  const [sec, setSec] = useState(startSection);
+  const isBatchArchive = sec === "batches";
+  const panelTitle = isBatchArchive ? "Архив партий" : "Корзина";
   const [tab, setTab] = useState("all");
   const [confirm1, setConfirm1] = useState(null); // id | "all"
   useEffect(() => { setConfirm1(null); }, [sec]);
@@ -8597,7 +8672,7 @@ function TrashPanel({ jobs, people = [], products = [], trashProducts = [], tras
   const fmtDT = (iso) => { const d = new Date(iso); const t = new Date(); const hm = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }); if (d.toDateString() === t.toDateString()) return "сегодня " + hm; const y = new Date(t.getTime() - 86400000); if (d.toDateString() === y.toDateString()) return "вчера " + hm; return d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }); };
   const tabs = [["all", "Все", jobs.length], ["mine", "Мои", jobs.filter(isMine).length], ["project", "Проектные", jobs.filter((j) => jobType(j) === "project").length], ["other", "Прочие", jobs.filter((j) => jobType(j) !== "project").length]];
   const byOf = (x) => personById[x.deletedBy] || (x.deletedBy ? Object.values(personById).find((p) => p.email === x.deletedBy) : null);
-  const total = jobs.length + trashProducts.length + trashFunctions.length;
+  const total = isBatchArchive ? archivedBatches.length : jobs.length + trashProducts.length + trashFunctions.length;
   const curItems = sec === "products" ? trashProducts : sec === "functions" ? trashFunctions : jobs;
   const purgeIds = (ids) => { if (sec === "products") onPurgeProducts(ids); else if (sec === "functions") onPurgeFunctions(ids); else onPurge(ids); };
   const noun = sec === "products" ? "товары" : sec === "functions" ? "функции" : "задачи";
@@ -8607,25 +8682,27 @@ function TrashPanel({ jobs, people = [], products = [], trashProducts = [], tras
   </>); };
   const actions = (id, onBack) => (
     <div className="flex shrink-0 gap-1.5">
-      <button onClick={() => onBack(id)} className="rounded-lg bg-green-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-green-700">Вернуть</button>
-      <button onClick={() => setConfirm1(id)} title="Удалить навсегда" className="rounded-lg border border-rose-200 p-1.5 text-rose-500 hover:bg-rose-50"><X size={13} /></button>
+      <button onClick={() => onBack(id)} disabled={isBatchArchive && batchRestoreDisabled} className="rounded-lg bg-green-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-green-700 disabled:opacity-50">Вернуть</button>
+      {!isBatchArchive && <button onClick={() => setConfirm1(id)} title="Удалить навсегда" className="rounded-lg border border-rose-200 p-1.5 text-rose-500 hover:bg-rose-50"><X size={13} /></button>}
     </div>
   );
   return (
     <div className="fixed inset-0 z-[97] flex justify-end bg-black/30" onClick={onClose}>
-      <div className="flex h-full w-full max-w-[480px] flex-col bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label={panelTitle}
+        className="flex h-full w-full max-w-[480px] flex-col bg-white shadow-2xl"
+        onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
         <div className="flex items-center gap-2 border-b border-neutral-100 px-4 py-3">
-          <Trash2 size={17} className="text-neutral-500" />
-          <h3 className="text-base font-bold text-neutral-800">Корзина</h3>
+          {isBatchArchive ? <Archive size={17} className="text-neutral-500" /> : <Trash2 size={17} className="text-neutral-500" />}
+          <h3 className="text-base font-bold text-neutral-800">{panelTitle}</h3>
           <span className="rounded-full bg-neutral-200/70 px-2 text-xs font-bold text-neutral-500">{total}</span>
           <div className="ml-auto flex items-center gap-2">
-            {curItems.length > 0 && <button onClick={() => setConfirm1("all")} className="rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50">Очистить раздел</button>}
-            <button onClick={onClose} className="rounded-lg p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"><X size={18} /></button>
+            {!isBatchArchive && curItems.length > 0 && <button onClick={() => setConfirm1("all")} className="rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50">Очистить раздел</button>}
+            <button autoFocus={isBatchArchive} onClick={onClose} aria-label="Закрыть" className="rounded-lg p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"><X size={18} /></button>
           </div>
         </div>
-        <div className="flex gap-1.5 border-b border-neutral-100 px-4 py-2">
+        {!isBatchArchive && <div className="flex gap-1.5 border-b border-neutral-100 px-4 py-2">
           {[["products", "Товары", trashProducts.length], ["functions", "Функции", trashFunctions.length], ["jobs", "Задачи", jobs.length]].map(([k, n, c]) => <button key={k} onClick={() => setSec(k)} className={"rounded-full px-3 py-1 text-xs font-bold transition " + (sec === k ? "bg-neutral-900 text-white" : "bg-neutral-100 text-neutral-500 hover:bg-neutral-200")}>{n} {c}</button>)}
-        </div>
+        </div>}
         {sec === "jobs" && (
           <div className="flex gap-1.5 border-b border-neutral-100 px-4 py-2">
             {tabs.map(([k, n, c]) => <button key={k} onClick={() => setTab(k)} className={"rounded-full px-2.5 py-1 text-xs font-semibold transition " + (tab === k ? "bg-neutral-200 text-neutral-800" : "bg-neutral-50 text-neutral-400 hover:bg-neutral-100")}>{n} {c}</button>)}
@@ -8641,6 +8718,23 @@ function TrashPanel({ jobs, people = [], products = [], trashProducts = [], tras
           </div>
         )}
         <div className="min-h-0 flex-1 overflow-y-auto">
+          {isBatchArchive && archivedBatches.length === 0 && <div className="px-6 py-16 text-center text-sm text-neutral-400">Архив партий пуст</div>}
+          {isBatchArchive && archivedBatches.map((batch) => {
+            const count = (batch.items || []).length;
+            return (
+              <div key={batch.id} className="flex items-start gap-2.5 border-b border-neutral-50 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <div className="break-words text-sm font-semibold text-neutral-700">{batch.name || "Партия без названия"}</div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] text-neutral-400">
+                    <span>{count} {plural(count, "товар", "товара", "товаров")}</span>
+                    <span>{(PU_STATUS[batch.status] || PU_STATUS.draft).label}</span>
+                    <span>{fmtDT(batchArchive[batch.id])}</span>
+                  </div>
+                </div>
+                {actions(batch.id, onRestoreBatch)}
+              </div>
+            );
+          })}
           {sec === "products" && trashProducts.length === 0 && <div className="px-6 py-16 text-center text-sm text-neutral-400">Удалённых товаров нет</div>}
           {sec === "products" && trashProducts.map((p) => (
             <div key={p.id} className="flex items-start gap-3 border-b border-neutral-50 px-4 py-3">
@@ -8686,7 +8780,7 @@ function TrashPanel({ jobs, people = [], products = [], trashProducts = [], tras
             </div>
           ); })}
         </div>
-        <div className="border-t border-neutral-100 bg-neutral-50 px-4 py-2.5 text-[11.5px] text-neutral-400">Удалённое старше 30 дней стирается автоматически. Корзина общая для всех.</div>
+        {!isBatchArchive && <div className="border-t border-neutral-100 bg-neutral-50 px-4 py-2.5 text-[11.5px] text-neutral-400">Удалённое старше 30 дней стирается автоматически. Корзина общая для всех.</div>}
       </div>
     </div>
   );
