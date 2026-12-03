@@ -3,16 +3,33 @@ export function createTimewebClient({base='',fetcher=globalThis.fetch,scope=glob
  let current=null,csrf=null,authLoaded=false,cursor=null,cursorLoading=null,timer=null,polling=false;
  const listeners=new Set(),channels=new Set();
  const announce=(event)=>{for(const fn of listeners)fn(event,current);};
- async function request(path,options={}) {
-  const response=await fetcher(base+path,{credentials:'include',...options,headers:{...(options.body?{'Content-Type':'application/json'}:{}),...(csrf?{'x-csrf-token':csrf}:{}),...options.headers}});
-  const value=await response.json();
-  if(!response.ok){if(response.status===401&&current){current=null;csrf=null;authLoaded=false;announce('SIGNED_OUT');}throw Object.assign(new Error(value.error||'Не удалось выполнить запрос'),{status:response.status});}
-  return value;
+ async function request(path,options={},retryRead=false) {
+  const retryDelays=retryRead?[1000,3000,8000]:[];
+  for(let attempt=0;;attempt++) {
+   let response;
+   let value;
+   try {
+    response=await fetcher(base+path,{credentials:'include',...options,headers:{...(options.body?{'Content-Type':'application/json'}:{}),...(csrf?{'x-csrf-token':csrf}:{}),...options.headers}});
+    value=await response.json();
+   }catch(error){
+    if(options.signal?.aborted)throw error;
+   }
+   const unavailable=!response||[502,503,504].includes(response.status);
+   const incomplete=response?.ok&&value===undefined;
+   if((unavailable||incomplete)&&attempt<retryDelays.length){
+    await new Promise(resolve=>(scope.setTimeout||globalThis.setTimeout)(resolve,retryDelays[attempt]));
+    continue;
+   }
+   if(response?.ok&&!incomplete)return value;
+   if(response?.status===401&&current){current=null;csrf=null;authLoaded=false;announce('SIGNED_OUT');}
+   const message=value?.error||(unavailable||incomplete?'Сервис временно недоступен. Повторите загрузку.':'Не удалось выполнить запрос');
+   throw Object.assign(new Error(message),{status:response?.status});
+  }
  }
- async function getSession() {if(!authLoaded){const data=await request('/api/auth/session');current=data.user?{user:data.user}:null;csrf=data.csrf;authLoaded=true;}return {data:{session:current},error:null};}
+ async function getSession() {if(!authLoaded){const data=await request('/api/auth/session',{},true);current=data.user?{user:data.user}:null;csrf=data.csrf;authLoaded=true;}return {data:{session:current},error:null};}
  async function baseline() {
   await getSession();if(!current)throw new Error('Войдите в сервис');
-  if(cursor===null){cursorLoading??=request('/api/events').then(data=>{cursor=data.cursor;}).finally(()=>{cursorLoading=null;});await cursorLoading;}
+  if(cursor===null){cursorLoading??=request('/api/events',{},true).then(data=>{cursor=data.cursor;}).finally(()=>{cursorLoading=null;});await cursorLoading;}
  }
  async function poll() {
   if(polling||!channels.size||!current||scope.document?.hidden)return;
@@ -40,7 +57,8 @@ export function createTimewebClient({base='',fetcher=globalThis.fetch,scope=glob
   delete(){this.input.operation='delete';return this;}
   async execute(){try{
    await baseline();let data=[];
-   for(let offset=0;;offset+=1000){const page=await request('/api/data/query',{method:'POST',body:JSON.stringify({...this.input,offset,limit:1000})});data.push(...page.data);if(this.input.operation!=='select'||page.data.length<1000||this.single)break;}
+   const reading=this.input.operation==='select';
+   for(let offset=0;;offset+=1000){const page=await request('/api/data/query',{method:'POST',body:JSON.stringify({...this.input,offset,limit:1000})},reading);data.push(...page.data);if(!reading||page.data.length<1000||this.single)break;}
    if(this.single&&data.length>1)throw new Error('Найдено несколько записей');
    return {data:this.single?(data[0]??null):data,error:null};
   }catch(error){return {data:null,error};}}
