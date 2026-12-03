@@ -7407,7 +7407,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
       <span className="text-xs text-neutral-600">{label}{opts && opts.hint && <span className="ml-1 text-[10px] text-neutral-400">{opts.hint}</span>}</span>
       <div className="flex items-center gap-1">
         {opts && opts.readOnly ? (
-          <span className="w-24 rounded-lg border border-neutral-100 bg-neutral-50 px-2 py-1 text-right text-sm font-semibold tabular-nums text-neutral-700">{(product[field] ?? "") === "" ? "—" : product[field]}</span>
+          <span className="w-24 rounded-[7px] border border-neutral-100 bg-neutral-50 px-2 py-1 text-right text-sm font-semibold tabular-nums text-neutral-700">{(product[field] ?? "") === "" ? "—" : product[field]}</span>
         ) : (
           <input
             value={product[field] ?? opts?.defaultValue ?? ""}
@@ -7415,7 +7415,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
             onChange={(e) => onSetField && onSetField(field, e.target.value)}
             inputMode="decimal"
             placeholder="0"
-            className="w-24 rounded-lg border border-neutral-200 bg-white px-2 py-1 text-right text-sm font-semibold tabular-nums text-neutral-900 focus:border-neutral-400 focus:outline-none focus:ring-2 focus:ring-orange-200 disabled:bg-[#EDF0F4] disabled:text-[#959DAD] disabled:opacity-50"
+            className="w-24 rounded-[7px] border border-neutral-200 bg-white px-2 py-1 text-right text-sm font-semibold tabular-nums text-neutral-900 focus:border-neutral-400 focus:outline-none focus:ring-2 focus:ring-orange-200 disabled:bg-[#EDF0F4] disabled:text-[#959DAD] disabled:opacity-50"
           />
         )}
         <span className="w-2.5 text-xs text-neutral-400">{suffix || ""}</span>
@@ -7455,7 +7455,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
       {/* Шапка */}
       <div className="flex items-stretch gap-3.5 bg-white px-5 py-2 sm:px-8">
         <input ref={photoRef} type="file" accept="image/*" className="hidden" onChange={onPhoto} />
-        <div className="group relative aspect-[3/4] shrink-0 self-stretch cursor-pointer overflow-hidden rounded-[11px] border border-neutral-200 bg-neutral-50 shadow-sm" onClick={() => photoRef.current && photoRef.current.click()} title={product.image ? "Заменить фото" : "Добавить фото"}>
+        <div className="group relative aspect-[3/4] shrink-0 self-stretch cursor-pointer overflow-hidden rounded-[7px] border border-neutral-200 bg-neutral-50 shadow-sm" onClick={() => photoRef.current && photoRef.current.click()} title={product.image ? "Заменить фото" : "Добавить фото"}>
           {product.image
             ? <img src={product.image} alt="" className="absolute inset-0 h-full w-full object-cover" />
             : <div className="absolute inset-0 flex items-center justify-center text-neutral-300"><ImagePlus size={20} /></div>}
@@ -7555,7 +7555,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
 
       {/* Тело — дашборды */}
       <div className="flex-1 overflow-auto px-4 py-5 sm:px-6">
-        <div className="mx-auto flex max-w-6xl flex-col gap-5 lg:flex-row lg:items-start">
+        <div className="product-dashboard-layout mx-auto flex max-w-6xl flex-col gap-3 lg:flex-row lg:items-start">
 
           {/* Левая колонка — задачи товара (синхр. с разделом «Задачи») */}
           {dashboardVisible("tasks") && <aside className={"w-full space-y-3" + (rightDashboardsVisible ? " lg:w-[27rem] lg:shrink-0" : "")}>
@@ -7592,7 +7592,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                     onChange={(e) => setNewText(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && addTask()}
                     placeholder="Новая задача по товару…"
-                    className="min-w-0 flex-1 rounded-lg border border-neutral-200 px-2.5 py-1.5 text-sm focus:border-neutral-400 focus:outline-none focus:ring-2 focus:ring-orange-200"
+                    className="min-w-0 flex-1 rounded-[7px] border border-neutral-200 px-2.5 py-1.5 text-sm focus:border-neutral-400 focus:outline-none focus:ring-2 focus:ring-orange-200"
                   />
                   <button onClick={addTask} disabled={!newText.trim()} className="rounded-lg inline-flex shrink-0 items-center bg-neutral-900 p-2 text-white hover:bg-neutral-800 disabled:opacity-40" title="Добавить"><Plus size={15} /></button>
                 </div>
@@ -7601,7 +7601,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
           </aside>}
 
           {/* Правая часть — дашборды */}
-          {rightDashboardsVisible && <div className="min-w-0 flex-1 space-y-5">
+          {rightDashboardsVisible && <div className="flex min-w-0 flex-1 flex-col gap-3">
 
             {/* Юнит-экономика — раскрывающийся редактируемый дашборд */}
             {dashboardVisible("unit") && <section className="rounded-2xl border border-neutral-200 bg-white p-4">

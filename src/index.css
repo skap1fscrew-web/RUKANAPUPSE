@@ -89,12 +89,15 @@ body { margin: 0; }
 .product-detail-restyled {
   background: #EDF0F4 !important;
 }
+.product-dashboard-layout {
+  --product-dashboard-radius: 12px;
+}
 .product-detail-restyled section,
 .product-detail-restyled button.flex.h-full,
 .product-detail-restyled button.group.h-full {
   background: #fff !important;
   border-color: transparent !important;
-  border-radius: 22px;
+  border-radius: var(--product-dashboard-radius, 22px);
   box-shadow: none !important;
 }
 .product-detail-restyled h3,
