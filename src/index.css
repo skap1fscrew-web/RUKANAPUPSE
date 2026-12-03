@@ -12,6 +12,7 @@ body { margin: 0; }
   line-height: var(--product-identity-line-height);
 }
 .product-identity-code {
+  @apply tracking-tight;
   color: #A5AAB5;
   font-variant-numeric: tabular-nums;
 }
