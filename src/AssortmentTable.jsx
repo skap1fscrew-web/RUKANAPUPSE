@@ -7020,8 +7020,8 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
       </div>
 
       {/* Тело — дашборды */}
-      <div className="flex-1 overflow-auto px-4 py-5 sm:px-6">
-        <div className="product-dashboard-layout mx-auto flex max-w-6xl flex-col gap-3 lg:flex-row lg:items-start">
+      <div className="flex-1 overflow-auto px-4 py-[var(--product-dashboard-gap)] sm:px-6">
+        <div className="product-dashboard-layout mx-auto flex max-w-6xl flex-col gap-[var(--product-dashboard-gap)] lg:flex-row lg:items-start">
 
           {/* Левая колонка — задачи товара (синхр. с разделом «Задачи») */}
           {dashboardVisible("tasks") && <aside className={"w-full space-y-3" + (rightDashboardsVisible ? " lg:w-[27rem] lg:shrink-0" : "")}>
@@ -7067,7 +7067,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
           </aside>}
 
           {/* Правая часть — дашборды */}
-          {rightDashboardsVisible && <div className="flex min-w-0 flex-1 flex-col gap-3">
+          {rightDashboardsVisible && <div className="flex min-w-0 flex-1 flex-col gap-[var(--product-dashboard-gap)]">
 
             {/* Юнит-экономика — раскрывающийся редактируемый дашборд */}
             {dashboardVisible("unit") && <section className="rounded-2xl border border-neutral-200 bg-white p-4">
@@ -7205,7 +7205,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
             </section>}
 
             {/* Плитки дашбордов товара */}
-            {tileDashboardsVisible && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {tileDashboardsVisible && <div className="grid grid-cols-1 gap-[var(--product-dashboard-gap)] sm:grid-cols-2 lg:grid-cols-3">
               {dashboardVisible("promo") && <button ref={rnpPreviewRef} onClick={() => setFullBlock("promo")} className="group relative flex h-full flex-col rounded-2xl border border-neutral-200 bg-white p-4 text-left transition hover:border-orange-300 hover:shadow-sm">
                 <Maximize2 size={13} className="absolute right-3 top-3 text-[#959DAD] transition group-hover:text-[#636877]" />
                 <div className="flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wide text-neutral-400"><span className="h-2 w-2 rounded-full bg-orange-400" /> РНП</div>
@@ -10732,12 +10732,15 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const rub = (n) => Math.round(n).toLocaleString("ru-RU");
   const cellTxt = (t, v) => { if (!v) return ""; if (t.kind === "wbOrders") return rnpWbFmt(t, v.count); if (t.kind === "checkbox" || t.kind === "rangeTask") return t.kind === "checkbox" ? "✓" : ""; return v.cost > 0 ? (v.cost >= 10000 ? (Math.round(v.cost / 100) / 10).toLocaleString("ru-RU") + " т" : rub(v.cost)) : (v.count ? String(v.count) : ""); };
   // итого по дням (по показанным товарам)
-  const W_P = 300, W_F = showFund ? 80 : 0, W_L = 140, MIN_DAY_WIDTH = 75, HEADER_H = 36;
+  const W_P = singleProduct ? "clamp(190px, 19cqw, 300px)" : "300px";
+  const W_F = showFund ? 80 : 0, W_L = 140, MIN_DAY_WIDTH = singleProduct ? 40 : 75, HEADER_H = 36;
+  const metricsLeft = showFund ? `calc(${W_P} + ${W_F}px)` : W_P;
+  const minTableWidth = `calc(${W_P} + ${W_F + W_L + dayList.length * MIN_DAY_WIDTH}px)`;
   const stk = (left, w, bg, z = 3) => ({ position: "sticky", left, width: w, minWidth: w, maxWidth: w, background: bg, zIndex: z });
   const chip = "rounded-full border px-2.5 py-1 text-[11.5px] font-bold transition ";
   return (
     <div className={"rnp-groups-layout" + (!singleProduct && groupsOpen ? " rnp-groups-open" : "")}>
-    <div aria-label="Рабочая таблица РНП" className={"min-w-0 rounded-2xl border border-neutral-200 bg-white text-[#1E2023] " + (onClose ? "rnp-card-table" : "overflow-hidden")}
+    <div aria-label="Рабочая таблица РНП" className={"min-w-0 rounded-2xl border border-neutral-200 bg-white text-[#1E2023] " + (singleProduct ? "rnp-card-table" : "overflow-hidden")}
       onKeyDown={onClose ? (event) => {
         if (event.key === "Escape") {
           event.stopPropagation();
@@ -10831,11 +10834,11 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
       </div>
       {(
         <RnpTableScroll scrollRef={tableScrollRef} headerHeight={HEADER_H} maxHeight={singleProduct ? "calc(100vh / 0.8 - 230px)" : "calc(100vh / 0.8 - 190px)"}>
-          <table className="allplugs-rnp-table border-separate text-xs" style={{ borderSpacing: 0, tableLayout: "fixed", width: "100%", minWidth: W_P + W_F + W_L + dayList.length * MIN_DAY_WIDTH }}>
+          <table className="allplugs-rnp-table border-separate text-xs" style={{ borderSpacing: 0, tableLayout: "fixed", width: "100%", minWidth: minTableWidth }}>
             <colgroup><col style={{ width: W_P }} />{showFund && <col style={{ width: W_F }} />}<col style={{ width: W_L }} /><col span={dayList.length} /></colgroup>
             <thead>
               <tr>
-                {[["ТОВАР", 0, W_P], ...(showFund ? [["ФОНД", W_P, W_F]] : []), ["МЕТРИКИ", W_P + W_F, W_L]].map(([label, left, width]) => <th key={label} style={{ ...stk(left, width, "#F6F7F9", 5), top: 0, textAlign: "left", height: HEADER_H, padding: "4px 10px", color: "#646C7C", fontSize: 12, fontWeight: 600, borderBottom: "1px solid #CBCFD8" }}>{label}</th>)}
+                {[["ТОВАР", 0, W_P], ...(showFund ? [["ФОНД", W_P, W_F]] : []), ["МЕТРИКИ", metricsLeft, W_L]].map(([label, left, width]) => <th key={label} style={{ ...stk(left, width, "#F6F7F9", 5), top: 0, textAlign: "left", height: HEADER_H, padding: "4px 10px", color: "#646C7C", fontSize: 12, fontWeight: 600, borderBottom: "1px solid #CBCFD8" }}>{label}</th>)}
                 {dayList.map((d) => { const dt = new Date(d.key + "T00:00:00"); const tdy = d.key === todayISO; return <th key={d.key} style={{ position: "sticky", top: 0, zIndex: 4, background: tdy ? "#1E2023" : "#F6F7F9", height: HEADER_H, padding: "3px 0", borderLeft: tdy ? "1px solid #1E2023" : undefined, borderRight: tdy ? "1px solid #1E2023" : undefined, textAlign: "center", borderBottom: "1px solid #CBCFD8", color: tdy ? "#CBCFD8" : "#959DAD", fontWeight: 600 }}><div style={{ fontSize: 12, fontWeight: 800, color: tdy ? "#fff" : "#1E2023" }}>{dt.getDate()}</div><div style={{ fontSize: 11 }}>{dow[dt.getDay()]}</div></th>; })}
               </tr>
             </thead>
@@ -10895,7 +10898,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                         </td>
                       </>
                     )}
-                    <td title={t?.id === "logistics" ? (() => { const values = dayList.map(d => marketplace === "ym" ? ymDay(d.key)?.items?.[p.code]?.logistics : marketplace === "wb" ? wbDay(d.key)?.finance?.items?.[p.wb]?.average : stockHistory.scope === stockScope ? stockHistory.logisticsDays?.[d.key]?.items?.[p.code]?.average : null).filter(v=>v!=null).map(Number).filter(v => Number.isFinite(v) && v > 0); return values.length ? `Средняя логистика за период: ${Math.round(values.reduce((a, b) => a + b, 0) / values.length)} ₽ (${values.length} дн.)` : "Нет данных о логистике за период"; })() : t?.id === "redemptionForecast" ? (() => { const values = dayList.map(d => marketplace === "ym" ? ymDay(d.key)?.forecast?.[p.code]?.percent : marketplace === "wb" ? wbDay(d.key)?.forecast?.items?.[p.wb]?.percent : redemption.scope === redemptionScope ? redemption.days?.[d.key]?.items?.[p.code]?.percent : null).filter(v=>v!=null).map(Number).filter(v => Number.isFinite(v) && v >= 0); return values.length ? `Средний прогноз выкупа за период: ${Math.round(values.reduce((a, b) => a + b, 0) / values.length)}% (${values.length} дн.)` : "Нет прогноза выкупа за период"; })() : undefined} style={{ ...stk(W_P + W_F, W_L, "#fff", 2), padding: 0, fontWeight: 400, color: "#1E2023", fontSize: 12, whiteSpace: "nowrap", borderRight: "1px solid #E0E3EA", borderBottom: "1px solid #E0E3EA" }}>{t ? ((t.kind === "twoRow" || t.kind === "rangeTask") ? <button onClick={() => onOpenDB && onOpenDB(p.id, t)} title="Все записи по строке" className="h-full w-full px-3 text-left font-normal hover:bg-neutral-50 hover:text-neutral-900">{t.label}</button> : <span className="px-2.5">{t.label}</span>) : ""}</td>
+                    <td title={t?.id === "logistics" ? (() => { const values = dayList.map(d => marketplace === "ym" ? ymDay(d.key)?.items?.[p.code]?.logistics : marketplace === "wb" ? wbDay(d.key)?.finance?.items?.[p.wb]?.average : stockHistory.scope === stockScope ? stockHistory.logisticsDays?.[d.key]?.items?.[p.code]?.average : null).filter(v=>v!=null).map(Number).filter(v => Number.isFinite(v) && v > 0); return values.length ? `Средняя логистика за период: ${Math.round(values.reduce((a, b) => a + b, 0) / values.length)} ₽ (${values.length} дн.)` : "Нет данных о логистике за период"; })() : t?.id === "redemptionForecast" ? (() => { const values = dayList.map(d => marketplace === "ym" ? ymDay(d.key)?.forecast?.[p.code]?.percent : marketplace === "wb" ? wbDay(d.key)?.forecast?.items?.[p.wb]?.percent : redemption.scope === redemptionScope ? redemption.days?.[d.key]?.items?.[p.code]?.percent : null).filter(v=>v!=null).map(Number).filter(v => Number.isFinite(v) && v >= 0); return values.length ? `Средний прогноз выкупа за период: ${Math.round(values.reduce((a, b) => a + b, 0) / values.length)}% (${values.length} дн.)` : "Нет прогноза выкупа за период"; })() : undefined} style={{ ...stk(metricsLeft, W_L, "#fff", 2), padding: 0, fontWeight: 400, color: "#1E2023", fontSize: 12, whiteSpace: "nowrap", borderRight: "1px solid #E0E3EA", borderBottom: "1px solid #E0E3EA" }}>{t ? ((t.kind === "twoRow" || t.kind === "rangeTask") ? <button onClick={() => onOpenDB && onOpenDB(p.id, t)} title="Все записи по строке" className="h-full w-full px-3 text-left font-normal hover:bg-neutral-50 hover:text-neutral-900">{t.label}</button> : <span className="px-2.5">{t.label}</span>) : ""}</td>
                     {t ? dayList.map((d) => {
                       if(marketplace==="ym"&&RNP_OV_DEFAULT_ROWS.includes(t.id)&&t.id!=="inventoryCost"){
                         const day=ymDay(d.key),item=day?.items?.[p.code],known=day?.complete;let value=null,uncertain=false,title="",percent=["priceDisc","drr","roiForecast","adCtr","redemptionForecast"].includes(t.id),approx=false;

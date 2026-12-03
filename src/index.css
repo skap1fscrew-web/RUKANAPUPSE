@@ -87,6 +87,7 @@ body { margin: 0; }
   color: #104D3B !important;
 }
 .product-detail-restyled {
+  --product-dashboard-gap: 1.25rem;
   background: #EDF0F4 !important;
 }
 .product-dashboard-layout {
@@ -220,6 +221,11 @@ body { margin: 0; }
 }
 
 .rnp-scroll-frame { position: relative; }
+.rnp-card-table { container-type: inline-size; }
+.rnp-card-table .allplugs-rnp-table tbody td { overflow-wrap: anywhere; }
+@container (max-width: 520px) {
+  .rnp-card-table .allplugs-rnp-table :is(th, td) { left: auto !important; }
+}
 .rnp-card-table .rnp-scroll-frame {
   overflow: hidden;
   border-radius: 0 0 calc(1rem - 1px) calc(1rem - 1px);
