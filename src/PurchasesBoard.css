@@ -85,8 +85,11 @@
 }
 
 .purchase-lines thead th {
+  height: 36px;
+  padding-block: 3px;
   background-color: var(--purchase-heading-fill);
   font-size: 12px;
+  line-height: 1rem;
   overflow-wrap: anywhere;
 }
 
