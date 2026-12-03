@@ -44,11 +44,14 @@ export function validCustomGroup(value) {
     && Number.isFinite(value.limit);
 }
 
-export function makeRnpGroups(products, metrics, marketplace, custom) {
+export const RNP_ABC_PREFIX = 'rnpAbc:';
+export const rnpAbcKey = (marketplace, productId) => RNP_ABC_PREFIX + marketplace + ':' + productId;
+
+export function makeRnpGroups(products, metrics, marketplace, custom, abcSettings = {}) {
   const all = {id: 'all', label: 'Все товары', icon: 'all', rule: 'По фильтрам таблицы', ids: products.map(p => p.id), reasons: new Map()};
   const linked = products.filter(p => metrics.get(p.id)?.linked);
   const definitions = [
-    {id: 'abc', label: 'Категория A', section: 'Приоритет', icon: 'abc', rule: 'Категория A в карточке товара', value: p => p.abc || null, match: value => value === 'A', reason: () => 'ABC · категория A'},
+    {id: 'abc', label: 'Категория A', section: 'Приоритет', icon: 'abc', rule: 'Категория A на выбранной площадке', value: p => abcSettings[rnpAbcKey(marketplace, p.id)] || null, match: value => value === 'A', reason: () => 'ABC · категория A'},
     {id: 'stock', label: 'Большой остаток', icon: 'stock', rule: 'Топ-10 · наш склад + склад площадки', metric: 'stock', match: n => n > 0, order: -1, max: 10},
     {id: 'roi', label: 'Низкий ROI', icon: 'roi', rule: 'Прогноз ниже 20%', metric: 'roi', match: n => n < 20, order: 1},
     {id: 'overstock', label: 'Долгий запас', icon: 'cover', rule: 'Больше 60 дней по заказам за 7 дней', metric: 'cover', value: (_, m) => m.units === 0 ? 0 : m.cover, match: n => n > 60, order: -1},

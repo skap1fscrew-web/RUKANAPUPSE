@@ -1,6 +1,6 @@
 import RnpTableScroll from './RnpTableScroll';
 import RnpProductGroups from './RnpProductGroups';
-import {groupMetrics, makeRnpGroups, shiftRnpDay, unchangedPriceDays, validCustomGroup} from './lib/rnpGroups';
+import {groupMetrics, makeRnpGroups, RNP_ABC_PREFIX, rnpAbcKey, shiftRnpDay, unchangedPriceDays, validCustomGroup} from './lib/rnpGroups';
 import {OWN_WAREHOUSES, scopedMsStock, cardStockSources} from './lib/projectStock';
 import {ProductStockDetails, ProductStockPreview} from './ProductStock';
 import {ProductSalesDynamicsDetails, ProductSalesDynamicsPreview, useProductSalesHistory} from './ProductSalesDynamics';
@@ -71,13 +71,12 @@ const FROZEN = [
 // Колонки списка «Товары», которые можно двигать / менять ширину / фильтровать.
 const DCOL = {
   product: { label: "Товар", w: 380, filter: "text", field: "name" },
-  abc: { label: "ABC", w: 90, filter: null, field: "abc" },
   wb: { label: "Артикул", w: 120, filter: "text", field: "wb" },
   subject: { label: "Предмет", w: 130, filter: "text", field: "subject" },
   status: { label: "Статус", w: 130, filter: "status", field: "status" },
   del: { label: "Удалить", w: 70, filter: null, field: null },
 };
-const DCOL_ORDER = ["product", "abc", "subject", "wb", "status", "del"];
+const DCOL_ORDER = ["product", "subject", "wb", "status", "del"];
 const DCOL_ORDER_OLD = ["image", "code", "wb", "subject", "name", "status"]; // прежний порядок по умолчанию
 const ABC_CATEGORIES = ["A", "B", "C"];
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
@@ -856,7 +855,6 @@ const normalizeProduct = (p) => {
   return {
     image: null, code: "", wb: "", subject: "", name: "", status: "", cost: "",
     ...p,
-    abc: p?.abc === "A+" ? "A" : p?.abc,
     purchase: p?.purchase || { link: "", param: "", priceCny: "", weightG: "", qty: "" },
     id: p?.id || uid(),
     external: undefined,
@@ -1059,6 +1057,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const [purchases, setPurchases] = useState([]);
   const [purchaseBatches, setPurchaseBatches] = useState([]); // блок «Закупки» — партии [{id,name,status,cny,usd,cargo,items:[{id,productId,priceCny,qty}]}]
   const [batchArchive, setBatchArchive] = useState({});
+  const [rnpAbc, setRnpAbc] = useState({});
   const [archiveSaving, setArchiveSaving] = useState(false);
   const workingPurchaseBatches = useMemo(() => purchaseBatches.filter((batch) => !batchArchive[batch.id]), [purchaseBatches, batchArchive]);
   const archivedPurchaseBatches = useMemo(() => purchaseBatches
@@ -1125,7 +1124,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const [statusFilter, setStatusFilter] = useState([]); // выбранные статусы (мультивыбор); пусто = все
   const [statusFilterOpen, setStatusFilterOpen] = useState(false);
   // настраиваемые колонки списка «Товары»: порядок, ширина, фильтры (per-device, localStorage)
-  const [colOrder, setColOrder] = useState(() => { const s = lsGet("rnp.listOrder", null); const base = DCOL_ORDER.slice(); if (Array.isArray(s) && JSON.stringify(s) !== JSON.stringify(DCOL_ORDER_OLD)) { const r = [...new Set(s.map((x) => ["image", "code", "name"].includes(x) ? "product" : x).filter((x) => DCOL[x]))]; base.forEach((x) => { if (!r.includes(x)) { if (x === "abc") r.splice(r.indexOf("product") + 1, 0, x); else r.push(x); } }); return r; } return base; });
+  const [colOrder, setColOrder] = useState(() => { const s = lsGet("rnp.listOrder", null); const base = DCOL_ORDER.slice(); if (Array.isArray(s) && JSON.stringify(s) !== JSON.stringify(DCOL_ORDER_OLD)) { const r = [...new Set(s.map((x) => ["image", "code", "name"].includes(x) ? "product" : x).filter((x) => DCOL[x]))]; base.forEach((x) => { if (!r.includes(x)) r.push(x); }); return r; } return base; });
   const [colW, setColW] = useState(() => lsGet("rnp.listWidths", {}));
   const [colFilters, setColFilters] = useState(() => lsGet("rnp.listFilters", {}));
   const [hiddenProductCols, setHiddenProductCols] = useState(() => lsGet("rnp.listHidden", {}));
@@ -1362,6 +1361,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         setBatchArchive(Object.fromEntries(Object.entries(settings)
           .filter(([key, value]) => key.startsWith(BATCH_ARCHIVE_PREFIX) && typeof value === "string")
           .map(([key, value]) => [key.slice(BATCH_ARCHIVE_PREFIX.length), value])));
+        setRnpAbc(Object.fromEntries(Object.entries(settings).filter(([key]) => key.startsWith(RNP_ABC_PREFIX))));
         // Задачи: из таблицы jobs, если там есть строки; иначе фолбэк на старый блоб settings.jobs (до миграции).
         const loadedJobs = (Array.isArray(jobRows) && jobRows.length) ? jobRows : (Array.isArray(settings.jobs) ? settings.jobs : []);
         syncedJobsRef.current = {}; loadedJobs.forEach((j) => { if (j && j.id) syncedJobsRef.current[j.id] = JSON.stringify(j); });
@@ -1715,6 +1715,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         else if (key.startsWith(BATCH_ARCHIVE_PREFIX) && typeof value === "string") {
           setBatchArchive((current) => ({ ...current, [key.slice(BATCH_ARCHIVE_PREFIX.length)]: value }));
         }
+        else if (key.startsWith(RNP_ABC_PREFIX)) setRnpAbc((current) => ({ ...current, [key]: value }));
         else if (key === "bloggerDB") setBloggerDB(value);
         else if (key === "razdachDB") setRazdachDB(value);
         else if (key === "defaultTasks") setDefaultTasks(value || []);
@@ -1901,6 +1902,20 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const restoreFunction = (id) => setDuties((d0) => ({ ...d0, functions: d0.functions.map((f) => { if (f.id !== id) return f; const { deletedAt, deletedBy, ...rest } = f; return { ...rest, areaId: d0.areas.some((a) => a.id === rest.areaId) ? rest.areaId : null }; }) }));
   const purgeFunctions = (ids) => setDuties((d0) => ({ ...d0, functions: d0.functions.filter((f) => !ids.includes(f.id)) }));
   const openTrash = (sec) => { setTrashSec(sec); setTrashOpen(true); };
+  const saveRnpAbc = async (marketplace, id, category) => {
+    const key = rnpAbcKey(marketplace, id);
+    try {
+      // У каждой пары площадка–товар своя запись, независимая от сохранения карточки.
+      const { error } = await upsertSetting(key, category);
+      if (error) throw error;
+      syncedRef.current.settings[key] = stableJson(category);
+      setRnpAbc((current) => ({ ...current, [key]: category }));
+    } catch (error) {
+      console.error("[РНП] не удалось сохранить категорию ABC", error);
+      setToast({ text: "Не удалось сохранить категорию ABC", showPurchases: false });
+    }
+  };
+  const setRnpAbcForMarket = loaded && serverReadOnly === false ? saveRnpAbc : undefined;
   const canChangeBatchArchive = loaded && serverReadOnly === false && !archiveSaving;
   const setBatchArchived = async (id, archived) => {
     const batch = purchaseBatches.find((item) => item.id === id);
@@ -2909,14 +2924,6 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                             </div>
                           </td>
                         );
-                        if (f.id === "abc") return (
-                          <td key="abc" style={base} className="px-2">
-                            <select aria-label="ABC товара" value={p.abc || ""} onChange={(e) => updateProduct(p.id, "abc", e.target.value)} className="h-8 w-full cursor-pointer rounded-lg border-0 bg-[#EDF0F4] px-2 text-xs font-semibold text-[#636877]">
-                              <option value="">—</option>
-                              {ABC_CATEGORIES.map((value) => <option key={value} value={value}>{value}</option>)}
-                            </select>
-                          </td>
-                        );
                         if (f.id === "image")
                           return (
                             <td key="img" style={base}>
@@ -3198,7 +3205,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         )}
 
         {activeTab === "summary" && <SummaryTab project={project} ozAccount={ozCfg?.clientId} products={products} wbOrders={wbOrders} way={wbWay} wayLoading={wayLoading} wayMsg={wayMsg} onRefreshWay={fetchWbWay} oz={ozData} ozAd={ozAd} ozReady={!!(ozCfg && ozCfg.clientId && ozCfg.apiKey)} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} />}
-        {activeTab === "rnp" && <RnpOverview ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} wbOrdersMeta={wbOrdersMeta} wbOrdSumMeta={wbOrdSumMeta} purchaseBatches={purchaseBatches} onOpen={(id, options) => { setCardUnitOpen(!!options?.unit); setCardModal(id); }} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} onSetAbc={(pid, category) => updateProduct(pid, "abc", category)} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
+        {activeTab === "rnp" && <RnpOverview ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} wbOrdersMeta={wbOrdersMeta} wbOrdSumMeta={wbOrdSumMeta} purchaseBatches={purchaseBatches} onOpen={(id, options) => { setCardUnitOpen(!!options?.unit); setCardModal(id); }} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} abcSettings={rnpAbc} onSetAbc={setRnpAbcForMarket} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
 
         {activeTab === "strategy" && blockEl("strategy")}
 
@@ -3331,7 +3338,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           <CardTasksModal
             key={cp.id + ":" + cardUnitOpen}
             initialUnitOpen={cardUnitOpen}
-            renderRnp={(onClose) => (<RnpOverview singleProduct onClose={onClose} ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={[withConst(cp)]} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={() => {}} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} onSetAbc={(pid, category) => updateProduct(pid, "abc", category)} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />)}
+            renderRnp={(onClose) => (<RnpOverview singleProduct onClose={onClose} ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={[withConst(cp)]} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={() => {}} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} abcSettings={rnpAbc} onSetAbc={setRnpAbcForMarket} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />)}
             onCloseExpanded={() => setCardCalculator(null)}
             project={project}
             msData={msData} msReady={!!(msCfg && msCfg.token)} msLoading={msLoading} onFetchMs={() => { fetchMs(); }} ozStockData={ozData} wbWayData={wbWay}
@@ -3433,7 +3440,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         <div className="fixed left-1/2 bottom-6 z-[90] flex -translate-x-1/2 items-center gap-2.5 rounded-xl bg-neutral-900 px-4 py-2.5 text-sm text-white shadow-xl">
           <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-teal-500"><Check size={13} strokeWidth={3} /></span>
           <span>{toast.text}</span>
-          <button onClick={() => { setToast(null); setActiveTab("purchases"); }} className="ml-1 shrink-0 font-semibold text-sky-300 hover:underline">Открыть закупки</button>
+          {toast.showPurchases !== false && <button onClick={() => { setToast(null); setActiveTab("purchases"); }} className="ml-1 shrink-0 font-semibold text-sky-300 hover:underline">Открыть закупки</button>}
         </div>
       )}
 
@@ -6524,42 +6531,6 @@ function ProductAbcOptions({ category, onSelect }) {
   ));
 }
 
-function ProductAbcPicker({ value, onChange }) {
-  const pickerRef = useRef(null);
-  const triggerRef = useRef(null);
-  const category = abcCategory(value);
-  useEffect(() => {
-    const closeOutside = (event) => {
-      const picker = pickerRef.current;
-      if (picker?.open && !picker.contains(event.target)) picker.open = false;
-    };
-    document.addEventListener("pointerdown", closeOutside);
-    return () => document.removeEventListener("pointerdown", closeOutside);
-  }, []);
-
-  const close = () => {
-    pickerRef.current.open = false;
-    triggerRef.current.focus();
-  };
-  return (
-    <details ref={pickerRef} className="group sm:relative" onKeyDown={(event) => {
-      if (event.key === "Escape" && pickerRef.current.open) {
-        event.stopPropagation();
-        close();
-      }
-    }}>
-      <summary ref={triggerRef} aria-label={abcLabel(category)}
-        className={PRODUCT_CARD_PILL + " cursor-pointer list-none [&::-webkit-details-marker]:hidden " + abcTone(category)}>
-        {category ? "ABC · " + category : "ABC"}
-        <ChevronDown size={12} className="opacity-60 transition-transform group-open:rotate-180" aria-hidden="true" />
-      </summary>
-      <div role="group" aria-label="Категории ABC" className={"absolute left-0 top-full z-30 mt-1.5 " + ABC_MENU_STYLE}>
-        <ProductAbcOptions category={category} onSelect={option => { close(); onChange(option); }} />
-      </div>
-    </details>
-  );
-}
-
 function RnpProductAbcMenu({ anchor, category, onClose, onSelect }) {
   const panelRef = useRef(null);
   useLayoutEffect(() => {
@@ -7038,7 +7009,6 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
             className="product-identity-name -ml-1.5 h-[var(--product-identity-line-height)] w-full max-w-2xl rounded-lg border-0 px-1.5 py-0 tracking-tight hover:bg-neutral-100 focus:outline-none focus:ring-2 focus:ring-orange-200"
           />
           <div className="relative mt-[.25em] flex flex-wrap items-start gap-2">
-            <ProductAbcPicker value={product.abc} onChange={(category) => onSetField("abc", category)} />
             <div className="sm:relative">
               <button type="button" aria-expanded={statusOpen} onClick={() => setStatusOpen((v) => !v)} className={PRODUCT_CARD_PILL} style={curStatus ? { background: curStatus.color + "1f", color: curStatus.color } : { background: "#f1f1f3", color: "#9a9a9a" }}>
                 {curStatus ? curStatus.name : "Без статуса"}
@@ -10548,7 +10518,7 @@ function RnpProductImage({ src, onOpen }) {
 
 const RNP_PRODUCT_ACTION = "flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition";
 
-function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, wbOrdersMeta = {}, wbOrdSumMeta = {}, purchaseBatches = [], onOpen, onOpenCalculator, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds, onSetAbc, onClose }) {
+function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, wbOrdersMeta = {}, wbOrdSumMeta = {}, purchaseBatches = [], onOpen, onOpenCalculator, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds, abcSettings, onSetAbc, onClose }) {
   const [marketplace, setMarketplace] = useState(() => ((project === "droprise" ? ["wb","ozon","ym"] : ["wb","ozon"]).includes(lsGet(project + ":rnp.marketplace", "wb")) ? lsGet(project + ":rnp.marketplace", "wb") : "wb"));
   useEffect(() => lsSet(project + ":rnp.marketplace", marketplace), [project, marketplace]);
   useLayoutEffect(()=>{if(project!=="droprise"&&marketplace==="ym")setMarketplace("wb");},[project,marketplace]);
@@ -10557,6 +10527,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const switchMarketplace = (id) => {
     const el = tableScrollRef.current;
     if (el) savedScrollRef.current = { top: el.scrollTop, left: el.scrollLeft };
+    setAbcMenu(null);
     setMarketplace(id);
   };
   useLayoutEffect(() => { const el = tableScrollRef.current; if (el) { el.scrollTop = savedScrollRef.current.top; el.scrollLeft = savedScrollRef.current.left; } }, [marketplace]);
@@ -10781,7 +10752,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
       analyses.set(product.id, {linked, ...groupMetrics({own, marketplaceStock, orders, sums, spend, roi: roiItems?.[code]?.roi, age})});
     }
   }
-  const groups = singleProduct ? [] : makeRnpGroups(filteredProducts, analyses, marketplace, customGroup);
+  const groups = singleProduct ? [] : makeRnpGroups(filteredProducts, analyses, marketplace, customGroup, abcSettings);
   const activeGroup = groups.find(group => group.id === groupSelections[groupScope]) || groups[0];
   const grouping = activeGroup && activeGroup.id !== "all";
   const productsById = grouping ? new Map(filteredProducts.map(product => [product.id, product])) : null;
@@ -10930,7 +10901,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
             <tbody>
               {grouping && !list.length && <tr><td colSpan={dayList.length + (showFund ? 3 : 2)}><div className="sticky left-0 max-w-[360px] px-4 py-8 text-[#636877]">{activeGroup.unavailable || (activeGroup.unknown ? "По доступным данным совпадений пока нет" : "По этому условию товаров нет")}</div></td></tr>}
               {list.map((p) => {
-                const category = abcCategory(p.abc);
+                const category = abcCategory(abcSettings[rnpAbcKey(marketplace, p.id)]);
                 const b = rnpBudget(p); const pct = b.allocated > 0 ? Math.min(100, Math.round(b.spent / b.allocated * 100)) : 0; const bar = pct < 70 ? "#16a34a" : pct < 95 ? "#f59e0b" : "#dc2626";
                 const trs = shownTasks.length ? shownTasks : [null];
                 return trs.map((t, ti) => (
@@ -10957,14 +10928,14 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                                 <span title={p.name || undefined} className="product-identity-name line-clamp-2">{p.name || "Без названия"}</span>
                               </button>
                               <div className="product-identity-details flex items-center gap-1.5">
-                                {onSetAbc && <button type="button" aria-label={abcLabel(category)} title={abcLabel(category)} aria-expanded={abcMenuProduct?.id === p.id}
+                                <button type="button" disabled={!onSetAbc} aria-label={abcLabel(category)} title={abcLabel(category)} aria-expanded={abcMenuProduct?.id === p.id}
                                   onClick={event => {
                                     const anchor = event.currentTarget;
                                     setAbcMenu(current => current?.anchor === anchor ? null : { productId: p.id, anchor });
                                   }}
                                   className={RNP_PRODUCT_ACTION + " font-bold leading-none hover:brightness-95 " + (category ? "text-xs " : "text-[9px] ") + abcTone(category)}>
                                   {category || "ABC"}
-                                </button>}
+                                </button>
                                 <button onClick={() => setFocusId(f => f === p.id ? null : p.id)} aria-label={focusId === p.id ? "Выйти из фокуса" : "Фокус на этом товаре"} aria-pressed={focusId === p.id} title={focusId === p.id ? "Выйти из фокуса" : "Фокус на этом товаре"} className={RNP_PRODUCT_ACTION + " " + (focusId === p.id ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]")}><Focus size={14} /></button>
                                 <button onClick={(event) => onOpenCalculator?.(p.id, event.currentTarget, marketplace)} aria-label={marketplace === "ym" ? "Калькулятор Яндекс Маркета" : marketplace === "ozon" ? "Калькулятор Ozon" : "Калькулятор Wildberries"} title={marketplace === "ym" ? "Калькулятор Яндекс Маркета" : marketplace === "ozon" ? "Калькулятор Ozon" : "Калькулятор Wildberries"} className={RNP_PRODUCT_ACTION + " bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]"}><Calculator size={14} /></button>
                               </div>
@@ -11139,8 +11110,8 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
       )}
     </div>
     {!singleProduct && groupsOpen && <RnpProductGroups key={project} groups={groups} filters={groupFilters} selected={activeGroup.id} marketplace={marketplaceLabel} date={groupDateLabel} custom={customGroup} onSelect={chooseGroup} onClose={toggleGroups} onSave={saveGroup}/>}
-    {abcMenuProduct && onSetAbc && <RnpProductAbcMenu anchor={abcMenu.anchor} category={abcCategory(abcMenuProduct.abc)}
-      onClose={closeAbcMenu} onSelect={option => onSetAbc(abcMenuProduct.id, option)} />}
+    {abcMenuProduct && onSetAbc && <RnpProductAbcMenu anchor={abcMenu.anchor} category={abcCategory(abcSettings[rnpAbcKey(marketplace, abcMenuProduct.id)])}
+      onClose={closeAbcMenu} onSelect={option => onSetAbc(marketplace, abcMenuProduct.id, option)} />}
     </div>
   );
 }
