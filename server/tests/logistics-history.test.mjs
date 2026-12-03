@@ -8,17 +8,17 @@ test('Проверенный ноябрьский расчёт не меняет
  const b=summarizeLogistics(rows,{'1':'05522'}).items['05522'];
  assert.equal(b.expenseCents,18238);assert.equal(b.units,2);assert.equal(b.average,91.19);
 });
-test('05532 21 октября: 201,45 / 2 перевезённые единицы, возврат выручки не меняет делитель',()=>{
- const rows=[posting(1,'a',[service(32,'-104'),service(17,'-10'),service(29,'-8.35')]),posting(2,'b',[service(32,'-72'),service(29,'-7.10')]),posting(3,'returned',[],'-7500'),{accrual_id:4,unit_number:'packed',item_fees:{fees:[{sku:1,quantity:1,fees:[service(38,'-10'),service(39,'-20')]}]}}];
+test('05532: логистика невыкупа входит в расходы, но не увеличивает продажи',()=>{
+ const rows=[posting(1,'a',[service(32,'-104'),service(17,'-10'),service(29,'-8.35')]),posting(2,'b',[service(32,'-72'),service(29,'-7.10')],null),posting(3,'returned',[],'-7500'),{accrual_id:4,unit_number:'packed',item_fees:{fees:[{sku:1,quantity:1,fees:[service(38,'-10'),service(39,'-20')]}]}}];
  const b=summarizeLogistics(rows,{'1':'05532'}).items['05532'];
- assert.equal(b.expenseCents,20145);assert.equal(b.units,2);assert.equal(b.soldUnits,2);assert.equal(b.returnedUnits,1);assert.equal(b.average,100.73);
+ assert.equal(b.expenseCents,20145);assert.equal(b.units,2);assert.equal(b.soldUnits,1);assert.equal(b.returnedUnits,1);assert.equal(b.average,201.45);
 });
 test('Корректировка расхода не создаёт продажи',()=>{
  const b=summarizeLogistics([posting(1,'a',[service(32,'-100')]),posting(2,'a',[service(32,'20')],null)],{'1':'01'}).items['01'];
  assert.equal(b.expenseCents,8000);assert.equal(b.units,1);assert.equal(b.average,80);
 });
 test('Обратная перевозка учитывается и без продаж',()=>{
- const b=summarizeLogistics([posting(1,'a',[service(59,'-100')],null)],{'1':'01'}).items['01'];assert.equal(b.average,100);assert.equal(b.units,1);
+ const b=summarizeLogistics([posting(1,'a',[service(59,'-100')],null)],{'1':'01'}).items['01'];assert.equal(b.average,null);assert.equal(b.expenseCents,10000);assert.equal(b.units,1);
 });
 test('Повтор начисления отклоняется',()=>{const row=posting(1,'a',[service(32,'-100')]);assert.throws(()=>summarizeLogistics([row,row],{'1':'01'}),/DUPLICATE/);});
 test('Денежные суммы складываются в копейках',()=>{assert.equal(moneyCents(money('-0.29')),-29);assert.throws(()=>moneyCents(money('1.001')),/AMOUNT/);});

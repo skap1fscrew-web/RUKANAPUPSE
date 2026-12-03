@@ -1,3 +1,4 @@
+import {logisticsPerSale} from './logistics-history.mjs';
 import {historyDay} from './history-policy.mjs';
 import {priceHistoryView} from './price-history.mjs';
 const shift=(day,n)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
@@ -6,8 +7,10 @@ const numeric=value=>value!==null&&value!==undefined&&value!==''&&Number.isFinit
 export function calculatorContext({code,today,orders={},advertising={},logistics=[],buyers=[],cost=null,prices=[],accountId}) {
  const from=shift(today,-14),to=shift(today,-1),days=Array.from({length:14},(_,i)=>shift(from,i));
  let expenseCents=0,units=0,logisticsDays=0,sellerSum=0,buyerSum=0,sppDays=0,adSpend=0,orderSum=0,adDays=0;
- for(const row of logistics)if(days.includes(row.day)&&row.item?.units>0&&numeric(row.item.expenseCents)){
-  expenseCents+=Number(row.item.expenseCents);units+=Number(row.item.units);logisticsDays++;
+ for(const row of logistics){
+  const item=logisticsPerSale(row.item);
+  if(!days.includes(row.day)||!item)continue;
+  expenseCents+=item.expenseCents;units+=item.soldUnits;logisticsDays++;
  }
  const buyerDays=new Map(buyers.filter(row=>String(row.payload?.accountId)===String(accountId)&&accountId!=null).map(row=>[row.key.slice(11),row.payload]));
  for(const day of days){
