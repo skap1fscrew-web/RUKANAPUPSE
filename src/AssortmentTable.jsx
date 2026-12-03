@@ -78,7 +78,7 @@ const DCOL = {
 };
 const DCOL_ORDER = ["product", "abc", "subject", "wb", "status", "del"];
 const DCOL_ORDER_OLD = ["image", "code", "wb", "subject", "name", "status"]; // прежний порядок по умолчанию
-const ABC_CATEGORIES = ["A+", "A", "B", "C"];
+const ABC_CATEGORIES = ["A", "B", "C"];
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
@@ -855,6 +855,7 @@ const normalizeProduct = (p) => {
   return {
     image: null, code: "", wb: "", subject: "", name: "", status: "", cost: "",
     ...p,
+    abc: p?.abc === "A+" ? "A" : p?.abc,
     purchase: p?.purchase || { link: "", param: "", priceCny: "", weightG: "", qty: "" },
     id: p?.id || uid(),
     external: undefined,
@@ -6505,11 +6506,13 @@ function PromoDayEditor({ product, dkey, wbOrders = {}, onSetCell, onSetFlag, on
   );
 }
 
+const PRODUCT_CARD_PILL = "flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[13px] font-semibold leading-none transition hover:brightness-95";
+
 function ProductAbcPicker({ value, onChange }) {
   const pickerRef = useRef(null);
   const triggerRef = useRef(null);
   const category = ABC_CATEGORIES.includes(value) ? value : "";
-  const tone = category === "A+" || category === "A" ? "bg-[#EEE8FA] text-[#5B3AA6]"
+  const tone = category === "A" ? "bg-[#EEE8FA] text-[#5B3AA6]"
     : category === "B" ? "bg-[#E7EEF9] text-[#315785]" : "bg-[#F1F3F6] text-[#636877]";
   useEffect(() => {
     const closeOutside = (event) => {
@@ -6532,7 +6535,7 @@ function ProductAbcPicker({ value, onChange }) {
       }
     }}>
       <summary ref={triggerRef} aria-label={category ? "Категория ABC: " + category : "Категория ABC"}
-        className={"flex h-[26px] cursor-pointer list-none items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold transition hover:brightness-95 [&::-webkit-details-marker]:hidden " + tone}>
+        className={PRODUCT_CARD_PILL + " cursor-pointer list-none [&::-webkit-details-marker]:hidden " + tone}>
         {category ? "ABC · " + category : "ABC"}
         <ChevronDown size={12} className="opacity-60 transition-transform group-open:rotate-180" aria-hidden="true" />
       </summary>
@@ -6964,9 +6967,10 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
             placeholder="Название товара"
             className="product-identity-name -ml-1.5 h-[var(--product-identity-line-height)] w-full max-w-2xl rounded-lg border-0 px-1.5 py-0 tracking-tight hover:bg-neutral-100 focus:outline-none focus:ring-2 focus:ring-orange-200"
           />
-          <div className="product-identity-details relative flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <button onClick={() => setStatusOpen((v) => !v)} className="inline-flex h-[26px] items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold transition hover:brightness-95" style={curStatus ? { background: curStatus.color + "1f", color: curStatus.color } : { background: "#f1f1f3", color: "#9a9a9a" }}>
+          <div className="relative mt-[.25em] flex flex-wrap items-start gap-2">
+            <ProductAbcPicker value={product.abc} onChange={(category) => onSetField("abc", category)} />
+            <div className="sm:relative">
+              <button type="button" aria-expanded={statusOpen} onClick={() => setStatusOpen((v) => !v)} className={PRODUCT_CARD_PILL} style={curStatus ? { background: curStatus.color + "1f", color: curStatus.color } : { background: "#f1f1f3", color: "#9a9a9a" }}>
                 {curStatus ? curStatus.name : "Без статуса"}
                 <ChevronDown size={12} className="opacity-60" />
               </button>
@@ -6990,7 +6994,6 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                 </>
               )}
             </div>
-            <ProductAbcPicker value={product.abc} onChange={(category) => onSetField("abc", category)} />
           </div>
         </div>
         {(() => {
