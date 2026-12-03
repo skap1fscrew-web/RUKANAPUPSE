@@ -4605,12 +4605,14 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
                     <div className="flex items-center gap-2">
                       <div className="flex aspect-[3/4] w-[42px] shrink-0 items-center justify-center overflow-hidden rounded-[7px] bg-[#EEF0F4] text-neutral-300">{p.image ? <img src={p.image} alt="" className="h-full w-full object-cover" /> : <ImagePlus size={14} />}</div>
                       <div className="min-w-0">
-                        <div className="purchase-secondary flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-                          <span className="purchase-product-code">{p.code || "—"}</span>
-                          {p.subject && <span className="min-w-0 truncate" title={p.subject}>{p.subject}</span>}
-                          {p.purchase?.link && <a href={p.purchase.link} target="_blank" rel="noreferrer" aria-label={`Ссылка поставщика для ${productLabel}`} className="inline-flex items-center gap-1 whitespace-nowrap text-blue-600 hover:underline">Ссылка <ExternalLink size={10} aria-hidden="true" /></a>}
-                        </div>
+                        <div className="purchase-secondary purchase-product-code">{p.code || "—"}</div>
                         <button type="button" onClick={() => onOpenCard && onOpenCard(it.productId)} title={p.name || "Открыть карточку товара"} className="purchase-product-name mt-0.5 block max-w-full text-left hover:underline">{p.name || "Без названия"}</button>
+                        {(p.subject || p.purchase?.link) && (
+                          <div className="purchase-secondary mt-0.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                            {p.subject && <span className="min-w-0 truncate" title={p.subject}>{p.subject}</span>}
+                            {p.purchase?.link && <a href={p.purchase.link} target="_blank" rel="noreferrer" aria-label={`Ссылка поставщика для ${productLabel}`} className="inline-flex items-center gap-1 whitespace-nowrap text-blue-600 hover:underline">Ссылка <ExternalLink size={10} aria-hidden="true" /></a>}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </th>
