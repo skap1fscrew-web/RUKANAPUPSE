@@ -4268,19 +4268,70 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
   const fmtRub = (n) => (isNaN(n) ? "—" : Math.round(n).toLocaleString("ru-RU") + " ₽");
   const fmtCny = (n) => (isNaN(n) ? "—" : (Math.round(n * 100) / 100).toLocaleString("ru-RU") + " ¥");
 
-  const archiveButton = (
-    <button type="button" onClick={onOpenArchive} className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-sm font-semibold text-neutral-600 hover:bg-neutral-50">
-      <Archive size={14} aria-hidden="true" /> Архив
-      {archiveCount > 0 && <span className="rounded-full bg-neutral-100 px-1.5 text-xs text-neutral-500">{archiveCount}</span>}
-    </button>
+  // Партии с незавершённым циклом идут перед остальными.
+  const isActiveBatch = (b) => !!(b.cycle && b.cycle.started && Array.isArray(b.cycle.stages) && b.cycle.stages.some((x) => !x.done));
+  const batchLate = (b) => { const cur = b.cycle.stages.find((x) => !x.done); const dd = cur ? cycleStageDates(b.cycle.startDate, b.cycle.stages)[cur.id] : null; return !!(dd && dd.endISO < todayISO()); };
+  const activeBatches = workingBatches.filter(isActiveBatch);
+  const tabList = [...activeBatches, ...workingBatches.filter((b) => !isActiveBatch(b))];
+  const shortName = (n) => { const t = String(n || ""); return t.length > 15 ? t.slice(0, 15).trimEnd() + "…" : t; };
+  const batchActionClass = "inline-flex h-5 w-5 items-center justify-center rounded text-white/70 hover:bg-white/10 hover:text-white";
+  const batchToolbar = (
+    <div className="flex items-start gap-2">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+        {tabList.map((b, bi) => {
+          const selected = b.id === active?.id;
+          const running = isActiveBatch(b);
+          const late = running && batchLate(b);
+          const title = b.name || "Без названия";
+          return (
+            <Fragment key={b.id}>
+              {bi === activeBatches.length && activeBatches.length > 0 && <span className="mx-1 h-6 w-px self-center bg-neutral-200" />}
+              {editingId === b.id ? (
+                <input aria-label="Название партии" autoFocus defaultValue={b.name}
+                  onBlur={(e) => { renameBatch(b.id, e.target.value); setEditingId(null); }}
+                  onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); else if (e.key === "Escape") setEditingId(null); }}
+                  className="w-40 max-w-full rounded-lg border border-neutral-300 px-3 py-1.5 text-sm font-semibold text-neutral-800 focus:outline-none" />
+              ) : (
+                <div className={"inline-flex max-w-full items-center rounded-lg " + (selected ? "bg-neutral-900 text-white" : running ? "bg-neutral-100 text-neutral-700 hover:bg-neutral-200" : "bg-neutral-100 text-neutral-500 opacity-80 hover:bg-neutral-200 hover:opacity-100")}>
+                  <button type="button" onClick={() => setActiveId(b.id)} onDoubleClick={() => setEditingId(b.id)}
+                    aria-label={title} aria-pressed={selected}
+                    title={title + (running ? (late ? " · этап просрочен" : " · активная партия") : "")}
+                    className={"inline-flex min-w-0 items-center gap-1.5 rounded-lg py-1.5 pl-3 text-sm font-semibold " + (selected ? "pr-1" : "pr-3")}>
+                    {running && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: late ? "#ef4444" : "#f59e0b" }} />}
+                    <span className="truncate">{shortName(b.name) || "Без названия"}</span>
+                  </button>
+                  {selected && <div role="group" aria-label="Действия с партией" className="flex shrink-0 items-center gap-0.5 pr-2">
+                    <button type="button" aria-label="Переименовать партию" title="Переименовать" className={batchActionClass} onClick={() => setEditingId(b.id)}>
+                      <Pencil size={12} aria-hidden="true" />
+                    </button>
+                    <button type="button" aria-label="В архив" title="В архив" disabled={archiveDisabled}
+                      className={batchActionClass + " disabled:opacity-50"} onClick={() => onArchive(b.id)}>
+                      <Archive size={12} aria-hidden="true" />
+                    </button>
+                    <button type="button" aria-label="Удалить партию" title="Удалить" className={batchActionClass + " hover:text-red-300"}
+                      onClick={() => { if (window.confirm(`Удалить партию «${title}»?`)) removeBatch(b.id); }}>
+                      <Trash2 size={12} aria-hidden="true" />
+                    </button>
+                  </div>}
+                </div>
+              )}
+            </Fragment>
+          );
+        })}
+        <button type="button" onClick={addBatch} className="inline-flex items-center gap-1 rounded-lg border border-dashed border-neutral-300 px-3 py-1.5 text-sm font-semibold text-neutral-500 hover:border-neutral-400 hover:text-neutral-700"><Plus size={14} /> Партия</button>
+      </div>
+      <button type="button" onClick={onOpenArchive} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-sm font-semibold text-neutral-600 hover:bg-neutral-50">
+        <Archive size={14} aria-hidden="true" /> Архив
+        {archiveCount > 0 && <span className="rounded-full bg-neutral-100 px-1.5 text-xs text-neutral-500">{archiveCount}</span>}
+      </button>
+    </div>
   );
   if (!active) {
     return (
-      <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-neutral-200 bg-white py-16 text-center">
-        <div className="text-sm text-neutral-400">{archiveCount ? "В закупках нет партий" : "Пока нет ни одной партии закупки."}</div>
-        <div className="flex items-center gap-2">
-          <button onClick={addBatch} className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-900 px-3 py-1.5 text-sm font-semibold text-white hover:bg-neutral-800"><Plus size={14} /> Партия</button>
-          {archiveButton}
+      <div className="flex flex-col gap-3">
+        {batchToolbar}
+        <div className="rounded-xl border border-dashed border-neutral-200 bg-white py-16 text-center text-sm text-neutral-400">
+          {archiveCount ? "В закупках нет партий" : "Пока нет ни одной партии закупки."}
         </div>
       </div>
     );
@@ -4314,36 +4365,9 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
     </label>
   );
 
-  // активные партии (цикл запущен и не завершён) — в начале; остальные после разделителя
-  const isActiveBatch = (b) => !!(b.cycle && b.cycle.started && Array.isArray(b.cycle.stages) && b.cycle.stages.some((x) => !x.done));
-  const batchLate = (b) => { const cur = b.cycle.stages.find((x) => !x.done); const dd = cur ? cycleStageDates(b.cycle.startDate, b.cycle.stages)[cur.id] : null; return !!(dd && dd.endISO < todayISO()); };
-  const activeBatches = workingBatches.filter(isActiveBatch);
-  const nActiveB = activeBatches.length;
-  const tabList = [...activeBatches, ...workingBatches.filter((b) => !isActiveBatch(b))];
-  const shortName = (n) => { const t = String(n || ""); return t.length > 15 ? t.slice(0, 15).trimEnd() + "…" : t; };
-
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-1.5">
-        {tabList.map((b, bi) => {
-          const on = b.id === active.id;
-          const act = isActiveBatch(b);
-          const sepBefore = bi === nActiveB && nActiveB > 0;
-          if (editingId === b.id) return <input key={b.id} autoFocus defaultValue={b.name} onBlur={(e) => { renameBatch(b.id, e.target.value); setEditingId(null); }} onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); else if (e.key === "Escape") setEditingId(null); }} className="rounded-lg border border-neutral-300 px-3 py-1.5 text-sm font-semibold text-neutral-800 focus:outline-none" style={{ width: 160 }} />;
-          return (
-            <Fragment key={b.id}>
-            {sepBefore && <span className="mx-1 h-6 w-px self-center bg-neutral-200" />}
-            <button onClick={() => setActiveId(b.id)} onDoubleClick={() => setEditingId(b.id)} title={`${b.name || "Без названия"} — клик: открыть · двойной клик: переименовать` + (act ? (batchLate(b) ? " · этап просрочен" : " · активная партия") : "")} className={"inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition " + (on ? "bg-neutral-900 text-white" : act ? "bg-neutral-100 text-neutral-700 hover:bg-neutral-200" : "bg-neutral-100 text-neutral-500 opacity-80 hover:bg-neutral-200 hover:opacity-100")}>
-              {act && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: batchLate(b) ? "#ef4444" : "#f59e0b" }} />}
-              <span>{shortName(b.name) || "Без названия"}</span>
-              {on && (<><Pencil size={12} className="opacity-70 hover:opacity-100" onClick={(e) => { e.stopPropagation(); setEditingId(b.id); }} /><Trash2 size={12} className="opacity-70 hover:opacity-100 hover:text-red-300" onClick={(e) => { e.stopPropagation(); if (window.confirm(`Удалить партию «${b.name}»?`)) removeBatch(b.id); }} /></>)}
-            </button>
-            </Fragment>
-          );
-        })}
-        <button onClick={addBatch} className="inline-flex items-center gap-1 rounded-lg border border-dashed border-neutral-300 px-3 py-1.5 text-sm font-semibold text-neutral-500 hover:border-neutral-400 hover:text-neutral-700"><Plus size={14} /> Партия</button>
-        {archiveButton}
-      </div>
+      {batchToolbar}
 
       <div className="rounded-xl border border-neutral-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center gap-3 border-b border-neutral-100 px-4 py-3">
@@ -4372,10 +4396,6 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
                 <div className="space-y-1.5">{rate("Курс ¥", "cny", "₽")}{rate("Курс $", "usd", "₽")}{rate("Карго", "cargo", "$/кг")}{rate("Комиссия", "commission", "%")}{rate("Страховка", "insurance", "%")}</div>
               </div></>)}
           </div>
-          <button type="button" onClick={() => onArchive(active.id)} disabled={archiveDisabled}
-            className="order-last ml-auto inline-flex h-[42px] items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3.5 text-[12.5px] font-bold text-neutral-600 hover:bg-neutral-50 disabled:opacity-50">
-            <Archive size={14} aria-hidden="true" /> В архив
-          </button>
           {(() => {
             const batchJobs = (jobs || []).filter((j) => j.batchId === active.id);
             const personById = Object.fromEntries((people || []).map((p) => [p.id, p]));
