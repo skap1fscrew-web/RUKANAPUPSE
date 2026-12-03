@@ -3121,9 +3121,9 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                       <button onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setSupplyMenu({ productId: p.id, x: r.right, y: r.bottom }); }} className={"rounded-md absolute right-2 top-2 p-1 shadow transition " + (inSupply ? "bg-teal-600 text-white opacity-100" : "bg-white/90 text-neutral-500 opacity-0 hover:text-teal-700 group-hover:opacity-100")} title="Добавить в поставку"><PackagePlus size={14} /></button>
                     ); })()}
                     {tileSize !== "xs" && <button onClick={() => removeProduct(p.id)} className="rounded-md absolute right-2 bottom-2 bg-white/90 p-1 text-neutral-400 opacity-0 shadow transition hover:text-red-500 group-hover:opacity-100" title="Удалить"><Trash2 size={14} /></button>}
-                    {tileSize === "xs" && <div className="product-identity pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-1.5 pb-1 pt-5 text-[10px] opacity-0 transition group-hover:opacity-100 [--product-code-scale:1] [--product-identity-name-color:#fff]"><div className="product-identity-code">{p.code || "—"}</div><div className="product-identity-name truncate">{p.name}</div></div>}
+                    {tileSize === "xs" && <div className="product-identity pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-1.5 pb-1 pt-5 text-[10px] opacity-0 transition group-hover:opacity-100 [--product-identity-name-color:#fff]"><div className="product-identity-code">{p.code || "—"}</div><div className="product-identity-name truncate">{p.name}</div></div>}
                   </div>
-                  {tileSize !== "xs" && <button onClick={() => setCardModal(p.id)} className={"product-identity block w-full text-left " + (tileSize === "s" ? "px-2 py-1 text-[10px] [--product-code-scale:1]" : "px-3 py-2 text-sm")} title={p.name || ""}>
+                  {tileSize !== "xs" && <button onClick={() => setCardModal(p.id)} className={"product-identity block w-full text-left " + (tileSize === "s" ? "px-2 py-1 text-[10px]" : "px-3 py-2 text-sm")} title={p.name || ""}>
                     {tileSize === "s" ? <div className="flex items-center gap-1.5 truncate text-neutral-400">
                       <span className="product-identity-code">{p.code || "—"}</span>
                       {p.subject && <span className="truncate">· {p.subject}</span>}
@@ -6935,7 +6935,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
           </div>
           {product.image && <button onClick={(e) => { e.stopPropagation(); onSetField && onSetField("image", null); }} title="Удалить фото" className="absolute right-0.5 top-0.5 hidden rounded-full bg-black/55 p-0.5 text-white hover:bg-red-600 group-hover:block"><X size={11} /></button>}
         </div>
-        <div className="product-identity flex min-h-[92px] min-w-0 flex-1 flex-col justify-center py-0.5 text-xl">
+        <div className="product-identity flex min-h-[92px] min-w-0 flex-1 flex-col justify-center py-0.5 text-xl [--product-code-scale:.9]">
           <input
             aria-label="Код товара"
             value={product.code || ""}
