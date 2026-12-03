@@ -235,7 +235,7 @@ body { margin: 0; }
 .rnp-groups-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; position: relative; }
 .rnp-groups-open { grid-template-columns: minmax(0, 1fr) 260px; }
 @media (min-width: 901px) {
-  .rnp-groups-panel { contain: size; min-height: 270px; }
+  .rnp-groups-panel { contain: size; min-height: max(270px, calc(100dvh / 0.8 - 124px)); }
 }
 @media (max-width: 900px) {
   .rnp-groups-open { grid-template-columns: minmax(0, 1fr); }
