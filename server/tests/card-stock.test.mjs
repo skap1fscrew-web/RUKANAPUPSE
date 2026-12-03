@@ -9,13 +9,26 @@ const source=(project,items=[])=>({v:3,project,storeId:OWN_WAREHOUSES[project].i
 test('Кэш одежды, старый v2 и неверный ID не попадают в Дропрайс, даже при совпадающем коде',()=>{
  const cached=source('melori',[{code:'04765',stock:999}]);assert.equal(scopedMsStock(cached,'droprise'),null);
  assert.equal(scopedMsStock({...cached,v:2},'melori'),null);assert.equal(scopedMsStock({...cached,project:'droprise'},'droprise'),null);
- const a=cardStockSources({code:'04765'},cached,null,null,'droprise',now);assert.equal(a.ms,0);assert.equal(a.hasMs,false);assert.equal(a.complete,false);
+ const a=cardStockSources({product:{code:'04765'},msData:cached,project:'droprise',now});
+ assert.equal(a.own,null);assert.equal(a.total,null);assert.equal(a.complete,false);
 });
-test('Физический stock не включает ожидание inTransit, ноль отличается от неизвестного, старый WB скрывается',()=>{
- const ms=source('droprise',[{code:'04765',stock:2,inTransit:50,quantity:52}]),wb={v:2,updatedAt,items:{'04765':{st:5}}},oz={updatedAt,stock:{codes:{'04765':25}}};
- const x=cardStockSources({code:'04765'},ms,oz,wb,'droprise',now);assert.equal(x.ms,2);assert.equal(x.all,32);assert.equal(x.complete,true);
- const stale=cardStockSources({code:'04765'},ms,oz,{...wb,updatedAt:'2026-12-02T10:00:00Z'},'droprise',now);assert.equal(stale.hasWb,false);assert.equal(stale.all,27);assert.equal(stale.complete,false);
- const zero=cardStockSources({code:'04765'},source('droprise',[{code:'04765',stock:0}]),{...oz,stock:{codes:{}}},{...wb,items:{}},'droprise',now);assert.equal(zero.complete,true);assert.equal(zero.all,0);
+test('Остатки берутся со складов площадок и МС, включая оба направления доставки без повтора остатков FBS',()=>{
+ const code='04765';
+ const msData=source('droprise',[{code:code+'_S',stock:2,inTransit:50,quantity:52},{code:code+'_M',stock:1}]);
+ const wbData={v:2,updatedAt,items:{[code]:{st:5}},transit:{items:{[code]:{st:99,to:2,from:1}}}};
+ const ozData={updatedAt,stockSnapshotAt:updatedAt,stockCoverage:{stock:true,to:true,from:true},stockOnHand:{[code]:25},stock:{codes:{[code]:24}},way:{to:{codes:{[code]:3}},from:{codes:{[code]:1}}}};
+ const ymData={code,updatedAt,stock:4,to:1,from:1};
+ const input={product:{code},msData,ozData,wbData,ymData,project:'droprise',now};
+ const x=cardStockSources(input);
+ assert.deepEqual([x.own,x.marketStocks,x.stock,x.to,x.from,x.total,x.complete],[3,34,37,6,3,46,true]);
+ const stale=cardStockSources({...input,wbData:{...wbData,updatedAt:'2026-12-02T10:00:00Z'}});
+ assert.deepEqual([stale.markets[0].stock,stale.total,stale.complete],[null,38,false]);
+ const failure=cardStockSources({...input,ozData:{...ozData,stockCoverage:{stock:true,to:true,from:false}},ymData:{...ymData,code:'99999'}});
+ assert.deepEqual([failure.markets[1].from,failure.markets[2].stock,failure.total,failure.complete],[null,null,39,false]);
+ const lateOzon=cardStockSources({...input,ozData:{...ozData,stockSnapshotAt:'2026-12-02T10:00:00Z'}});
+ assert.deepEqual([lateOzon.markets[1].stock,lateOzon.total,lateOzon.complete],[null,17,false]);
+ const zero=cardStockSources({...input,product:{code:'00000'},msData:source('droprise',[{code:'00000',stock:0}]),ymData:{...ymData,code:'00000',stock:0,to:0,from:0}});
+ assert.deepEqual([zero.total,zero.complete],[0,true]);
 });
 test('МС: склад выбирается по ID проекта; отчёт и приёмки фильтруются этим же складом',async()=>{
  for(const project of ['droprise','melori']){const id=OWN_WAREHOUSES[project].id;let receiptCalls=0;

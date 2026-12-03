@@ -3,6 +3,8 @@ import {loadWbRnp} from './wb-rnp.mjs';
 import {loadWbCalculatorContext} from './wb-economics-history.mjs';
 import {fetchOzonCommission} from './ozon-tariff.mjs';
 import {fetchYandexCommission} from './yandex-tariff.mjs';
+import {createYandexCardStockLoader} from './yandex-card-stock.mjs';
+import {YM_CLIENT} from './yandex-scope.mjs';
 import {redemptionForecast,shiftDay} from './redemption-history.mjs';
 import {priceHistoryView} from './price-history.mjs';
 import {stockHistoryView} from './stock-history-view.mjs';
@@ -18,6 +20,7 @@ const telegram=new Set(['tg-blogger','tg-webhook','tg-tick']);
 export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,telegramEnabled=false,sendMail,loadFunction,logger=console}) {
  if(!origin||!serviceKey||serviceKey.length<32)throw new Error('Нужны APP_ORIGIN и INTERNAL_SERVICE_KEY (от 32 символов)');
  const tariffCache=new Map();
+ const loadYandexCardStock=createYandexCardStockLoader();
  const json=(value,status=200,headers={})=>Response.json(value,{status,headers:{'Cache-Control':'no-store',...headers}});
  return async(request,{ip='unknown'}={})=>{
   try {
@@ -79,6 +82,26 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
     if(path==='/api/yandex-calculator-context'){const code=url.searchParams.get('code');if(!code||code.length>100)throw new ApiError(400,'Некорректный товар');return json(await loadYandexCalculatorContext(pool,code));}
     const from=url.searchParams.get('from'),to=url.searchParams.get('to'),window=Number(url.searchParams.get('window')||7),valid=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
     if(!valid(from)||!valid(to)||from>to||Date.parse(to)-Date.parse(from)>62*86400000||![7,28].includes(window))throw new ApiError(400,'Некорректный период ЯМ');return json(await loadYandexRnp(pool,from,to,window));
+   }
+   if(path==='/api/yandex-card-stock'&&request.method==='GET') {
+    const project=url.searchParams.get('project'),code=url.searchParams.get('code')?.trim();
+    const base=code?.split('_')[0];
+    if(project!=='droprise'||!base||code.length>100)throw new ApiError(400,'Некорректный проект или товар');
+    const [settings, snapshot]=await Promise.all([
+     pool.query("select key,value from droprise_settings where key in ('ymCfg','ymCatalogue','marketAvailability')"),
+     pool.query(`select distinct offer->>'offerId' as sku from (
+      select value->'rows' as rows from droprise_settings where key like 'directYmStock:%' order by key desc limit 1
+     ) latest cross join lateral jsonb_array_elements(case when jsonb_typeof(latest.rows)='array' then latest.rows else '[]'::jsonb end) as offer
+     where split_part(offer->>'offerId','_',1)=$1`,[base]),
+    ]);
+    const {ymCfg,ymCatalogue,marketAvailability}=Object.fromEntries(settings.rows.map(row=>[row.key,row.value]));
+    const discovered=marketAvailability?.ym;
+    const aliases=[
+     ...(ymCatalogue?.clientId===YM_CLIENT ? (Object.hasOwn(ymCatalogue.items||{},base)?ymCatalogue.items[base]:[]) : []).map(row=>row.offerId),
+     ...(discovered?.clientId===YM_CLIENT ? (discovered.discovered||[]).filter(row=>row.code===base) : []).map(row=>row.offerId),
+     ...snapshot.rows.map(row=>row.sku),
+    ];
+    return json(await loadYandexCardStock(ymCfg,code,aliases));
    }
    if(path==='/api/wb-rnp'&&request.method==='GET') {
     const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to'),window=Number(url.searchParams.get('window')||7);

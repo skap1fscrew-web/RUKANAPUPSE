@@ -34,6 +34,9 @@ test('WB: неправильный проект, период и окно не �
 test('ЯМ: Мелори и неизвестные проекты не получают данные Москвина; некорректные даты отклоняются',async()=>{
  for(const project of ['melori','other'])assert.equal((await call('/api/yandex-rnp?project='+project+'&from=2026-12-01&to=2026-12-02')).status,400);
  assert.equal((await call('/api/yandex-calculator-context?project=melori&code=05532')).status,400);assert.equal((await call('/api/yandex-rnp?project=droprise&from=2026-99-01&to=2026-99-02')).status,400);
+ assert.equal((await call('/api/yandex-card-stock?project=melori&code=05532')).status,400);
+ const stock=await call('/api/yandex-card-stock?project=droprise&code=05532');
+ assert.equal(stock.status,200);assert.equal(await stock.json(),null);
 });
 test('Чужой origin и отсутствие CSRF запрещают запись',async()=>{
  const input={table:'jobs',operation:'upsert',row:{id:'a',data:{id:'a',title:'Тест'}}};

@@ -53,10 +53,13 @@ serve(async (req) => {
         const body: Any = { dir: "DESC", filter: { since: sinceOf(90), to: nowIso }, limit: 100, with: { analytics_data: false, financial_data: false } };
         if (cursor) body.cursor = cursor;
         const j = await post("/v3/posting/fbo/list", body);
-        const arr: Any[] = j?.postings || j?.result?.postings || (Array.isArray(j?.result) ? j.result : []);
+        const arr: Any[] = j?.postings || j?.result?.postings || j?.result;
+        if (!Array.isArray(arr)) throw new Error("FBO: неполный ответ отправлений");
         fbo.push(...arr);
-        cursor = j?.cursor || j?.result?.cursor || "";
-        if (!(j?.has_next ?? j?.result?.has_next) || !cursor || !arr.length) break;
+        if (!(j?.has_next ?? j?.result?.has_next)) break;
+        const next = j?.cursor || j?.result?.cursor;
+        if (!next || next === cursor || !arr.length || i === 149) throw new Error("FBO: неполная выгрузка отправлений");
+        cursor = next;
       }
     } catch (e) { errors.push((e as Error).message); }
     dbg.fboTotal = fbo.length;
@@ -68,7 +71,8 @@ serve(async (req) => {
         let complete = false, cursor = "";
         for (let page = 0; page < 200; page++) {
           const result = await post("/v4/posting/fbs/list", { dir: "ASC", filter: { since: from, to }, limit: 100, ...(cursor ? { cursor } : {}), with: { analytics_data: false, financial_data: false } });
-          const rows = result.result?.postings || result.postings || [];
+          const rows = result.result?.postings || result.postings;
+          if (!Array.isArray(rows)) throw new Error("FBS: неполный ответ отправлений");
           fbs.push(...rows);
           if (!(result.result?.has_next ?? result.has_next ?? false)) { complete = true; break; }
           const next = result.result?.cursor || result.cursor;
@@ -87,6 +91,7 @@ serve(async (req) => {
     const dailyProducts: Record<string, Record<string, { orders: number; orderSum: number }>> = {};
     const priceBy: Record<string, number> = {};
     const way = { to: bag(), from: bag() };
+    const stockCoverage = { stock: false, to: ordersComplete, from: false };
     const addTo = (w: Bag, name: string, offer: unknown, q: number, sum: number) => {
       w.n += q; w.sum += sum;
       const it = w.items[name] || (w.items[name] = { n: 0, sum: 0 }); it.n += q; it.sum += sum;
@@ -106,7 +111,10 @@ serve(async (req) => {
         if (p.sku) priceBy[String(p.sku)] = price || priceBy[String(p.sku)] || 0;
         if (st === "cancelled") continue;
         const nm = String(p.name || p.offer_id || p.sku || "Товар").slice(0, 80);
-        if (st === "delivering") addTo(way.to, nm, p.offer_id, q, price * q);
+        if (st === "delivering") {
+          if (!codeOf(p.offer_id) || num(p.quantity) <= 0) stockCoverage.to = false;
+          addTo(way.to, nm, p.offer_id, q, price * q);
+        }
         if (!created) continue;
         const d = dayMsk(created);
         if (d < spanFrom) continue;
@@ -125,17 +133,21 @@ serve(async (req) => {
       let last = 0;
       for (let i = 0; i < 10; i++) {
         const j = await post("/v1/returns/list", { filter: {}, limit: 500, last_id: last });
-        const arr: Any[] = j?.returns || [];
+        const arr: Any[] = j?.returns;
+        if (!Array.isArray(arr)) throw new Error("Возвраты: неполный ответ");
+        const previousLast = last;
         for (const r of arr) {
           const st = String(r?.visual?.status?.display_name || r?.visual?.status?.sys_name || "?");
           retStatuses[st] = (retStatuses[st] || 0) + 1;
           if (/в пути|едет|везут|возвращается|перемещ|доставляется на склад/i.test(st) && !/получен|выдан|утилиз|принят|на складе/i.test(st)) {
             const rp = r.product || {}; const q = num(rp.quantity) || 1;
+            if (!codeOf(rp.offer_id) || num(rp.quantity) <= 0) throw new Error("Возвраты: нет кода товара или количества");
             addTo(way.from, String(rp.name || rp.offer_id || "Товар").slice(0, 80), rp.offer_id, q, pr(rp.price) * q);
           }
           last = Math.max(last, num(r.id));
         }
-        if (!j?.has_next || !arr.length) break;
+        if (!j?.has_next) { stockCoverage.from = true; break; }
+        if (last <= previousLast || i === 9) throw new Error("Возвраты: неполная выгрузка");
       }
     } catch (e) { errors.push((e as Error).message); }
 
@@ -153,17 +165,26 @@ serve(async (req) => {
 
     // ---- остатки на складах Озон ----
     const stock = { ...bag(), byWh: {} as Record<string, number> };
+    const stockOnHand: Record<string, number> = Object.create(null);
+    let reservationsComplete = true;
     try {
       for (let off = 0, i = 0; i < 30; i++, off += 1000) {
         const j = await post("/v2/analytics/stock_on_warehouses", { limit: 1000, offset: off, warehouse_type: "ALL" });
-        const rows: Any[] = j?.result?.rows || [];
+        const rows: Any[] = j?.result?.rows;
+        if (!Array.isArray(rows)) throw new Error("Остатки Озон: неполный ответ");
         for (const r of rows) {
-          const q = num(r.free_to_sell_amount); if (!q) continue;
+          if (r.free_to_sell_amount == null || !Number.isFinite(Number(r.free_to_sell_amount))) throw new Error("Остатки Озон: нет количества");
+          const q = num(r.free_to_sell_amount);
+          const reserved = Number(r.reserved_amount), code = codeOf(r.item_code);
+          if (r.reserved_amount == null || !Number.isFinite(reserved) || ((q || reserved) && !code)) reservationsComplete = false;
+          else if (code) stockOnHand[code] = (stockOnHand[code] || 0) + q + reserved;
+          if (!q) continue;
           const price = priceBy[String(r.item_code)] || priceBy[String(r.sku)] || 0;
           const wh = String(r.warehouse_name || "Склад"); stock.byWh[wh] = (stock.byWh[wh] || 0) + q;
           addTo(stock, String(r.item_name || r.item_code || "Товар").slice(0, 80), r.item_code, q, price * q);
         }
-        if (rows.length < 1000) break;
+        if (rows.length < 1000) { stockCoverage.stock = reservationsComplete; break; }
+        if (i === 29) throw new Error("Остатки Озон: неполная выгрузка");
       }
     } catch (e) { errors.push((e as Error).message); }
 
@@ -195,7 +216,7 @@ serve(async (req) => {
       if(ordersComplete){orders[d]??={n:0,sum:0,p:{}};dailyProducts[d]??={};}
       if(buyouts)buyouts[d]??={};
     }
-    return json({ v: 2, updatedAt: new Date().toISOString(), span, ordersComplete, orders, dailyProducts, buyouts, way, stock, errors, notes, dbg, retStatuses });
+    return json({ v: 2, updatedAt: new Date().toISOString(), stockSnapshotAt: nowIso, stockCoverage, stockOnHand, span, ordersComplete, orders, dailyProducts, buyouts, way, stock, errors, notes, dbg, retStatuses });
   } catch (e) {
     return json({ error: (e as Error).message }, 500);
   }

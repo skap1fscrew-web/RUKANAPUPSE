@@ -2,6 +2,7 @@ import RnpTableScroll from './RnpTableScroll';
 import RnpProductGroups from './RnpProductGroups';
 import {groupMetrics, makeRnpGroups, shiftRnpDay, unchangedPriceDays, validCustomGroup} from './lib/rnpGroups';
 import {OWN_WAREHOUSES, scopedMsStock, cardStockSources} from './lib/projectStock';
+import {ProductStockDetails, ProductStockPreview} from './ProductStock';
 import YandexMiniCalculator from './YandexMiniCalculator';
 import { wbEconomics, wbOrderMetric } from "./lib/wbEconomics";
 import WbMiniCalculator from "./WbMiniCalculator";
@@ -1240,7 +1241,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   };
   useEffect(() => {
     if ((activeTab !== "summary" && !cardModal) || !loaded || wayLoading) return;
-    const stale = !wbWay || !wbWay.updatedAt || wbWay.v !== 2 || Date.now() - new Date(wbWay.updatedAt).getTime() > 30 * 60 * 1000;
+    const stale = !wbWay || !wbWay.updatedAt || wbWay.v !== 2 || (cardModal && !Object.hasOwn(wbWay, "transit")) || Date.now() - new Date(wbWay.updatedAt).getTime() > 30 * 60 * 1000;
     if (stale && Date.now() - wayTriedRef.current > 5 * 60 * 1000 && (wbApiKey || wbAdKey)) { wayTriedRef.current = Date.now(); fetchWbWay(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, cardModal, loaded, wbWay, wbApiKey, wbAdKey]);
@@ -1278,7 +1279,8 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     if ((activeTab !== "summary" && !cardModal) || !loaded || ozLoading) return;
     const c = ozCfg || {};
     if (!c.clientId || !c.apiKey) return;
-    const stale = !ozData || !ozData.updatedAt || Date.now() - new Date(ozData.updatedAt).getTime() > 30 * 60 * 1000;
+    const updatedAt = cardModal ? ozData?.stockSnapshotAt : ozData?.updatedAt;
+    const stale = !updatedAt || Date.now() - Date.parse(updatedAt) > 30 * 60 * 1000;
     if (stale && Date.now() - ozTriedRef.current > 5 * 60 * 1000) { ozTriedRef.current = Date.now(); fetchOz(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, cardModal, loaded, ozData, ozCfg]);
@@ -7120,8 +7122,6 @@ const CARD_DASHBOARDS = [
 ];
 
 function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSetCompetitors, onSetSeasonality, analyticsCriteria = [], onSetCriteria, onSetAnalytics, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, subjects = [], unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalComponents, onCalBuffer, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onSetRnpBudget, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData: cachedMsData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, renderRnp, onCloseExpanded, onClose, initialUnitOpen = false }) {
-  const scopedMs = scopedMsStock(cachedMsData, project);
-  const msData = scopedMs && Date.now() - Date.parse(scopedMs.updatedAt) <= 3600000 ? scopedMs : null;
   const ownStore = OWN_WAREHOUSES[project];
   const cardOverlayRootRef = useRef(null);
   const previewEnd = isoYMD(new Date());
@@ -7145,6 +7145,27 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
   const dashboardMenuRef = useRef(null), dashboardButtonRef = useRef(null);
   const hiddenDashboards = dashboardPreferences[project] || lsGet(project + ":cardDashboards.v1", {});
   const dashboardVisible = id => (id === "unit" && requestedUnitVisible) || hiddenDashboards?.[id] !== true;
+  const stockVisible = dashboardVisible("stock");
+  const stockCode = String(product.code ?? "").trim();
+  const [ymStock, setYmStock] = useState(null);
+  useEffect(() => {
+    if (project !== "droprise" || !stockCode || !stockVisible) return;
+    const controller = new AbortController();
+    const load = async () => {
+      try {
+        const response = await fetch(`/api/yandex-card-stock?${new URLSearchParams({project, code: stockCode})}`, {credentials: "include", signal: controller.signal});
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!controller.signal.aborted) setYmStock(data);
+      } catch {
+        // Остальные источники отображаются независимо от ответа Яндекс Маркета.
+      }
+    };
+    void load();
+    const timer = setInterval(load, 5 * 60_000);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, [project, stockCode, stockVisible]);
+  const stock = cardStockSources({product, msData: cachedMsData, ozData: ozStockData, wbData: wbWayData, ymData: ymStock, project});
   const toggleDashboard = id => {
     const hide = dashboardVisible(id);
     if (id === "unit") setRequestedUnitVisible(false);
@@ -7809,49 +7830,18 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                 )}
               </button>}
 
-              {dashboardVisible("stock") && (() => {
-                const src = cardStockSources(product, msData, ozStockData, wbWayData, project);
-                const pc = src.pc, rows = src.msRows;
-                const SZ = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "XXXL"];
-                const szOf = (it) => { const sfx = String(it.code || "").split("_")[1] || ""; return { k: sfx || "—" }; };
-                const srt = rows.map((it) => ({ ...it, sz: szOf(it) })).sort((a, b) => (SZ.indexOf(a.sz.k) < 0 ? 99 : SZ.indexOf(a.sz.k)) - (SZ.indexOf(b.sz.k) < 0 ? 99 : SZ.indexOf(b.sz.k)) || a.sz.k.localeCompare(b.sz.k));
-                const tot = src.all;
-                const lvl = (n) => n <= 0 ? ["#dc2626", "#fee2e2"] : n <= 5 ? ["#c2410c", "#ffedd5"] : ["#15803d", "#dcfce7"];
-                const isoD = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
-                let o7 = 0; for (let i = 0; i < 7; i++) { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - i); o7 += rnpWbCount(RNP_TASKS[0], product, isoD(d), wbOrders || {}); }
-                const days = src.complete && tot > 0 && o7 > 0 ? Math.round(tot / (o7 / 7)) : null;
-                const warn = srt.length > 0 && srt.some((x) => (x.stock || 0) <= 5);
-                const none = !pc || (!src.hasMs && src.wb === 0 && src.oz === 0);
-                const parts = [["Склад", src.ms, "#16a34a", src.hasMs], ["WB", src.wb, "#cb11ab", src.hasWb], ["Озон", src.oz, "#005bff", src.hasOz]];
-                return (
-                  <button onClick={() => setFullBlock("stock")} className={"group relative flex h-full flex-col rounded-2xl border p-4 text-left transition hover:shadow-sm " + (none ? "border-neutral-200 bg-white hover:border-orange-300" : warn ? "border-orange-200 bg-gradient-to-b from-white to-orange-50/50 hover:border-orange-300" : "border-neutral-200 bg-white hover:border-orange-300")}>
-                    <Maximize2 size={13} className="absolute right-3 top-3 text-[#959DAD] transition group-hover:text-[#636877]" />
-                    <div className="flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wide text-neutral-400"><span className="h-2 w-2 rounded-full bg-orange-500" /> Остатки</div>
-                    {none ? (
-                      <>
-                        <div className="mt-3 text-2xl font-bold tabular-nums text-neutral-900">—</div>
-                        <div className="text-[11px] text-neutral-400">{!pc ? "у товара нет кода" : !msReady && !src.hasWb && !src.hasOz ? "источники не подключены" : "остатков не найдено (код " + pc + ")"}</div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="mt-3 text-2xl font-bold tabular-nums text-neutral-900">{tot} <span className="text-base font-semibold text-neutral-400">шт</span></div>
-                        <div className="text-[11px] text-neutral-400">{src.complete ? "всего" : "подтверждено · часть источников недоступна"}{days !== null ? " · хватит на ~" + days + " дн." : ""}</div>
-                        {tot > 0 && <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-neutral-100">{parts.map(([n, v, c]) => v > 0 ? <div key={n} style={{ width: (v / tot * 100) + "%", background: c }} /> : null)}</div>}
-                        <div className="mt-1.5 flex flex-wrap gap-x-2 text-[11px] text-neutral-500">{parts.map(([n, v, c, has]) => <span key={n}><i className="mr-0.5 inline-block h-1.5 w-1.5 rounded-full" style={{ background: c }} />{n} {has ? v : "—"}</span>)}</div>
-                        {srt.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{srt.slice(0, 8).map((x) => { const [c, bg] = lvl(x.stock || 0); return (<span key={x.id} className="rounded-md px-1.5 py-0.5 text-[11px] font-bold" style={{ color: c, background: bg }}>{x.sz.k} {x.stock || 0}</span>); })}</div>}
-                      </>
-                    )}
-                  </button>
-                );
-              })()}
+              {stockVisible && <ProductStockPreview stock={stock} onOpen={() => setFullBlock("stock")} />}
             </div>}
 
             {/* Полноэкранный просмотр выбранного блока */}
             {fullBlock && cardOverlayRootRef.current && createPortal(
               <div data-card-dashboard-backdrop className="fixed inset-0 z-[70] flex items-start justify-center bg-neutral-900/40 p-3 sm:p-6" style={{margin:0}} onClick={closeFullBlock}>
-                <div role="dialog" aria-modal="true" aria-label={fullBlock === "promo" ? "РНП товара" : "Дашборд товара"} className={"flex flex-col overflow-hidden rounded-2xl bg-white shadow-xl " + (fullBlock === "promo" ? "h-[96vh] max-h-[96vh] w-full max-w-[98vw]" : "max-h-[94vh] w-full " + (fullBlock === "analytics" ? "max-w-6xl" : (fullBlock === "mktfund" || fullBlock === "content" || fullBlock === "stock") ? "max-w-2xl" : "max-w-5xl"))} onClick={(e) => e.stopPropagation()}>
+                <div role="dialog" aria-modal="true" aria-label={fullBlock === "promo" ? "РНП товара" : fullBlock === "stock" ? "Остатки" : "Дашборд товара"} className={"flex flex-col overflow-hidden rounded-2xl bg-white shadow-xl " + (fullBlock === "promo" ? "h-[96vh] max-h-[96vh] w-full max-w-[98vw]" : "max-h-[94vh] w-full " + (fullBlock === "analytics" ? "max-w-6xl" : (fullBlock === "mktfund" || fullBlock === "content" || fullBlock === "stock") ? "max-w-2xl" : "max-w-5xl"))} onClick={(e) => e.stopPropagation()}>
                   <div className="flex flex-wrap items-center gap-2 border-b border-neutral-100 px-5 py-3">
-                    <h3 className="text-sm font-semibold uppercase text-neutral-800">{fullBlock === "promo" ? "РНП" : fullBlock === "purchase" ? "Закупка" : fullBlock === "sizes" ? "Размеры" : fullBlock === "stock" ? "Остатки" : fullBlock === "mktfund" ? "Фонд маркетинга" : fullBlock === "content" ? "Контент" : "Аналитика"}</h3>
+                    <div className={fullBlock === "stock" ? "min-w-0 flex-1" : undefined}>
+                      <h3 className="text-sm font-semibold uppercase text-neutral-800">{fullBlock === "promo" ? "РНП" : fullBlock === "purchase" ? "Закупка" : fullBlock === "sizes" ? "Размеры" : fullBlock === "stock" ? "Остатки" : fullBlock === "mktfund" ? "Фонд маркетинга" : fullBlock === "content" ? "Контент" : "Аналитика"}</h3>
+                      {fullBlock === "stock" && <div className="text-xs text-[#646C7C]">{[product.code, product.name].filter(Boolean).join(" · ")}</div>}
+                    </div>
                     {fullBlock === "sizes" && (
                       <div className="ml-2 inline-flex rounded-lg bg-neutral-100 p-0.5">
                         <button onClick={() => onSetOneSize(false)} className={"rounded-md px-3 py-1 text-xs font-semibold transition " + (!oneSize ? "bg-white text-teal-700 shadow-sm" : "text-neutral-500")}>Размерный ряд</button>
@@ -7864,57 +7854,10 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
 
                     {fullBlock === "promo" && renderRnp?.()}
 
-                    {fullBlock === "stock" && (() => {
-                      const pc = String(product.code || "").trim();
-                      const SZ = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "XXXL"];
-                      const rows = (msData && msData.items && pc ? msData.items.filter((it) => String(it.code || "").split("_")[0].trim() === pc) : []).map((it) => { const k = String(it.code || "").split("_")[1] || "—"; const m = /\((\d+)\)/.exec(it.name || ""); return { ...it, k, n: m ? m[1] : "" }; }).sort((a, b) => (SZ.indexOf(a.k) < 0 ? 99 : SZ.indexOf(a.k)) - (SZ.indexOf(b.k) < 0 ? 99 : SZ.indexOf(b.k)));
-                      const fm = (v) => Math.round(v).toLocaleString("ru-RU");
-                      const tot = rows.reduce((a, x) => a + (x.stock || 0), 0), res = rows.reduce((a, x) => a + (x.reserve || 0), 0), sum = rows.reduce((a, x) => a + (x.stock || 0) * (x.cost || 0), 0);
-                      const col = (n) => n <= 0 ? "#dc2626" : n <= 5 ? "#c2410c" : "#15803d";
-                      return (
-                        <div>
-                          {(() => { const sr = cardStockSources(product, msData, ozStockData, wbWayData, project); return (
-                            <div className="mb-4">
-                              <div className="grid grid-cols-3 gap-2">
-                                {[["Наш склад · МС", sr.ms, "#16a34a", sr.hasMs], ["Wildberries", sr.wb, "#cb11ab", sr.hasWb], ["Озон", sr.oz, "#005bff", sr.hasOz]].map(([n, v, c, has]) => (
-                                  <div key={n} title={n === "Наш склад · МС" ? msData?.updatedAt : n === "Wildberries" ? wbWayData?.updatedAt : ozStockData?.updatedAt} className="rounded-xl border border-neutral-200 p-3">
-                                    <div className="text-[11px] font-bold text-neutral-500"><i className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: c }} />{n}</div>
-                                    <div className="text-2xl font-extrabold tabular-nums text-neutral-900">{has ? v : "—"} <span className="text-xs font-semibold text-neutral-400">{has ? "шт" : "нет данных"}</span></div>
-                                  </div>
-                                ))}
-                              </div>
-                              <div className="mt-2 flex flex-wrap items-center gap-x-4 rounded-xl bg-neutral-50 px-3 py-2 text-sm"><b>{sr.complete ? "Всего" : "Подтверждено"} {sr.all} шт</b><span className="text-[11px] text-neutral-400">Наш склад + склады WB и Ozon; ожидания поставок и FBS повторно не прибавляются</span></div>
-                            </div>
-                          ); })()}
-                          <div className="mb-3 flex items-center gap-2">
-                            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700">МойСклад · {(msData && msData.store) || ownStore?.name || "Склад проекта не настроен"}</span>
-                            <span className="ml-auto text-[11px] text-neutral-400">{msData && msData.updatedAt ? "обновлено " + new Date(msData.updatedAt).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}</span>
-                            <button onClick={() => onFetchMs && onFetchMs()} disabled={!msReady || msLoading} className="rounded-md border border-neutral-200 px-2 py-0.5 text-xs font-semibold text-neutral-600 hover:bg-neutral-50 disabled:opacity-40">{msLoading ? "…" : "⟳ обновить"}</button>
-                          </div>
-                          {rows.length === 0 ? (
-                            <div className="py-10 text-center text-sm text-neutral-400">{!msReady ? "МойСклад не подключён (Настройки → Интеграции)" : msLoading ? "Загружаем остатки выбранного склада…" : !msData ? "Данные выбранного склада ещё не загружены или устарели" : !pc ? "У товара не заполнен код" : "Товар с кодом " + pc + " не найден на складе в МойСклад"}</div>
-                          ) : (
-                            <table className="w-full text-sm">
-                              <thead><tr className="text-left text-[11px] font-bold text-neutral-400"><th className="px-2 py-1.5">Размер</th><th>Код МС</th><th className="text-right">Остаток</th><th className="text-right">Резерв</th><th className="text-right">Себест.</th><th className="text-right">Стоимость</th></tr></thead>
-                              <tbody>
-                                {rows.map((x) => (
-                                  <tr key={x.id} className="border-t border-neutral-100">
-                                    <td className="px-2 py-2 font-bold">{x.k}{x.n ? " (" + x.n + ")" : ""}</td>
-                                    <td className="text-neutral-500">{x.code}</td>
-                                    <td className="text-right font-bold tabular-nums" style={{ color: col(x.stock || 0) }}>{x.stock || 0}</td>
-                                    <td className="text-right tabular-nums">{x.reserve || 0}</td>
-                                    <td className="text-right tabular-nums" title={x.costSrc === "supply" ? "последняя приёмка" + (x.costAt ? " " + x.costAt : "") : "из отчёта МС (приёмка не найдена)"}>{x.cost ? fm(x.cost) + " ₽" : "—"}{x.costSrc !== "supply" && x.cost ? "*" : ""}</td>
-                                    <td className="text-right tabular-nums">{x.cost ? fm((x.stock || 0) * x.cost) + " ₽" : "—"}</td>
-                                  </tr>
-                                ))}
-                                <tr className="border-t border-neutral-200 font-extrabold"><td className="px-2 py-2">Итого</td><td /><td className="text-right tabular-nums">{tot}</td><td className="text-right tabular-nums">{res}</td><td /><td className="text-right tabular-nums">{fm(sum)} ₽</td></tr>
-                              </tbody>
-                            </table>
-                          )}
-                          <p className="mt-3 text-[11px] text-neutral-400">Остаток — только склад «{msData?.store || ownStore?.name || "не настроен"}». Себестоимость — цена последней проведённой приёмки этого склада в МойСклад.</p>
-                        </div>
-                      );
-                    })()}
+                    {fullBlock === "stock" && (
+                      <ProductStockDetails stock={stock} product={product} storeName={ownStore?.name}
+                        updatedAt={cachedMsData?.updatedAt} msReady={msReady} msLoading={msLoading} onFetchMs={onFetchMs} />
+                    )}
 
                     {fullBlock === "mktfund" && (
                       mktBatches.length === 0 ? (
