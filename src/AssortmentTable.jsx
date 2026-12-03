@@ -2899,9 +2899,9 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                               <button onClick={() => triggerUpload(p.id)} title="Загрузить фото" className="flex h-14 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-[#EDF0F4] text-[#636877]">
                                 {p.image ? <img src={p.image} alt="" className="h-full w-full object-cover" /> : <ImagePlus size={16} />}
                               </button>
-                              <div className="min-w-0 flex-1">
-                                <input aria-label="Код товара" value={p.code || ""} onChange={(e) => updateProduct(p.id, "code", e.target.value)} placeholder="Код" className="w-full border-0 bg-transparent p-0 text-xs font-semibold text-[#959DAD] outline-none" />
-                                <button onClick={() => setCardModal(p.id)} title="Открыть карточку товара" className="mt-1 w-full text-left text-[13px] font-semibold leading-tight text-[#1E2023] [overflow-wrap:anywhere]">{p.name || "Название товара"}</button>
+                              <div className="product-identity flex min-w-0 flex-1 flex-col text-[13px]">
+                                <input aria-label="Код товара" value={p.code || ""} onChange={(e) => updateProduct(p.id, "code", e.target.value)} placeholder="Код" className="product-identity-code w-full border-0 bg-transparent p-0 outline-none" />
+                                <button onClick={() => setCardModal(p.id)} title="Открыть карточку товара" className="product-identity-name w-full text-left text-[#1E2023] [overflow-wrap:anywhere]">{p.name || "Название товара"}</button>
                               </div>
                             </div>
                           </td>
@@ -3121,14 +3121,17 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                       <button onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setSupplyMenu({ productId: p.id, x: r.right, y: r.bottom }); }} className={"rounded-md absolute right-2 top-2 p-1 shadow transition " + (inSupply ? "bg-teal-600 text-white opacity-100" : "bg-white/90 text-neutral-500 opacity-0 hover:text-teal-700 group-hover:opacity-100")} title="Добавить в поставку"><PackagePlus size={14} /></button>
                     ); })()}
                     {tileSize !== "xs" && <button onClick={() => removeProduct(p.id)} className="rounded-md absolute right-2 bottom-2 bg-white/90 p-1 text-neutral-400 opacity-0 shadow transition hover:text-red-500 group-hover:opacity-100" title="Удалить"><Trash2 size={14} /></button>}
-                    {tileSize === "xs" && <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-1.5 pb-1 pt-5 text-[10px] leading-tight text-white opacity-0 transition group-hover:opacity-100"><div className="font-semibold">{p.code || "—"}</div><div className="truncate">{p.name}</div></div>}
+                    {tileSize === "xs" && <div className="product-identity pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-1.5 pb-1 pt-5 text-[10px] text-white opacity-0 transition group-hover:opacity-100 [--product-identity-code-color:#fff]"><div className="product-identity-code">{p.code || "—"}</div><div className="product-identity-name truncate">{p.name}</div></div>}
                   </div>
-                  {tileSize !== "xs" && <button onClick={() => setCardModal(p.id)} className={"block w-full text-left " + (tileSize === "s" ? "px-2 py-1" : "px-3 py-2")}>
-                    <div className={"flex items-center gap-1.5 truncate text-neutral-400 " + (tileSize === "s" ? "text-[10px]" : "text-[11px]")} title={p.name || ""}>
-                      <span className="font-semibold text-neutral-500">{p.code || "—"}</span>
+                  {tileSize !== "xs" && <button onClick={() => setCardModal(p.id)} className={"product-identity block w-full text-left " + (tileSize === "s" ? "px-2 py-1 text-[10px]" : "px-3 py-2 text-sm")} title={p.name || ""}>
+                    {tileSize === "s" ? <div className="flex items-center gap-1.5 truncate text-neutral-400">
+                      <span className="product-identity-code">{p.code || "—"}</span>
                       {p.subject && <span className="truncate">· {p.subject}</span>}
-                    </div>
-                    {tileSize === "m" && <div className="mt-0.5 text-sm font-medium text-[#1E2023]" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{p.name || <span className="text-neutral-400">Без названия</span>}</div>}
+                    </div> : <>
+                      <div className="product-identity-code">{p.code || "—"}</div>
+                      <div className="product-identity-name line-clamp-2 text-[#1E2023]">{p.name || <span className="text-neutral-400">Без названия</span>}</div>
+                      {p.subject && <div className="product-identity-details min-w-0 truncate"><span className="text-[11px] text-[#636877]">{p.subject}</span></div>}
+                    </>}
                   </button>}
                 </div>
               );
@@ -4567,13 +4570,15 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
                   <th scope="row" className="purchase-line-product text-left font-medium">
                     <div className="flex items-center gap-2">
                       <div className="flex aspect-[3/4] w-[42px] shrink-0 items-center justify-center overflow-hidden rounded-[7px] bg-[#EEF0F4] text-neutral-300">{p.image ? <img src={p.image} alt="" className="h-full w-full object-cover" /> : <ImagePlus size={14} />}</div>
-                      <div className="min-w-0">
-                        <div className="purchase-secondary purchase-product-code">{p.code || "—"}</div>
-                        <button type="button" onClick={() => onOpenCard && onOpenCard(it.productId)} title={p.name || "Открыть карточку товара"} className="purchase-product-name mt-0.5 block max-w-full text-left hover:underline">{p.name || "Без названия"}</button>
+                      <div className="product-identity min-w-0 text-sm">
+                        <div className="product-identity-code">{p.code || "—"}</div>
+                        <button type="button" onClick={() => onOpenCard && onOpenCard(it.productId)} title={p.name || "Открыть карточку товара"} className="product-identity-name block max-w-full text-left hover:underline [overflow-wrap:anywhere]">{p.name || "Без названия"}</button>
                         {(p.subject || p.purchase?.link) && (
-                          <div className="purchase-secondary mt-0.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-                            {p.subject && <span className="min-w-0 truncate" title={p.subject}>{p.subject}</span>}
-                            {p.purchase?.link && <a href={p.purchase.link} target="_blank" rel="noreferrer" aria-label={`Ссылка поставщика для ${productLabel}`} className="inline-flex items-center gap-1 whitespace-nowrap text-blue-600 hover:underline">Ссылка <ExternalLink size={10} aria-hidden="true" /></a>}
+                          <div className="product-identity-details">
+                            <div className="purchase-secondary flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                              {p.subject && <span className="min-w-0 truncate" title={p.subject}>{p.subject}</span>}
+                              {p.purchase?.link && <a href={p.purchase.link} target="_blank" rel="noreferrer" aria-label={`Ссылка поставщика для ${productLabel}`} className="inline-flex items-center gap-1 whitespace-nowrap text-blue-600 hover:underline">Ссылка <ExternalLink size={10} aria-hidden="true" /></a>}
+                            </div>
                           </div>
                         )}
                       </div>
@@ -6930,17 +6935,23 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
           </div>
           {product.image && <button onClick={(e) => { e.stopPropagation(); onSetField && onSetField("image", null); }} title="Удалить фото" className="absolute right-0.5 top-0.5 hidden rounded-full bg-black/55 p-0.5 text-white hover:bg-red-600 group-hover:block"><X size={11} /></button>}
         </div>
-        <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 py-0.5 min-h-[92px]">
-          <div className="-ml-1.5 -mb-1.5 flex h-[18px] items-center">
-            <input value={product.code || ""} onChange={(e) => onSetField("code", e.target.value)} placeholder="код" style={{ width: Math.max(String(product.code || "").length, 3) + 2.4 + "ch" }} className={"h-[18px] rounded-md border border-transparent bg-transparent px-1.5 text-[15px] leading-none outline-none transition placeholder:font-semibold placeholder:text-neutral-400 hover:bg-neutral-100 focus:border-neutral-300 focus:bg-neutral-100 " + (product.code ? "font-semibold text-neutral-500 hover:border-neutral-200" : "font-semibold text-neutral-500 hover:border-dashed hover:border-neutral-200")} />
-          </div>
+        <div className="product-identity flex min-h-[92px] min-w-0 flex-1 flex-col justify-center py-0.5 text-xl">
           <input
+            aria-label="Код товара"
+            value={product.code || ""}
+            onChange={(e) => onSetField("code", e.target.value)}
+            placeholder="Код"
+            style={{ width: Math.max(String(product.code || "").length, 3) + 2.4 + "ch" }}
+            className={"product-identity-code -ml-1.5 min-h-7 max-w-full rounded-md border border-transparent bg-transparent px-1.5 py-0 outline-none transition placeholder:text-neutral-400 hover:border-neutral-200 hover:bg-neutral-100 focus:border-neutral-300 focus:bg-neutral-100 " + (!product.code ? "hover:border-dashed" : "")}
+          />
+          <input
+            aria-label="Название товара"
             value={product.name}
             onChange={(e) => onSetName(e.target.value)}
             placeholder="Название товара"
-            className="-ml-1.5 h-7 w-full max-w-2xl rounded-lg border border-transparent px-1.5 py-0 text-xl font-semibold leading-7 tracking-tight text-neutral-900 hover:border-neutral-200 focus:border-neutral-300 focus:outline-none focus:ring-2 focus:ring-orange-200"
+            className="product-identity-name -ml-1.5 min-h-7 w-full max-w-2xl rounded-lg border border-transparent px-1.5 py-0 tracking-tight text-neutral-900 hover:border-neutral-200 focus:border-neutral-300 focus:outline-none focus:ring-2 focus:ring-orange-200"
           />
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="product-identity-details flex flex-wrap items-center gap-2">
             <div className="relative">
               <button onClick={() => setStatusOpen((v) => !v)} className="inline-flex h-[26px] items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold transition hover:brightness-95" style={curStatus ? { background: curStatus.color + "1f", color: curStatus.color } : { background: "#f1f1f3", color: "#9a9a9a" }}>
                 {curStatus ? curStatus.name : "Без статуса"}
@@ -10865,15 +10876,17 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                         <td rowSpan={trs.length} style={{ ...stk(0, W_P, "#fff", 2), borderBottom: "1px solid #E0E3EA", borderRight: "1px solid #E0E3EA", verticalAlign: "middle", padding: 0 }}>
                           <div className="group/foc relative flex items-center gap-2 px-2 py-2">
                             {p.image && <RnpProductImage src={p.image} onOpen={() => onOpen && onOpen(p.id)} matchSummary />}
-                            <div className="min-w-0 flex-1 px-0.5 py-2">
-                              <button onClick={() => onOpen && onOpen(p.id)} className="flex w-full min-w-0 flex-col gap-1 text-left" title="Открыть карточку">
-                                <span className="text-xs font-semibold text-[#959DAD]">{p.code || "—"}</span>
-                                <span className="line-clamp-3 text-[13px] font-semibold leading-tight text-[#1E2023]">{p.name || "Без названия"}</span>
+                            <div className="product-identity min-w-0 flex-1 px-0.5 py-2 text-[13px]">
+                              <button onClick={() => onOpen && onOpen(p.id)} className="flex w-full min-w-0 flex-col text-left" title="Открыть карточку">
+                                <span className="product-identity-code">{p.code || "—"}</span>
+                                <span className="product-identity-name line-clamp-3 text-[#1E2023]">{p.name || "Без названия"}</span>
                               </button>
-                              {grouping && activeGroup.reasons.has(p.id) && <span className="mt-1.5 block text-[11px] font-semibold text-[#636877]">{activeGroup.reasons.get(p.id)}</span>}
-                              <div className="mt-2 flex items-center gap-1.5">
-                                <button onClick={() => setFocusId(f => f === p.id ? null : p.id)} aria-label={focusId === p.id ? "Выйти из фокуса" : "Фокус на этом товаре"} aria-pressed={focusId === p.id} title={focusId === p.id ? "Выйти из фокуса" : "Фокус на этом товаре"} className={"flex h-6 w-6 items-center justify-center rounded-md transition " + (focusId === p.id ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]")}><Focus size={14} /></button>
-                                <button onClick={(event) => onOpenCalculator?.(p.id, event.currentTarget, marketplace)} aria-label={marketplace === "ym" ? "Калькулятор Яндекс Маркета" : marketplace === "ozon" ? "Калькулятор Ozon" : "Калькулятор Wildberries"} title={marketplace === "ym" ? "Калькулятор Яндекс Маркета" : marketplace === "ozon" ? "Калькулятор Ozon" : "Калькулятор Wildberries"} className="flex h-6 w-6 items-center justify-center rounded-md bg-[#EDF0F4] text-[#636877] transition hover:bg-[#E0E3EA]"><Calculator size={14} /></button>
+                              <div className="product-identity-details space-y-1.5">
+                                {grouping && activeGroup.reasons.has(p.id) && <span className="block text-[11px] font-semibold text-[#636877]">{activeGroup.reasons.get(p.id)}</span>}
+                                <div className="flex items-center gap-1.5">
+                                  <button onClick={() => setFocusId(f => f === p.id ? null : p.id)} aria-label={focusId === p.id ? "Выйти из фокуса" : "Фокус на этом товаре"} aria-pressed={focusId === p.id} title={focusId === p.id ? "Выйти из фокуса" : "Фокус на этом товаре"} className={"flex h-6 w-6 items-center justify-center rounded-md transition " + (focusId === p.id ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]")}><Focus size={14} /></button>
+                                  <button onClick={(event) => onOpenCalculator?.(p.id, event.currentTarget, marketplace)} aria-label={marketplace === "ym" ? "Калькулятор Яндекс Маркета" : marketplace === "ozon" ? "Калькулятор Ozon" : "Калькулятор Wildberries"} title={marketplace === "ym" ? "Калькулятор Яндекс Маркета" : marketplace === "ozon" ? "Калькулятор Ozon" : "Калькулятор Wildberries"} className="flex h-6 w-6 items-center justify-center rounded-md bg-[#EDF0F4] text-[#636877] transition hover:bg-[#E0E3EA]"><Calculator size={14} /></button>
+                                </div>
                               </div>
                             </div>
 

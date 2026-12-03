@@ -4,6 +4,24 @@
 html, body, #root { height: 100%; }
 body { margin: 0; }
 
+.product-identity { --product-identity-spacing: .8em; }
+.product-identity-code,
+.product-identity-name {
+  font-size: inherit;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.product-identity-code {
+  color: var(--product-identity-code-color, #636877);
+  font-variant-numeric: tabular-nums;
+}
+.product-identity-code + .product-identity-name {
+  margin-top: calc(var(--product-identity-spacing) * .382);
+}
+.product-identity-details {
+  margin-top: calc(var(--product-identity-spacing) * .618);
+}
+
 /* пульсация значка «Фокус» в шапке */
 @keyframes focusPulse { 0%, 100% { transform: scale(0.8); } 50% { transform: scale(1.2); } }
 .focus-pulse { animation: focusPulse 1.6s ease-in-out infinite; transform-origin: center; }

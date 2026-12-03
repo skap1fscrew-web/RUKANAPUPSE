@@ -104,17 +104,6 @@
   border-top: 1px solid var(--purchase-line);
 }
 
-.purchase-product-code {
-  color: var(--purchase-hint);
-  font-weight: 600;
-}
-
-.purchase-product-name {
-  font-size: 14px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
 .purchase-field {
   min-height: 28px;
   border-color: var(--purchase-border);
