@@ -13,8 +13,11 @@ body { margin: 0; }
 }
 .product-identity-code {
   @apply tracking-tight;
+  --product-code-line-height: calc(var(--product-identity-line-height) / var(--product-code-scale, .9));
   color: #A5AAB5;
+  font-size: calc(1em * var(--product-code-scale, .9));
   font-variant-numeric: proportional-nums;
+  line-height: var(--product-code-line-height);
 }
 .product-identity-name {
   color: var(--product-identity-name-color, #1E2023);
