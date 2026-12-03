@@ -10494,7 +10494,7 @@ function RnpProductImage({ src, onOpen, matchSummary }) {
     observer?.observe(summary);
     return () => observer?.disconnect();
   }, [matchSummary, src]);
-  return <button ref={imageRef} onClick={onOpen} title="Открыть карточку" className="shrink-0 overflow-hidden rounded-md" style={matchSummary ? { width: 63, height: 84 } : { width: 40, height: 56 }}><img src={src} alt="" className="h-full w-full object-cover" /></button>;
+  return <button ref={imageRef} onClick={onOpen} title="Открыть карточку" className="shrink-0 overflow-hidden rounded-md" style={matchSummary ? { width: 63, height: 84 } : { width: 66.75, height: 89 }}><img src={src} alt="" className="h-full w-full object-cover" /></button>;
 }
 
 function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, wbOrdersMeta = {}, wbOrdSumMeta = {}, purchaseBatches = [], onOpen, onOpenCalculator, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds, onClose }) {
@@ -10895,11 +10895,11 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                       <>
                         <td rowSpan={trs.length} style={{ ...stk(0, W_P, "#fff", 2), borderBottom: "1px solid #E0E3EA", borderRight: "1px solid #E0E3EA", verticalAlign: "middle", padding: 0 }}>
                           <div className="group/foc relative flex items-center gap-2 px-2 py-2">
-                            {p.image && <RnpProductImage src={p.image} onOpen={() => onOpen && onOpen(p.id)} matchSummary />}
+                            {p.image && <RnpProductImage src={p.image} onOpen={() => onOpen && onOpen(p.id)} matchSummary={marketplace !== "ozon"} />}
                             <div className="product-identity min-w-0 flex-1 px-0.5 py-2 text-[13px]">
                               <button onClick={() => onOpen && onOpen(p.id)} className="flex w-full min-w-0 flex-col text-left" title="Открыть карточку">
                                 <span className="product-identity-code">{p.code || "—"}</span>
-                                <span className="product-identity-name line-clamp-3">{p.name || "Без названия"}</span>
+                                <span title={marketplace === "ozon" ? p.name : undefined} className={`product-identity-name ${marketplace === "ozon" ? "line-clamp-2" : "line-clamp-3"}`}>{p.name || "Без названия"}</span>
                               </button>
                               <div className="product-identity-details space-y-1.5">
                                 {grouping && activeGroup.reasons.has(p.id) && <span className="block text-[11px] font-semibold text-[#636877]">{activeGroup.reasons.get(p.id)}</span>}
