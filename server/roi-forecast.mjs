@@ -1,3 +1,4 @@
+import {logisticsPerSale} from './logistics-history.mjs';
 import {ozonEconomics} from '../src/lib/ozonEconomics.js';
 import {collectPrices} from './price-history.mjs';
 import {historyDay,isFrozenDay} from './history-policy.mjs';
@@ -55,7 +56,7 @@ export function forecastDay({day,today,params,orders={},advertising={},cost,logi
   if(!(costValue>0))missing.push(c?.reason||'Нет положительной себестоимости за день');
   sources.cost={day,uncertain:cost?.uncertain!==false||c?.uncertain!==false};
   let expenseCents=0,logisticsUnits=0,logisticsDays=0;
-  for(const row of logistics){const x=row.payload?.items?.[code];if(row.day>=from&&row.day<=to&&number(x?.units)>0&&x.expenseCents!=null&&finite(number(x.expenseCents))){expenseCents+=Number(x.expenseCents);logisticsUnits+=Number(x.units);logisticsDays++;}}
+  for(const row of logistics){const x=logisticsPerSale(row.payload?.items?.[code]);if(row.day>=from&&row.day<=to&&x){expenseCents+=x.expenseCents;logisticsUnits+=x.soldUnits;logisticsDays++;}}
   const log=logisticsUnits>0&&expenseCents>=0?expenseCents/100/logisticsUnits:null;
   if(log==null)missing.push('Нет итоговой логистики за предыдущие 14 дней');
   sources.logistics={from,to,days:logisticsDays,units:logisticsUnits,expenseCents};
