@@ -78,6 +78,7 @@ const DCOL = {
 };
 const DCOL_ORDER = ["product", "abc", "subject", "wb", "status", "del"];
 const DCOL_ORDER_OLD = ["image", "code", "wb", "subject", "name", "status"]; // прежний порядок по умолчанию
+const ABC_CATEGORIES = ["A+", "A", "B", "C"];
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
@@ -2910,7 +2911,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                           <td key="abc" style={base} className="px-2">
                             <select aria-label="ABC товара" value={p.abc || ""} onChange={(e) => updateProduct(p.id, "abc", e.target.value)} className="h-8 w-full cursor-pointer rounded-lg border-0 bg-[#EDF0F4] px-2 text-xs font-semibold text-[#636877]">
                               <option value="">—</option>
-                              {["A+", "A", "B", "C"].map((value) => <option key={value} value={value}>{value}</option>)}
+                              {ABC_CATEGORIES.map((value) => <option key={value} value={value}>{value}</option>)}
                             </select>
                           </td>
                         );
@@ -3345,7 +3346,6 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             onSetOneSize={(v) => setPlanField(cp.id, "oneSize", v)}
             onSetOneLabel={(v) => setPlanField(cp.id, "oneLabel", v)}
             onSetField={(f, v) => updateProduct(cp.id, f, v)}
-            subjects={subjects}
             unitConst={unitConst}
             onSetUnitConst={(patch) => setUnitConst((c) => ({ ...c, ...patch }))}
             productList={products}
@@ -6505,33 +6505,47 @@ function PromoDayEditor({ product, dkey, wbOrders = {}, onSetCell, onSetFlag, on
   );
 }
 
-// Выпадающий список «Предмет» (combobox): фильтрация по вводу + выбор из списка, свой текст разрешён
-function SubjectCombo({ value, subjects = [], onChange, auto = false }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
+function ProductAbcPicker({ value, onChange }) {
+  const pickerRef = useRef(null);
+  const triggerRef = useRef(null);
+  const category = ABC_CATEGORIES.includes(value) ? value : "";
+  const tone = category === "A+" || category === "A" ? "bg-[#EEE8FA] text-[#5B3AA6]"
+    : category === "B" ? "bg-[#E7EEF9] text-[#315785]" : "bg-[#F1F3F6] text-[#636877]";
   useEffect(() => {
-    if (!open) return;
-    const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
-    document.addEventListener("mousedown", h);
-    return () => document.removeEventListener("mousedown", h);
-  }, [open]);
-  const opts = (subjects || []).map((s) => s.name).filter(Boolean);
-  const q = (value || "").trim().toLowerCase();
-  const filtered = q ? opts.filter((n) => n.toLowerCase().includes(q)) : opts;
+    const closeOutside = (event) => {
+      const picker = pickerRef.current;
+      if (picker?.open && !picker.contains(event.target)) picker.open = false;
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, []);
+
+  const close = () => {
+    pickerRef.current.open = false;
+    triggerRef.current.focus();
+  };
   return (
-    <div ref={ref} className={auto ? "relative inline-block" : "relative w-full max-w-xs"}>
-      <div className={"flex items-center rounded-md border pr-1 focus-within:border-neutral-300 focus-within:ring-2 focus-within:ring-orange-200 " + (auto && !(value || "").trim() ? "border-dashed border-neutral-300 hover:border-neutral-400" : "border-transparent hover:border-neutral-200")}>
-        <input value={value || ""} onChange={(e) => { onChange(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} placeholder={auto ? "предмет" : "категория ВБ"} style={auto ? { width: Math.max((value || "").length, 7) + 1 + "ch" } : undefined} className={"bg-transparent px-1.5 py-0.5 focus:outline-none " + (auto ? "text-[15px] text-neutral-800 placeholder:text-neutral-400" : "min-w-0 flex-1 text-sm text-neutral-700")} />
-        <button type="button" onClick={() => setOpen((o) => !o)} className="shrink-0 rounded p-0.5 text-neutral-400 hover:text-neutral-700" title="Выбрать предмет"><ChevronDown size={14} /></button>
+    <details ref={pickerRef} className="group sm:relative" onKeyDown={(event) => {
+      if (event.key === "Escape" && pickerRef.current.open) {
+        event.stopPropagation();
+        close();
+      }
+    }}>
+      <summary ref={triggerRef} aria-label={category ? "Категория ABC: " + category : "Категория ABC"}
+        className={"flex h-[26px] cursor-pointer list-none items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold transition hover:brightness-95 [&::-webkit-details-marker]:hidden " + tone}>
+        {category ? "ABC · " + category : "ABC"}
+        <ChevronDown size={12} className="opacity-60 transition-transform group-open:rotate-180" aria-hidden="true" />
+      </summary>
+      <div role="group" aria-label="Категории ABC" className="absolute left-0 top-full z-30 mt-1.5 w-40 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl">
+        {[...ABC_CATEGORIES, ""].map((option) => (
+          <button key={option} type="button" aria-pressed={option === category} onClick={() => { close(); onChange(option); }}
+            className={"flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-neutral-50 " + (option === category ? "font-semibold text-neutral-900" : "text-neutral-600")}>
+            {option || "Без категории"}
+            {option === category && <Check size={14} aria-hidden="true" />}
+          </button>
+        ))}
       </div>
-      {open && filtered.length > 0 && (
-        <div className="absolute left-0 top-full z-[60] mt-1 max-h-60 w-full min-w-[180px] overflow-auto rounded-lg border border-neutral-200 bg-white py-1 shadow-xl">
-          {filtered.map((n) => (
-            <button key={n} type="button" onMouseDown={(e) => { e.preventDefault(); onChange(n); setOpen(false); }} className={"flex w-full items-center px-3 py-1.5 text-left text-sm hover:bg-neutral-50 " + (n === value ? "font-semibold text-orange-700" : "text-neutral-700")}>{n}</button>
-          ))}
-        </div>
-      )}
-    </div>
+    </details>
   );
 }
 
@@ -6604,7 +6618,7 @@ const CARD_DASHBOARDS = [
   ["sizes", "РАЗМЕРЫ"], ["stock", "ОСТАТКИ"],
 ];
 
-function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, subjects = [], unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onSetRnpBudget, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData: cachedMsData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, renderRnp, onCloseExpanded, onClose, initialUnitOpen = false }) {
+function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onSetRnpBudget, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData: cachedMsData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, renderRnp, onCloseExpanded, onClose, initialUnitOpen = false }) {
   const ownStore = OWN_WAREHOUSES[project];
   const cardOverlayRootRef = useRef(null);
   const previewEnd = isoYMD(new Date());
@@ -6666,7 +6680,6 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
     return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape, true); };
   }, [dashboardMenuOpen]);
   const [statusOpen, setStatusOpen] = useState(false);
-  const [wbEdit, setWbEdit] = useState(false);
   const [ratesEdit, setRatesEdit] = useState(false);
   const curStatus = (statuses || []).find((s) => s.name === product.status);
   // Задачи карточки = задачи типа «Товар» этого товара из общего раздела «Задачи».
@@ -6951,7 +6964,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
             placeholder="Название товара"
             className="product-identity-name -ml-1.5 h-[var(--product-identity-line-height)] w-full max-w-2xl rounded-lg border-0 px-1.5 py-0 tracking-tight hover:bg-neutral-100 focus:outline-none focus:ring-2 focus:ring-orange-200"
           />
-          <div className="product-identity-details flex flex-wrap items-center gap-2">
+          <div className="product-identity-details relative flex flex-wrap items-center gap-2">
             <div className="relative">
               <button onClick={() => setStatusOpen((v) => !v)} className="inline-flex h-[26px] items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold transition hover:brightness-95" style={curStatus ? { background: curStatus.color + "1f", color: curStatus.color } : { background: "#f1f1f3", color: "#9a9a9a" }}>
                 {curStatus ? curStatus.name : "Без статуса"}
@@ -6977,14 +6990,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                 </>
               )}
             </div>
-            <div className="flex h-[26px] items-center rounded-lg bg-neutral-100 px-1.5"><SubjectCombo auto value={product.subject} subjects={subjects} onChange={(v) => onSetField("subject", v)} /></div>
-            {product.wb && !wbEdit ? (
-              <span className="group inline-flex items-center gap-1.5">
-                <a href={`https://global.wildberries.ru/catalog/${String(product.wb).trim()}/detail.aspx`} target="_blank" rel="noreferrer" title={"Артикул WB " + product.wb + " — открыть на сайте"} className="inline-flex items-center gap-1 text-[13px] font-semibold text-violet-700 hover:text-violet-900">WB <ExternalLink size={13} /></a>
-                <button onClick={() => setWbEdit(true)} title="Изменить артикул WB" className="hidden rounded p-0.5 text-neutral-300 hover:text-neutral-600 group-hover:inline-flex"><Pencil size={11} /></button></span>
-            ) : (
-              <input autoFocus={wbEdit} value={product.wb || ""} onChange={(e) => onSetField("wb", e.target.value)} onBlur={() => setWbEdit(false)} onKeyDown={(e) => e.key === "Enter" && setWbEdit(false)} placeholder="+ WB артикул" style={{ width: Math.max(String(product.wb || "").length, 12) + 2.4 + "ch" }} className="h-[26px] rounded-md border border-transparent bg-transparent px-2 text-[13px] font-semibold outline-none transition placeholder:font-semibold placeholder:text-neutral-400 hover:border-dashed hover:border-neutral-200 hover:bg-neutral-100 focus:border-solid focus:border-neutral-300 focus:bg-neutral-100" />
-            )}
+            <ProductAbcPicker value={product.abc} onChange={(category) => onSetField("abc", category)} />
           </div>
         </div>
         {(() => {
