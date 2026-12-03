@@ -2901,7 +2901,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                               </button>
                               <div className="product-identity flex min-w-0 flex-1 flex-col text-[13px]">
                                 <input aria-label="Код товара" value={p.code || ""} onChange={(e) => updateProduct(p.id, "code", e.target.value)} placeholder="Код" className="product-identity-code w-full border-0 bg-transparent p-0 outline-none" />
-                                <button onClick={() => setCardModal(p.id)} title="Открыть карточку товара" className="product-identity-name w-full text-left text-[#1E2023] [overflow-wrap:anywhere]">{p.name || "Название товара"}</button>
+                                <button onClick={() => setCardModal(p.id)} title="Открыть карточку товара" className="product-identity-name w-full text-left [overflow-wrap:anywhere]">{p.name || "Название товара"}</button>
                               </div>
                             </div>
                           </td>
@@ -3121,7 +3121,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                       <button onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setSupplyMenu({ productId: p.id, x: r.right, y: r.bottom }); }} className={"rounded-md absolute right-2 top-2 p-1 shadow transition " + (inSupply ? "bg-teal-600 text-white opacity-100" : "bg-white/90 text-neutral-500 opacity-0 hover:text-teal-700 group-hover:opacity-100")} title="Добавить в поставку"><PackagePlus size={14} /></button>
                     ); })()}
                     {tileSize !== "xs" && <button onClick={() => removeProduct(p.id)} className="rounded-md absolute right-2 bottom-2 bg-white/90 p-1 text-neutral-400 opacity-0 shadow transition hover:text-red-500 group-hover:opacity-100" title="Удалить"><Trash2 size={14} /></button>}
-                    {tileSize === "xs" && <div className="product-identity pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-1.5 pb-1 pt-5 text-[10px] text-white opacity-0 transition group-hover:opacity-100 [--product-identity-code-color:#fff]"><div className="product-identity-code">{p.code || "—"}</div><div className="product-identity-name truncate">{p.name}</div></div>}
+                    {tileSize === "xs" && <div className="product-identity pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-1.5 pb-1 pt-5 text-[10px] opacity-0 transition group-hover:opacity-100 [--product-identity-name-color:#fff]"><div className="product-identity-code">{p.code || "—"}</div><div className="product-identity-name truncate">{p.name}</div></div>}
                   </div>
                   {tileSize !== "xs" && <button onClick={() => setCardModal(p.id)} className={"product-identity block w-full text-left " + (tileSize === "s" ? "px-2 py-1 text-[10px]" : "px-3 py-2 text-sm")} title={p.name || ""}>
                     {tileSize === "s" ? <div className="flex items-center gap-1.5 truncate text-neutral-400">
@@ -3129,7 +3129,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                       {p.subject && <span className="truncate">· {p.subject}</span>}
                     </div> : <>
                       <div className="product-identity-code">{p.code || "—"}</div>
-                      <div className="product-identity-name line-clamp-2 text-[#1E2023]">{p.name || <span className="text-neutral-400">Без названия</span>}</div>
+                      <div className="product-identity-name line-clamp-2">{p.name || <span className="text-neutral-400">Без названия</span>}</div>
                       {p.subject && <div className="product-identity-details min-w-0 truncate"><span className="text-[11px] text-[#636877]">{p.subject}</span></div>}
                     </>}
                   </button>}
@@ -6942,14 +6942,14 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
             onChange={(e) => onSetField("code", e.target.value)}
             placeholder="Код"
             style={{ width: Math.max(String(product.code || "").length, 3) + 2.4 + "ch" }}
-            className={"product-identity-code -ml-1.5 min-h-7 max-w-full rounded-md border border-transparent bg-transparent px-1.5 py-0 outline-none transition placeholder:text-neutral-400 hover:border-neutral-200 hover:bg-neutral-100 focus:border-neutral-300 focus:bg-neutral-100 " + (!product.code ? "hover:border-dashed" : "")}
+            className="product-identity-code -ml-1.5 h-[var(--product-identity-line-height)] max-w-full rounded-md border-0 bg-transparent px-1.5 py-0 outline-none transition placeholder:text-neutral-400 hover:bg-neutral-100 focus:bg-neutral-100 focus:ring-1 focus:ring-neutral-300"
           />
           <input
             aria-label="Название товара"
             value={product.name}
             onChange={(e) => onSetName(e.target.value)}
             placeholder="Название товара"
-            className="product-identity-name -ml-1.5 min-h-7 w-full max-w-2xl rounded-lg border border-transparent px-1.5 py-0 tracking-tight text-neutral-900 hover:border-neutral-200 focus:border-neutral-300 focus:outline-none focus:ring-2 focus:ring-orange-200"
+            className="product-identity-name -ml-1.5 h-[var(--product-identity-line-height)] w-full max-w-2xl rounded-lg border-0 px-1.5 py-0 tracking-tight hover:bg-neutral-100 focus:outline-none focus:ring-2 focus:ring-orange-200"
           />
           <div className="product-identity-details flex flex-wrap items-center gap-2">
             <div className="relative">
@@ -10879,7 +10879,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                             <div className="product-identity min-w-0 flex-1 px-0.5 py-2 text-[13px]">
                               <button onClick={() => onOpen && onOpen(p.id)} className="flex w-full min-w-0 flex-col text-left" title="Открыть карточку">
                                 <span className="product-identity-code">{p.code || "—"}</span>
-                                <span className="product-identity-name line-clamp-3 text-[#1E2023]">{p.name || "Без названия"}</span>
+                                <span className="product-identity-name line-clamp-3">{p.name || "Без названия"}</span>
                               </button>
                               <div className="product-identity-details space-y-1.5">
                                 {grouping && activeGroup.reasons.has(p.id) && <span className="block text-[11px] font-semibold text-[#636877]">{activeGroup.reasons.get(p.id)}</span>}

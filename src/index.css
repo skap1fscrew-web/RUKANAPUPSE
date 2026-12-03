@@ -4,22 +4,22 @@
 html, body, #root { height: 100%; }
 body { margin: 0; }
 
-.product-identity { --product-identity-spacing: .8em; }
+.product-identity { --product-identity-line-height: 1.125em; }
 .product-identity-code,
 .product-identity-name {
   font-size: inherit;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: var(--product-identity-line-height);
 }
 .product-identity-code {
-  color: var(--product-identity-code-color, #636877);
+  color: #A5AAB5;
   font-variant-numeric: tabular-nums;
 }
-.product-identity-code + .product-identity-name {
-  margin-top: calc(var(--product-identity-spacing) * .382);
+.product-identity-name {
+  color: var(--product-identity-name-color, #1E2023);
 }
 .product-identity-details {
-  margin-top: calc(var(--product-identity-spacing) * .618);
+  margin-top: .4944em;
 }
 
 /* пульсация значка «Фокус» в шапке */
