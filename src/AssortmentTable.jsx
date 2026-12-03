@@ -1,4 +1,5 @@
 import RnpTableScroll from './RnpTableScroll';
+import RnpMarketplaceSwitch from './RnpMarketplaceSwitch';
 import RnpProductGroups from './RnpProductGroups';
 import {groupMetrics, makeRnpGroups, RNP_ABC_PREFIX, rnpAbcKey, shiftRnpDay, unchangedPriceDays, validCustomGroup} from './lib/rnpGroups';
 import {OWN_WAREHOUSES, scopedMsStock, cardStockSources} from './lib/projectStock';
@@ -10575,7 +10576,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
       } : undefined}>
       <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-xs">
         <h2 className="mr-4 text-sm font-semibold text-[#1E2023]">РНП</h2>
-        <div role="group" aria-label="Площадка РНП" className="inline-flex h-[28.8px] items-stretch rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">{[["wb", "ВБ"], ["ozon", "Ozon"],...(project === "droprise" ? [["ym","ЯМ"]] : [])].map(([id, label]) => <button key={id} aria-pressed={marketplace === id} onClick={() => switchMarketplace(id)} className="flex items-center rounded-md px-3 text-xs font-semibold transition" style={marketplace === id ? { background: id === "wb" ? "#74477F" : id === "ym" ? "#F9F961" : "#4C80BC", color: id === "ym" ? "#1E2023" : "white" } : { color: "#636877" }}>{label}</button>)}</div>
+        <RnpMarketplaceSwitch project={project} value={marketplace} onChange={switchMarketplace} />
         <div className="inline-flex items-center gap-1 rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">
           <button onClick={() => setEndOff((o) => o - 7)} title="Неделей раньше" className="flex h-[25.2px] w-[25.2px] shrink-0 items-center justify-center rounded-md bg-white text-[#636877] transition hover:bg-neutral-50"><ChevronLeft size={16} /></button>
           <span className="flex h-[25.2px] items-center rounded-md px-2 text-xs font-semibold text-[#636877]">{fmtRange(start, end)}</span>

@@ -1,9 +1,8 @@
 import {useEffect,useRef,useState,useId} from 'react';
 import {ChevronRight} from 'lucide-react';
 import {yandexEconomics} from './lib/yandexEconomics';
-import CalculatorFrame, {CalculatorParameters} from './CalculatorFrame';
+import CalculatorFrame, {CalculatorField, CalculatorParameters, CalculatorResults, calculatorSourceHint} from './CalculatorFrame';
 const rub=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ru-RU')+' ₽':'—';
-const pct=n=>Number.isFinite(n)?Math.round(n)+'%':'—';
 export default function YandexMiniCalculator({project,product,anchor,onClose,embedded=false,initialDetails=false}){
  const[draft,setDraft]=useState(()=>({...product,acquiringYm:product.acquiringYm??'1.6',taxRateYm:product.taxRateYm??product.taxRate??'8',drrYm:product.drrYm??'',ymLogisticsMode:product.ymLogisticsMode??'manual'})),[details,setDetails]=useState(initialDetails);
  const latestPrice=useRef(draft.priceYm);latestPrice.current=draft.priceYm;
@@ -17,12 +16,18 @@ export default function YandexMiniCalculator({project,product,anchor,onClose,emb
  const calc=yandexEconomics(draft),valid=calc.valid&&['priceYm','cost','sppYm','drrYm','commissionYm','acquiringYm','taxRateYm'].every(k=>draft[k]!=null&&String(draft[k]).trim()!==''&&Number.isFinite(Number(String(draft[k]).replace(',','.')))),manual=draft.ymLogisticsMode==='manual';
  const sourceMap={priceYm:'price',cost:'cost',sppYm:'spp',drrYm:'drr',commissionYm:'commission',logisticsManualYm:'logistics'};
  const source=key=>{if(dirty.current.has(key))return 'Вручную';if(loading)return '…';const value=context?.[sourceMap[key]];if(value?.value==null)return 'Из карточки';return value.day?value.day.slice(8,10)+'.'+value.day.slice(5,7)+(value.uncertain?' ≈':''):value.days+'/14';};
- const field=(label,key,unit='%',hint)=> <label className="oz-mini-label" key={key}><span className="oz-mini-label-row" title={hint}>{label}{sourceMap[key]&&<span className="oz-mini-source">{source(key)}</span>}</span><span className="oz-mini-input-wrap"><input aria-label={label} inputMode="decimal" value={draft[key]??''} onChange={e=>edit(key,e.target.value)} placeholder="—" className={key==='cost'&&context?.cost?.uncertain&&!dirty.current.has(key)?'oz-mini-uncertain':''}/><span>{unit}</span></span></label>;
+ const field=(label,key,unit='%',hint)=>{
+  const caption=sourceMap[key]?source(key):undefined;
+  const details=[calculatorSourceHint(context,sourceMap[key],caption),hint].filter(Boolean).join(' · ');
+  return <CalculatorField key={key} embedded={embedded} label={label} unit={unit} value={draft[key]}
+    onChange={value=>edit(key,value)} hint={details||undefined} source={caption}
+    estimated={key==='cost'&&context?.cost?.uncertain&&!dirty.current.has(key)}/>;
+ };
  return <CalculatorFrame embedded={embedded} title="Калькулятор ЯМ · FBY" label="Калькулятор Яндекс Маркета" product={product} anchor={anchor} onClose={onClose} expanded={details}
   parameters={details&&<CalculatorParameters id={detailsId} embedded={embedded}
    onClose={()=>{setDetails(false);detailsToggle.current?.focus();}}
    commission={<>
-   {field('Комиссия ЯМ','commissionYm')}<button className="oz-mini-details-toggle" disabled={tariffLoading} onClick={()=>tariff(draft.priceYm)}>{tariffLoading?'Загрузка тарифа…':'Тариф FBY при этой цене'}</button>{tariffError&&<p className="oz-mini-period">{tariffError}</p>}
+   <div className="oz-mini-commission-action">{field('Комиссия ЯМ','commissionYm')}<button className="oz-mini-details-toggle" disabled={tariffLoading} onClick={()=>tariff(draft.priceYm)}>{tariffLoading?'Загрузка тарифа…':'Тариф FBY при этой цене'}</button>{tariffError&&<p className="oz-mini-period">{tariffError}</p>}</div>
    </>}
    logistics={<>
    <div className="oz-mini-modes">{[['manual','Итоговая'],['calc','По выкупу']].map(([mode,label])=><button key={mode} aria-pressed={(manual?'manual':'calc')===mode} onClick={()=>edit('ymLogisticsMode',mode)}>{label}</button>)}</div>
@@ -32,13 +37,13 @@ export default function YandexMiniCalculator({project,product,anchor,onClose,emb
    fees={<>
    {field('Эквайринг','acquiringYm','%','От цены до скидки МП')}{field('Налог','taxRateYm','%','От цены после скидки МП')}
    </>}/>}>
-   <div className="oz-mini-period"><span>{loading?"Загрузка РНП ЯМ…":error||"ИП Москвин · ЯМ"}</span>{context?.from&&<span>{context.from.slice(8,10)}.{context.from.slice(5,7)}–{context.to.slice(8,10)}.{context.to.slice(5,7)}</span>}</div>
+   {(!embedded||loading||error)&&<div className="oz-mini-period"><span>{loading?"Загрузка РНП ЯМ…":error||"ИП Москвин · ЯМ"}</span>{!embedded&&context?.from&&<span>{context.from.slice(8,10)}.{context.from.slice(5,7)}–{context.to.slice(8,10)}.{context.to.slice(5,7)}</span>}</div>}
    <div className="oz-mini-overview">
     <div className="oz-mini-inputs">
    <div className="oz-mini-grid">{field('Цена','priceYm','₽')}{field('Себестоимость','cost','₽')}{field('Скидка МП','sppYm')}{field('ДРР','drrYm')}</div>
-   {context?.drr?.reason&&<div className="oz-mini-period" title={context.drr.reason}>ДРР укажите вручную: реклама общего кабинета не разделена по ИП.</div>}<div className="oz-mini-after"><span>После скидки МП</span><output>{rub(calc.afterSpp)}</output></div>
+   {!embedded&&context?.drr?.reason&&<div className="oz-mini-period" title={context.drr.reason}>ДРР укажите вручную: реклама общего кабинета не разделена по ИП.</div>}<div className="oz-mini-after"><span>После скидки МП</span><output>{rub(calc.afterSpp)}</output></div>
     </div>
-   <div className="oz-mini-results" aria-live="polite">{[['Чистая прибыль',valid?rub(calc.profit):'—'],['Рентабельность',valid?pct(calc.roi):'—'],['Маржа',valid?pct(calc.margin):'—']].map(([label,value])=><div key={label}><span>{label}</span><strong className={value==='—'?'oz-mini-no-result':valid&&calc.profit<0?'oz-mini-loss':''}>{value}</strong></div>)}</div>
+    <CalculatorResults calc={calc} valid={valid} />
    </div>
    <div className="oz-mini-target-section">
    <div className="oz-mini-target-label">Цена для рентабельности</div><div className="oz-mini-targets">{(project==='droprise'?[20,35,50]:[35,50,75,100,125]).map(roi=>{const value=calc.targetPrice(roi/100);return <button key={roi} disabled={!valid||!Number.isFinite(value)} onClick={()=>edit('priceYm',String(Math.ceil(value)))} title="Подставить цену в калькулятор"><span>{roi}%</span><b>{valid?rub(value):'—'}</b></button>;})}</div>

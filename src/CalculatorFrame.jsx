@@ -94,12 +94,19 @@ export default function CalculatorFrame({ embedded, title, label = title, produc
 }
 
 export function CalculatorParameters({ id, embedded, onClose, commission, logistics, fees }) {
+  if (embedded) return <aside id={id} className="oz-mini-detail-body" aria-label="Параметры расчёта">
+    <div className="oz-mini-detail-layout">
+      <div className="oz-mini-logistics">{logistics}</div>
+      <div className="oz-mini-charges">{commission}{fees}</div>
+    </div>
+  </aside>;
+
   return <aside id={id} className="oz-mini-detail-body"
-    aria-label={embedded ? "Параметры расчёта" : "Параметры расчёта справа"}>
-    {!embedded && <div className="oz-mini-head">
+    aria-label="Параметры расчёта справа">
+    <div className="oz-mini-head">
       <h4>ПАРАМЕТРЫ РАСЧЁТА</h4>
       <button type="button" className="oz-mini-icon" aria-label="Скрыть параметры" onClick={onClose}><X size={14} /></button>
-    </div>}
+    </div>
     <div className="oz-mini-detail-layout">
       <div className="oz-mini-commission">{commission}</div>
       <div className="oz-mini-rule" />
@@ -108,4 +115,48 @@ export function CalculatorParameters({ id, embedded, onClose, commission, logist
       <div className="oz-mini-fees">{fees}</div>
     </div>
   </aside>;
+}
+
+export function CalculatorField({ label, unit, value, onChange, hint, source, estimated, embedded }) {
+  return <label className="oz-mini-label" title={hint}>
+    <span className="oz-mini-label-row">
+      <span>{label}</span>
+      {!embedded && source && <span className={"oz-mini-source" + (estimated ? " oz-mini-uncertain" : "")}>{source}</span>}
+    </span>
+    <span className="oz-mini-input-wrap">
+      <input aria-label={label} aria-description={embedded ? hint : undefined} inputMode="decimal" value={value ?? ""}
+        onChange={event => onChange(event.target.value)} placeholder="—" className={estimated ? "oz-mini-uncertain" : undefined} />
+      <span>{unit}</span>
+    </span>
+  </label>;
+}
+
+export function calculatorSourceHint(context, field, caption) {
+  if (!caption) return undefined;
+  if (caption === "…") return "Загрузка данных РНП";
+  if (caption === "Вручную") return "Введено вручную для расчёта";
+  const entry = context?.[field];
+  if (entry?.value == null) return entry?.reason || caption;
+  if (entry.day) return ["Данные на " + entry.day, entry.uncertain && "Предварительное значение"].filter(Boolean).join(" · ");
+  const period = context.from && context.to ? context.from + " — " + context.to : "";
+  return ["РНП", period, Number.isFinite(entry.days) && entry.days + " из 14 дней"].filter(Boolean).join(" · ");
+}
+
+export function CalculatorResults({ calc, valid = calc.valid }) {
+  const metrics = [
+    { key: "profit", label: "Чистая прибыль", format: value => value.toLocaleString("ru-RU") + " ₽" },
+    { key: "roi", label: "Рентабельность", format: value => value + "%" },
+    { key: "margin", label: "Маржа", format: value => value + "%" },
+  ];
+  return <div className="oz-mini-results" aria-live="polite">
+    {metrics.map(({ key, label, format }) => {
+      const available = valid && Number.isFinite(calc[key]);
+      return <div key={key} data-metric={key}>
+        <span>{label}</span>
+        <strong className={!available ? "oz-mini-no-result" : calc.profit < 0 ? "oz-mini-loss" : undefined}>
+          {available ? format(Math.round(calc[key])) : "—"}
+        </strong>
+      </div>;
+    })}
+  </div>;
 }

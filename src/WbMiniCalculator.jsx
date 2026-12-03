@@ -1,9 +1,8 @@
 import {useEffect,useRef,useState,useId} from 'react';
 import {ChevronRight} from 'lucide-react';
 import {wbEconomics} from './lib/wbEconomics';
-import CalculatorFrame, {CalculatorParameters} from './CalculatorFrame';
+import CalculatorFrame, {CalculatorField, CalculatorParameters, CalculatorResults, calculatorSourceHint} from './CalculatorFrame';
 const rub=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ru-RU')+' ₽':'—';
-const pct=n=>Number.isFinite(n)?Math.round(n)+'%':'—';
 export default function WbMiniCalculator({project,product,anchor,onClose,embedded=false,initialDetails=false}){
  const[draft,setDraft]=useState(()=>({...product})),[details,setDetails]=useState(initialDetails);
  const detailsToggle=useRef(null),dirty=useRef(new Set()),detailsId=useId();
@@ -13,7 +12,13 @@ export default function WbMiniCalculator({project,product,anchor,onClose,embedde
  const calc=wbEconomics(draft),manual=draft.wbLogisticsMode==='manual';
  const sourceMap={price:'price',cost:'cost',spp:'spp',drr:'drr',commission:'commission',logisticsManualWb:'logistics'};
  const source=key=>{if(dirty.current.has(key))return 'Вручную';if(loading)return '…';const value=context?.[sourceMap[key]];if(value?.value==null)return 'Из карточки';return value.day?value.day.slice(8,10)+'.'+value.day.slice(5,7)+(value.uncertain?' ≈':''):value.days+'/14';};
- const field=(label,key,unit='%',hint)=> <label className="oz-mini-label" key={key}><span className="oz-mini-label-row" title={hint}>{label}{sourceMap[key]&&<span className="oz-mini-source">{source(key)}</span>}</span><span className="oz-mini-input-wrap"><input aria-label={label} inputMode="decimal" value={draft[key]??''} onChange={e=>edit(key,e.target.value)} placeholder="—" className={key==='cost'&&context?.cost?.uncertain&&!dirty.current.has(key)?'oz-mini-uncertain':''}/><span>{unit}</span></span></label>;
+ const field=(label,key,unit='%',hint)=>{
+  const caption=sourceMap[key]?source(key):undefined;
+  const details=[calculatorSourceHint(context,sourceMap[key],caption),hint].filter(Boolean).join(' · ');
+  return <CalculatorField key={key} embedded={embedded} label={label} unit={unit} value={draft[key]}
+    onChange={value=>edit(key,value)} hint={details||undefined} source={caption}
+    estimated={key==='cost'&&context?.cost?.uncertain&&!dirty.current.has(key)}/>;
+ };
  return <CalculatorFrame embedded={embedded} title="Калькулятор Wildberries" product={product} anchor={anchor} onClose={onClose} expanded={details}
   parameters={details&&<CalculatorParameters id={detailsId} embedded={embedded}
    onClose={()=>{setDetails(false);detailsToggle.current?.focus();}}
@@ -28,13 +33,13 @@ export default function WbMiniCalculator({project,product,anchor,onClose,embedde
    fees={<>
    {field('Эквайринг','acquiring','%','От цены до СПП')}{field('Налог','taxRate','%','От цены после СПП')}
    </>}/>}>
-   <div className="oz-mini-period"><span>{loading?"Загрузка РНП WB…":error||"Авто из РНП WB"}</span>{context&&<span>{context.from.slice(8,10)}.{context.from.slice(5,7)}–{context.to.slice(8,10)}.{context.to.slice(5,7)}</span>}</div>
+   {(!embedded||loading||error)&&<div className="oz-mini-period"><span>{loading?"Загрузка РНП WB…":error||"Авто из РНП WB"}</span>{!embedded&&context&&<span>{context.from.slice(8,10)}.{context.from.slice(5,7)}–{context.to.slice(8,10)}.{context.to.slice(5,7)}</span>}</div>}
    <div className="oz-mini-overview">
     <div className="oz-mini-inputs">
    <div className="oz-mini-grid">{field('Цена','price','₽')}{field('Себестоимость','cost','₽')}{field('СПП','spp')}{field('ДРР','drr')}</div>
    <div className="oz-mini-after"><span>После СПП</span><output>{rub(calc.afterSpp)}</output></div>
     </div>
-   <div className="oz-mini-results" aria-live="polite">{[['Чистая прибыль',calc.valid?rub(calc.profit):'—'],['Рентабельность',calc.valid?pct(calc.roi):'—'],['Маржа',calc.valid?pct(calc.margin):'—']].map(([label,value])=><div key={label}><span>{label}</span><strong className={value==='—'?'oz-mini-no-result':calc.valid&&calc.profit<0?'oz-mini-loss':''}>{value}</strong></div>)}</div>
+    <CalculatorResults calc={calc} />
    </div>
    <div className="oz-mini-target-section">
    <div className="oz-mini-target-label">Цена для рентабельности</div><div className="oz-mini-targets">{(project==='droprise'?[20,35,50]:[35,50,75,100,125]).map(roi=>{const value=calc.targetPrice(roi/100);return <button key={roi} disabled={!calc.valid||!Number.isFinite(value)} onClick={()=>edit('price',String(Math.ceil(value)))} title="Подставить цену в калькулятор"><span>{roi}%</span><b>{calc.valid?rub(value):'—'}</b></button>;})}</div>
