@@ -3358,7 +3358,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           <CardTasksModal
             key={cp.id + ":" + cardUnitOpen}
             initialUnitOpen={cardUnitOpen}
-            renderRnp={() => (<RnpOverview singleProduct ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={[withConst(cp)]} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={() => {}} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />)}
+            renderRnp={(onClose) => (<RnpOverview singleProduct onClose={onClose} ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={[withConst(cp)]} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={() => {}} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />)}
             onCloseExpanded={() => setCardCalculator(null)}
             project={project}
             msData={msData} msReady={!!(msCfg && msCfg.token)} msLoading={msLoading} onFetchMs={() => { fetchMs(); }} ozStockData={ozData} wbWayData={wbWay}
@@ -7200,7 +7200,12 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
   const [seasonOpen, setSeasonOpen] = useState(false);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [fullBlock, setFullBlock] = useState(null); // "promo" | "purchase" | "analytics" — раскрытый на весь экран блок
-  const closeFullBlock = () => { setFullBlock(null); onCloseExpanded?.(); };
+  const rnpPreviewRef = useRef(null);
+  const closeFullBlock = () => {
+    setFullBlock(null);
+    onCloseExpanded?.();
+    if (fullBlock === "promo") rnpPreviewRef.current?.focus();
+  };
   const [calBlockOpen, setCalBlockOpen] = useState(false);
   const [unitOpen, setUnitOpen] = useState(initialUnitOpen);
   const [promoOpen, setPromoOpen] = useState(false);
@@ -7740,7 +7745,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
 
             {/* Блоки-плитки: Продвижение / Закупка / Фонд маркетинга / Аналитика / Размеры (раскрываются на весь экран) */}
             {tileDashboardsVisible && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {dashboardVisible("promo") && <button onClick={() => setFullBlock("promo")} className="group relative flex h-full flex-col rounded-2xl border border-neutral-200 bg-white p-4 text-left transition hover:border-orange-300 hover:shadow-sm">
+              {dashboardVisible("promo") && <button ref={rnpPreviewRef} onClick={() => setFullBlock("promo")} className="group relative flex h-full flex-col rounded-2xl border border-neutral-200 bg-white p-4 text-left transition hover:border-orange-300 hover:shadow-sm">
                 <Maximize2 size={13} className="absolute right-3 top-3 text-[#959DAD] transition group-hover:text-[#636877]" />
                 <div className="flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wide text-neutral-400"><span className="h-2 w-2 rounded-full bg-orange-400" /> РНП</div>
                 {(() => {
@@ -7836,11 +7841,16 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
 
             {/* Полноэкранный просмотр выбранного блока */}
             {fullBlock && cardOverlayRootRef.current && createPortal(
-              <div data-card-dashboard-backdrop className="fixed inset-0 z-[70] flex items-start justify-center bg-neutral-900/40 p-3 sm:p-6" style={{margin:0}} onClick={closeFullBlock}>
-                <div role="dialog" aria-modal="true" aria-label={fullBlock === "promo" ? "РНП товара" : fullBlock === "stock" ? "Остатки" : "Дашборд товара"} className={"flex flex-col overflow-hidden rounded-2xl bg-white shadow-xl " + (fullBlock === "promo" ? "h-[96vh] max-h-[96vh] w-full max-w-[98vw]" : "max-h-[94vh] w-full " + (fullBlock === "analytics" ? "max-w-6xl" : (fullBlock === "mktfund" || fullBlock === "content" || fullBlock === "stock") ? "max-w-2xl" : "max-w-5xl"))} onClick={(e) => e.stopPropagation()}>
+              <div data-card-dashboard-backdrop className={"fixed inset-0 z-[70] flex items-start justify-center bg-neutral-900/40 p-3 sm:p-6" + (fullBlock === "promo" ? " overflow-y-auto overscroll-contain" : "")} style={{margin:0}} onClick={closeFullBlock}>
+                {fullBlock === "promo" ? (
+                  <div role="dialog" aria-modal="true" aria-label="РНП товара" className="w-full min-w-0 max-w-[98vw] rounded-2xl shadow-xl"
+                    onClick={(event) => event.stopPropagation()}>
+                    {renderRnp?.(closeFullBlock)}
+                  </div>
+                ) : <div role="dialog" aria-modal="true" aria-label={fullBlock === "stock" ? "Остатки" : "Дашборд товара"} className={"flex max-h-[94vh] w-full flex-col overflow-hidden rounded-2xl bg-white shadow-xl " + (fullBlock === "analytics" ? "max-w-6xl" : (fullBlock === "mktfund" || fullBlock === "content" || fullBlock === "stock") ? "max-w-2xl" : "max-w-5xl")} onClick={(e) => e.stopPropagation()}>
                   <div className="flex flex-wrap items-center gap-2 border-b border-neutral-100 px-5 py-3">
                     <div className={fullBlock === "stock" ? "min-w-0 flex-1" : undefined}>
-                      <h3 className="text-sm font-semibold uppercase text-neutral-800">{fullBlock === "promo" ? "РНП" : fullBlock === "purchase" ? "Закупка" : fullBlock === "sizes" ? "Размеры" : fullBlock === "stock" ? "Остатки" : fullBlock === "mktfund" ? "Фонд маркетинга" : fullBlock === "content" ? "Контент" : "Аналитика"}</h3>
+                      <h3 className="text-sm font-semibold uppercase text-neutral-800">{fullBlock === "purchase" ? "Закупка" : fullBlock === "sizes" ? "Размеры" : fullBlock === "stock" ? "Остатки" : fullBlock === "mktfund" ? "Фонд маркетинга" : fullBlock === "content" ? "Контент" : "Аналитика"}</h3>
                       {fullBlock === "stock" && <div className="text-xs text-[#646C7C]">{[product.code, product.name].filter(Boolean).join(" · ")}</div>}
                     </div>
                     {fullBlock === "sizes" && (
@@ -7852,8 +7862,6 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                     <button onClick={closeFullBlock} className="ml-auto rounded-md p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700" title="Свернуть"><X size={18} /></button>
                   </div>
                   <div className="min-w-0 flex-1 overflow-auto p-5">
-
-                    {fullBlock === "promo" && renderRnp?.()}
 
                     {fullBlock === "stock" && (
                       <ProductStockDetails stock={stock} product={product} storeName={ownStore?.name}
@@ -8075,7 +8083,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
                     )}
 
                   </div>
-                </div>
+                </div>}
               </div>, cardOverlayRootRef.current
             )}
           </div>}
@@ -11029,7 +11037,7 @@ function RnpProductImage({ src, onOpen, matchSummary }) {
   return <button ref={imageRef} onClick={onOpen} title="Открыть карточку" className="shrink-0 overflow-hidden rounded-md" style={matchSummary ? { width: 63, height: 84 } : { width: 40, height: 56 }}><img src={src} alt="" className="h-full w-full object-cover" /></button>;
 }
 
-function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, wbOrdersMeta = {}, wbOrdSumMeta = {}, purchaseBatches = [], onOpen, onOpenCalculator, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds }) {
+function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, wbOrdersMeta = {}, wbOrdSumMeta = {}, purchaseBatches = [], onOpen, onOpenCalculator, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds, onClose }) {
   const [marketplace, setMarketplace] = useState(() => ((project === "droprise" ? ["wb","ozon","ym"] : ["wb","ozon"]).includes(lsGet(project + ":rnp.marketplace", "wb")) ? lsGet(project + ":rnp.marketplace", "wb") : "wb"));
   useEffect(() => lsSet(project + ":rnp.marketplace", marketplace), [project, marketplace]);
   useLayoutEffect(()=>{if(project!=="droprise"&&marketplace==="ym")setMarketplace("wb");},[project,marketplace]);
@@ -11300,7 +11308,13 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const chip = "rounded-full border px-2.5 py-1 text-[11.5px] font-bold transition ";
   return (
     <div className={"rnp-groups-layout" + (!singleProduct && groupsOpen ? " rnp-groups-open" : "")}>
-    <div aria-label="Рабочая таблица РНП" className="min-w-0 overflow-hidden rounded-2xl border border-neutral-200 bg-white text-[#1E2023]">
+    <div aria-label="Рабочая таблица РНП" className={"min-w-0 rounded-2xl border border-neutral-200 bg-white text-[#1E2023] " + (onClose ? "rnp-card-table" : "overflow-hidden")}
+      onKeyDown={onClose ? (event) => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          onClose();
+        }
+      } : undefined}>
       <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-xs">
         <h2 className="mr-4 text-sm font-semibold text-[#1E2023]">РНП</h2>
         <div role="group" aria-label="Площадка РНП" className="inline-flex h-[28.8px] items-stretch rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">{[["wb", "ВБ"], ["ozon", "Ozon"],...(project === "droprise" ? [["ym","ЯМ"]] : [])].map(([id, label]) => <button key={id} aria-pressed={marketplace === id} onClick={() => switchMarketplace(id)} className="flex items-center rounded-md px-3 text-xs font-semibold transition" style={marketplace === id ? { background: id === "wb" ? "#74477F" : id === "ym" ? "#EADA7D" : "#4C80BC", color: id === "ym" ? "#1E2023" : "white" } : { color: "#636877" }}>{label}</button>)}</div>
@@ -11344,7 +11358,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
               </div>
             </div></>);
         })()}
-        <span className="ml-auto" />
+        {!onClose && <span className="ml-auto" />}
         {!singleProduct && (searchOpen || q ? (
           <div className="inline-flex h-[28.8px] items-center gap-1.5 rounded-lg bg-[#EDF0F4] px-2.5" style={{ width: 190 }}>
             <Search size={14} className="shrink-0 text-neutral-400" />
@@ -11355,12 +11369,12 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
           <button onClick={() => setSearchOpen(true)} title="Поиск по товару" className="inline-flex h-[28.8px] w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200"><Search size={15} /></button>
         ))}
         {!singleProduct && !groupsOpen && <button type="button" aria-expanded={false} onClick={toggleGroups} className="inline-flex h-[28.8px] shrink-0 items-center gap-1.5 rounded-lg bg-[#EDF0F4] px-2.5 font-semibold text-[#636877] hover:bg-[#E0E3EA]"><PanelRightOpen size={15}/> Группы</button>}
-        <div className="relative">
+        <div className={"relative flex items-center gap-2" + (onClose ? " ml-auto" : "")}>
           <button onClick={() => setRowsOpen((o) => !o)} title="Настройка строк РНП" className={"flex h-[28.8px] w-8 items-center justify-center rounded-lg transition " + (rowsOpen ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200")}>
             <Settings2 size={15} />
           </button>
           {rowsOpen && (<><div className="fixed inset-0 z-40" onClick={() => setRowsOpen(false)} />
-            <div className="absolute right-0 z-50 mt-1.5 w-[250px] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xl">
+            <div className="absolute right-0 top-full z-50 mt-1.5 w-[250px] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xl">
               <div className="flex items-center gap-2 border-b border-neutral-100 px-3.5 py-2.5"><span className="text-[13px] font-bold text-neutral-800">Строки РНП</span><span className="rounded-full bg-neutral-100 px-1.5 text-[10px] font-bold text-neutral-500">{selectedRows.filter((id) => availableTasks.some((t) => t.id === id)).length}</span><button onClick={() => setRowsOpen(false)} className="ml-auto rounded-md p-0.5 text-neutral-400 hover:bg-neutral-100"><X size={14} /></button></div>
               {marketplace!=="ym"&&<div className="border-b border-neutral-100 px-3 py-2">
                 <div className="mb-1 text-xs font-semibold text-[#636877]">Столбцы</div>
@@ -11378,6 +11392,12 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                 ); })}
               </div>
             </div></>)}
+          {onClose && (
+            <button type="button" autoFocus aria-label="Закрыть РНП товара" onClick={onClose}
+              className="flex h-[28.8px] w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877] transition hover:bg-[#E0E3EA]">
+              <X size={15} aria-hidden="true" />
+            </button>
+          )}
         </div>
       </div>
       {(

@@ -220,6 +220,10 @@ body { margin: 0; }
 }
 
 .rnp-scroll-frame { position: relative; }
+.rnp-card-table .rnp-scroll-frame {
+  overflow: hidden;
+  border-radius: 0 0 calc(1rem - 1px) calc(1rem - 1px);
+}
 .rnp-grid-extension:focus-visible { outline: 2px solid #4C80BC; outline-offset: -2px; }
 .rnp-scroll-track { display: none; }
 @media (forced-colors: none) {
