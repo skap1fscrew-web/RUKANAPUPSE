@@ -44,3 +44,119 @@
 .oz-mini-stacked .oz-mini-primary{width:100%;max-height:none;overflow:visible}
 .oz-mini-stacked .oz-mini-detail-body{position:static;border-left:0;border-top:1px solid #E0E3EA;overflow:visible}
 @media(pointer:coarse){.oz-mini-icon{width:40px;height:40px}.oz-mini-input-wrap,.oz-mini-detail-body .oz-mini-input-wrap{height:40px}.oz-mini input{font-size:16px}.oz-mini-details-toggle{padding-bottom:8px}.oz-mini-modes button{min-height:36px}}
+
+.product-card-calculator-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.product-card-calculator-heading h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.product-card-calculator-markets {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid #CBCFD8;
+  border-radius: 9px;
+}
+.product-card-calculator-markets button {
+  min-height: 23px;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 6px;
+  color: #636877;
+  font-size: 12px;
+  font-weight: 600;
+}
+.product-card-calculator-markets button[aria-pressed=true] { color: #fff; }
+.product-card-calculator-markets [data-marketplace=wb][aria-pressed=true] { background: #7C3AED; }
+.product-card-calculator-markets [data-marketplace=ozon][aria-pressed=true] { background: #487AB5; }
+.product-card-calculator-markets [data-marketplace=ym][aria-pressed=true] { background: #F9F961; color: #1E2023; }
+
+.oz-mini-inline {
+  position: static;
+  z-index: auto;
+  width: 100%;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  container-type: inline-size;
+}
+.oz-mini-inline .oz-mini-primary { width: 100%; max-height: none; overflow: visible; padding: 0; }
+.oz-mini-inline .oz-mini-period { justify-content: flex-start; margin: 10px 0; color: #636877; }
+.oz-mini-inline .oz-mini-period > span + span::before { content: "·"; margin-right: 7px; }
+.oz-mini-inline .oz-mini-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 14px;
+}
+.oz-mini-inline .oz-mini-label { display: grid; grid-template-rows: 1fr auto; gap: 4px; color: #1E2023; }
+.oz-mini-inline .oz-mini-label-row { justify-content: flex-start; gap: 2px 6px; font-weight: 600; }
+.oz-mini-inline .oz-mini-source { color: #636877; font-size: 11px; }
+.oz-mini-inline .oz-mini-input-wrap { height: 32px; border-radius: 8px; }
+.oz-mini-inline input, .oz-mini-inline output, .oz-mini-inline strong, .oz-mini-inline b { font-variant-numeric: tabular-nums; }
+.oz-mini-inline .oz-mini-after { margin: 8px 0 0; color: #636877; }
+.oz-mini-inline .oz-mini-after output { color: #1E2023; }
+.oz-mini-inline .oz-mini-results {
+  grid-template-columns: 1fr;
+  align-content: center;
+  gap: 9px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #F4F6F8;
+}
+.oz-mini-inline .oz-mini-results > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.oz-mini-inline .oz-mini-results span { margin: 0; font-size: 12px; }
+.oz-mini-inline .oz-mini-results strong { font-size: 14px; font-weight: 700; }
+.oz-mini-inline .oz-mini-results .oz-mini-no-result { color: #636877; }
+.oz-mini-inline .oz-mini-target-section,
+.oz-mini-inline .oz-mini-targets { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 9px; }
+.oz-mini-inline .oz-mini-target-section { margin-top: 12px; }
+.oz-mini-inline .oz-mini-target-label { margin: 0; color: #636877; }
+.oz-mini-inline .oz-mini-targets button { flex: 0 0 auto; min-width: 0; padding: 5px 8px; }
+.oz-mini-inline .oz-mini-detail-body {
+  position: static;
+  overflow: visible;
+  padding: 12px 0 0;
+  border: 0;
+  background: transparent;
+}
+.oz-mini-inline .oz-mini-detail-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas: "logistics commission" "logistics fees";
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  gap: 8px 16px;
+}
+.oz-mini-inline .oz-mini-detail-layout > .oz-mini-rule { display: none; }
+.oz-mini-inline .oz-mini-commission { grid-area: commission; }
+.oz-mini-inline .oz-mini-logistics { grid-area: logistics; }
+.oz-mini-inline .oz-mini-fees { grid-area: fees; }
+.oz-mini-inline .oz-mini-logistics,
+.oz-mini-inline .oz-mini-fees { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+.oz-mini-inline .oz-mini-detail-body .oz-mini-label { display: grid; grid-template-columns: 1fr; align-items: stretch; margin: 0; font-size: 12px; }
+.oz-mini-inline .oz-mini-detail-body .oz-mini-source { display: inline; }
+.oz-mini-inline .oz-mini-modes,
+.oz-mini-inline .oz-mini-log-result { grid-column: 1 / -1; margin: 0; }
+.oz-mini-inline .oz-mini-modes { width: max-content; max-width: 100%; }
+.oz-mini-inline .oz-mini-modes button { flex: 0 1 auto; padding: 5px 9px; }
+.oz-mini-inline .oz-mini-commission .oz-mini-details-toggle { margin: 5px 0 0; padding: 0; border-top: 0; }
+.oz-mini-inline .oz-mini-note { color: #636877; font-size: 11px; }
+
+@container (max-width: 430px) {
+  .oz-mini-inline .oz-mini-overview { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .oz-mini-inline .oz-mini-detail-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "logistics" "commission" "fees";
+    grid-template-rows: auto;
+  }
+}
+@media (pointer: coarse) {
+  .product-card-calculator-markets button,
+  .oz-mini-inline .oz-mini-modes button,
+  .oz-mini-inline .oz-mini-details-toggle,
+  .oz-mini-inline .oz-mini-targets button { min-height: 44px; }
+  .oz-mini-inline .oz-mini-input-wrap { height: 44px; }
+}
