@@ -26,8 +26,8 @@ const exactAmount = cents => format(exact,cents) + ' ₽';
 const tone = cents => cents > 0 ? 'text-[#087A5A]' : cents < 0 ? 'text-[#AD4C42]' : 'text-[#636877]';
 const waitingForAccruals = (item,report) => !item && (report.incomplete || report.preliminary || !!report.notices?.length);
 
-export function useOzonRnpAccruals(enabled,project,from,to) {
-  const scope = enabled ? `${project}:${from}:${to}` : null;
+export function useOzonRnpAccruals(enabled,project,from,to,showProfit) {
+  const scope = enabled ? `${project}:${from}:${to}:${showProfit}` : null;
   const [history,setHistory] = useState(null);
   useEffect(() => {
     if (!scope) return;
@@ -39,7 +39,9 @@ export function useOzonRnpAccruals(enabled,project,from,to) {
       const current = ++revision;
       const active = () => !controller.signal.aborted && current === revision;
       try {
-        const response = await fetch('/api/ozon-rnp-accruals?' + new URLSearchParams({project,from,to}),
+        const params = new URLSearchParams({project,from,to});
+        if (showProfit) params.set('profit','1');
+        const response = await fetch('/api/ozon-rnp-accruals?' + params,
           {credentials:'include',signal:controller.signal});
         if (!response.ok) throw new Error('ACCRUAL_HISTORY');
         const result = await response.json();
@@ -58,7 +60,7 @@ export function useOzonRnpAccruals(enabled,project,from,to) {
       controller.abort();
       clearTimeout(timer);
     };
-  },[scope,project,from,to]);
+  },[scope,project,from,to,showProfit]);
   return history?.scope === scope ? history : empty;
 }
 
@@ -83,6 +85,28 @@ export function RnpOzonSalesPrice({item,report,error}) {
         error ? 'История начислений временно недоступна' : 'Нет подтверждённых данных о продажах за эту дату');
   return <span className="font-semibold text-[#636877]" title={title}>
     {available ? (approximate ? '≈ ' : '') + price.format(average) : '—'}
+  </span>;
+}
+
+export function RnpOzonProfit({item,report,error}) {
+  const profit = item?.profit;
+  if (!Number.isSafeInteger(profit?.totalCents)) {
+    const hint = profit?.unavailable || report?.unavailable ||
+      (error ? 'История начислений временно недоступна' : 'Нет подтверждённых начислений по товару');
+    return <span className="text-[#636877]" title={hint}>—</span>;
+  }
+  const {totalCents,taxCents,costCents,cost,units,approximate} = profit;
+  const rubles = cents => format(exactPrice,cents) + ' ₽';
+  const details = [
+    'Начисления ' + rubles(item.amountCents),
+    'Налоги ' + rubles(taxCents),
+    'Себестоимость проданных товаров ' + rubles(costCents),
+  ];
+  if (cost) details.push(`${units} шт. · ${exactPrice.format(cost.unit)} ₽/шт. · себестоимость от ${dateFormat.format(new Date(cost.day+'T12:00:00Z'))}`);
+  const qualifier = approximate ? '≈ ' : '';
+  return <span className={'font-semibold ' + tone(totalCents)}
+    title={`ЧП ${qualifier}${rubles(totalCents)}. ${details.join('. ')}`}>
+    {qualifier + format(price,totalCents) + ' ₽'}
   </span>;
 }
 

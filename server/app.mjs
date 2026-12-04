@@ -13,6 +13,7 @@ import {loadInventoryCostHistory} from './inventory-cost.mjs';
 import {loadCalculatorContext} from './ozon-calculator-context.mjs';
 import {loadOzonFinanceSummary,validOzonFinanceRange} from './ozon-finance-summary.mjs';
 import {loadOzonRnpAccruals,validOzonRnpAccrualRange} from './ozon-rnp-accruals.mjs';
+import {addOzonRnpProfit} from './ozon-rnp-profit.mjs';
 import {loadProductSalesHistory} from './product-sales-history.mjs';
 import {loadTaxSettings,saveTaxSettings} from './tax-settings.mjs';
 import {isFrozenDay,historyCutoff,historyDay} from './history-policy.mjs';
@@ -82,7 +83,8 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
    if(path==='/api/ozon-rnp-accruals'&&request.method==='GET'){
     const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to');
     if(!['droprise','melori'].includes(project)||!validOzonRnpAccrualRange(from,to))throw new ApiError(400,'Некорректный проект или период начислений');
-    return json(await loadOzonRnpAccruals(pool,project,from,to));
+    const result=await loadOzonRnpAccruals(pool,project,from,to);
+    return json(url.searchParams.get('profit')==='1' ? await addOzonRnpProfit(pool,project,from,to,result) : result);
    }
    if(path==='/api/product-sales-history'&&request.method==='GET'){
     const code=url.searchParams.get('code')?.trim();
