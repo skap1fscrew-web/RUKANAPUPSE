@@ -88,22 +88,32 @@ export function RnpOzonSalesPrice({item,report,error}) {
   </span>;
 }
 
-export function RnpOzonProfit({item,report,error}) {
+export function RnpOzonProfit({item,report,error,showRoi=false}) {
   const profit = item?.profit;
   if (!Number.isSafeInteger(profit?.totalCents)) {
     const hint = profit?.unavailable || report?.unavailable ||
       (error ? 'История начислений временно недоступна' : 'Нет подтверждённых начислений по товару');
     return <span className="text-[#636877]" title={hint}>—</span>;
   }
-  const {totalCents,taxCents,costCents,cost,units,approximate} = profit;
+  const {totalCents,taxCents,costCents,cost,units,roi,approximate} = profit;
   const rubles = cents => format(exactPrice,cents) + ' ₽';
+  const qualifier = approximate ? '≈ ' : '';
+  if (showRoi) {
+    if (!Number.isFinite(roi)) {
+      return <span className="text-[#636877]" title={units ? 'Себестоимость проданных товаров равна 0 ₽' : 'За день нет проданных товаров'}>—</span>;
+    }
+    const value = qualifier + percent.format(roi).replace('-','−');
+    return <span className={'font-semibold ' + tone(totalCents)}
+      title={`ROI ${value}. ЧП ${rubles(totalCents)} ÷ себестоимость проданных товаров ${rubles(costCents)} × 100%.`}>
+      {value}
+    </span>;
+  }
   const details = [
     'Начисления ' + rubles(item.amountCents),
     'Налоги ' + rubles(taxCents),
     'Себестоимость проданных товаров ' + rubles(costCents),
   ];
   if (cost) details.push(`${units} шт. · ${exactPrice.format(cost.unit)} ₽/шт. · себестоимость от ${dateFormat.format(new Date(cost.day+'T12:00:00Z'))}`);
-  const qualifier = approximate ? '≈ ' : '';
   return <span className={'font-semibold ' + tone(totalCents)}
     title={`ЧП ${qualifier}${rubles(totalCents)}. ${details.join('. ')}`}>
     {qualifier + format(price,totalCents) + ' ₽'}

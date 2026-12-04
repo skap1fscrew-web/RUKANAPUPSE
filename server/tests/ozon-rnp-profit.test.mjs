@@ -22,7 +22,10 @@ test('ЧП использует себестоимость на дату или 
     await save('droprise_settings',first,{'05522':{average:1800.0428571428572,uncertain:true}});
     await save('droprise_settings',second,{'05522':{average:0}},false);
     await save('droprise_settings',third,{'05522':{average:null,reason:'Не хватает проведённых приёмок'}});
-    await save('droprise_settings',fourth,{'05522':{average:1700,uncertain:false},'late':{average:400,uncertain:false}});
+    await save('droprise_settings',fourth,{
+      '05522':{average:1700,uncertain:false},late:{average:400,uncertain:false},
+      loss:{average:30,uncertain:false},zero:{average:0,uncertain:false},
+    });
     await save('settings',first,{'05522':{average:2000,uncertain:false}});
     const data = {days:{
       [second]:{items:{
@@ -35,22 +38,25 @@ test('ЧП использует себестоимость на дату или 
         noTax:sale(200,2,null),
         noQuantity:sale(200,null,16),
       }},
-      [fourth]:{items:{'05522':sale(565408,2,55046)}},
+      [fourth]:{items:{'05522':sale(565408,2,55046),loss:sale(2000,1,160),zero:sale(2000,1,160)}},
     }};
     const {days} = await addOzonRnpProfit(db,'droprise',second,fourth,data);
     const secondProfit = days[second].items['05522'].profit;
     assert.equal(secondProfit.totalCents,532674);
     assert.equal(secondProfit.costCents,1080026);
+    assert.equal(secondProfit.roi,532674/1080026);
     assert.equal(secondProfit.cost.day,first);
     assert.equal(secondProfit.approximate,true);
     assert.equal(days[second].items.late.profit.unavailable,'Нет себестоимости за эту или более раннюю дату');
     assert.deepEqual(days[second].items.expenses.profit,{
-      totalCents:-100,taxCents:0,costCents:0,units:0,cost:null,approximate:false,
+      totalCents:-100,taxCents:0,costCents:0,units:0,cost:null,roi:null,approximate:false,
     });
     assert.equal(days[third].items['05522'].profit.totalCents,309750);
     assert.equal(days[third].items.noTax.profit.unavailable,'Нет подтверждённой суммы налога');
     assert.equal(days[third].items.noQuantity.profit.unavailable,'Нет подтверждённого количества продаж');
     assert.equal(days[fourth].items['05522'].profit.totalCents,170362);
     assert.equal(days[fourth].items['05522'].profit.approximate,false);
+    assert.equal(days[fourth].items.loss.profit.roi,-1160/3000);
+    assert.equal(days[fourth].items.zero.profit.roi,null);
   } finally {await db.close();}
 });

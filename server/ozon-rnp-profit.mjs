@@ -47,6 +47,7 @@ function profitFor(item,report,cost,day) {
   }
   return {
     totalCents,taxCents,costCents,units,cost:units ? cost : null,
+    roi:costCents > 0 ? totalCents / costCents : null,
     approximate:!!(report.preliminary || report.incomplete || report.taxIncomplete ||
       (units && (cost.approximate || cost.day !== day))),
   };
