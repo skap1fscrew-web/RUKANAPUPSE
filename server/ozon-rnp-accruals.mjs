@@ -2,6 +2,7 @@ import accrualTypes from './ozon-accrual-types.json' with {type:'json'};
 import {historyDay} from './history-policy.mjs';
 import {moneyCents} from './logistics-history.mjs';
 import {forEachOzonItemAccrual,loadOzonFinancePilot,OZON_MOSKVIN} from './ozon-finance-summary.mjs';
+import {ozonIncomeTax,ozonIncomeTaxSettings,salesWithCoinvestment} from './ozon-rnp-tax.mjs';
 
 const FINANCE_SOURCE = '/v1/finance/accrual/by-day';
 const typeNames = new Map(Object.entries(accrualTypes).map(([id,name]) => [Number(id),name]));
@@ -43,6 +44,12 @@ function addSale(item, cents, quantity) {
   sales.units = sales.units != null && Number.isSafeInteger(units) && units > 0 ? sales.units + units : null;
 }
 
+function addTaxSales(item, cents) {
+  if (item.salesWithCoinvestmentCents !== null) {
+    item.salesWithCoinvestmentCents = cents == null ? null : (item.salesWithCoinvestmentCents ?? 0) + cents;
+  }
+}
+
 function postingProducts(history) {
   const postings = new Map();
   for (const day of history) for (const row of day.accruals) {
@@ -59,7 +66,9 @@ function financeDay(day, records, advertising, links, postings) {
   const seen = new Set();
   const notices = new Set();
   const unverifiedSales = new Set();
+  const unverifiedTaxSales = new Set();
   let cpcInFinance = false;
+  let compensationPending = false;
   let reconciliationNeeded = false;
   for (const row of records) {
     const id = String(row.accrual_id ?? '');
@@ -72,7 +81,10 @@ function financeDay(day, records, advertising, links, postings) {
       const expected = moneyCents(row.total_amount);
       if (row.non_item_fee) {
         if (type === 41 && expected) cpcInFinance = true;
-        if (type === 25 && expected) notices.add('Товарные компенсации ожидают разбивки по SKU.');
+        if (type === 25 && expected) {
+          compensationPending = true;
+          notices.add('Товарные компенсации ожидают разбивки по SKU.');
+        }
         if (type === 92 && expected) {
           const skus = postings.get(row.unit_number);
           const code = skus?.size === 1 ? links.get(skus.values().next().value) : null;
@@ -90,14 +102,16 @@ function financeDay(day, records, advertising, links, postings) {
         for (const [sku, group, , cents] of parts) {
           const code = links.get(String(sku));
           if (code && group === 'realization' && cents > 0) unverifiedSales.add(code);
+          if (code && group === 'realization' && cents) unverifiedTaxSales.add(code);
         }
         continue;
       }
-      for (const [sku, group, title, cents, quantity] of parts) {
+      for (const [sku, group, title, cents, quantity, commission] of parts) {
         const code = links.get(String(sku));
         if (!code && cents) reconciliationNeeded = true;
         addLine(items, code, group, title, cents);
         if (code && group === 'realization' && cents > 0) addSale(items.get(code), cents, quantity);
+        if (code && group === 'realization' && cents) addTaxSales(items.get(code), salesWithCoinvestment(commission,cents));
       }
     } catch (error) {
       if (!String(error.message).startsWith('LOGISTICS_')) throw error;
@@ -119,7 +133,10 @@ function financeDay(day, records, advertising, links, postings) {
   for (const code of unverifiedSales) {
     if (items.has(code)) addSale(items.get(code), null, null);
   }
-  return {items:Object.fromEntries(items), incomplete:cpcPending || reconciliationNeeded, notices:[...notices]};
+  for (const code of unverifiedTaxSales) {
+    if (items.has(code)) addTaxSales(items.get(code), null);
+  }
+  return {items:Object.fromEntries(items), incomplete:cpcPending || reconciliationNeeded, taxIncomplete:compensationPending || reconciliationNeeded, notices:[...notices]};
 }
 
 function advertisingByDay(settings, accountId) {
@@ -146,7 +163,8 @@ export async function loadOzonRnpAccruals(pool, project, from, to, today = histo
   const until = to <= today ? to : today;
   const usePilot = project === OZON_MOSKVIN.project && accountId === OZON_MOSKVIN.accountId &&
     from <= OZON_MOSKVIN.to && until >= OZON_MOSKVIN.from;
-  const [history, catalogue, reports, pilot] = await Promise.all([
+  const taxPrefix = `ozRnpTax:${accountId}:`;
+  const [history, catalogue, reports, pilot, taxRates] = await Promise.all([
     pool.query(`
       select accrual_day::text as day, updated_at, payload->'accruals' as accruals
       from app_private.ozon_logistics_days
@@ -171,6 +189,8 @@ export async function loadOzonRnpAccruals(pool, project, from, to, today = histo
       ) reports order by priority
     `,[from,until]) : {rows:[]},
     usePilot ? loadOzonFinancePilot(pool) : null,
+    pool.query(`select key,value from ${table} where key between $1 and $2`,
+      [taxPrefix + from.slice(0,7),taxPrefix + until.slice(0,7)]),
   ]);
 
   const links = catalogueIndex(catalogue.rows[0]?.products ?? []);
@@ -200,10 +220,24 @@ export async function loadOzonRnpAccruals(pool, project, from, to, today = histo
         if (!items.has(code)) items.set(code,{amountCents:0,lines:{}});
         addSale(items.get(code), salesCents, record.sold);
       }
+      if (code && (record.sold > 0 || record.returned > 0 || record.lines.compensation)) {
+        if (!items.has(code)) items.set(code,{amountCents:0,lines:{}});
+        addTaxSales(items.get(code), record.sold > 0 || record.returned > 0
+          ? record.salesWithCoinvestmentCents : 0);
+      }
       pilotItems.set(record.day, items);
     }
     for (const {day} of pilot.payload.daily) if (day >= from && day <= until) {
       days.set(day,{items:Object.fromEntries(pilotItems.get(day) ?? []), updatedAt:pilot.loadedAt});
+    }
+  }
+  const rates = new Map(taxRates.rows.map(({key,value}) => [key,ozonIncomeTaxSettings(value)]));
+  for (const [day, report] of days) {
+    if (report.unavailable) continue;
+    report.taxSettings = rates.get(taxPrefix + day.slice(0,7)) ?? null;
+    if (!report.taxSettings) continue;
+    for (const item of Object.values(report.items)) {
+      item.tax = ozonIncomeTax(item,report.taxSettings);
     }
   }
   return {days:Object.fromEntries(days), codes:[...codes]};

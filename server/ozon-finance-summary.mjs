@@ -1,4 +1,5 @@
 import {LOGISTICS_TYPES, moneyCents} from './logistics-history.mjs';
+import {salesWithCoinvestment} from './ozon-rnp-tax.mjs';
 
 export const OZON_MOSKVIN = Object.freeze({project:'droprise', accountId:'738786', month:'2026-10', from:'2026-10-01', to:'2026-10-31'});
 const days = Array.from({length:31}, (_, i) => `2026-10-${String(i+1).padStart(2,'0')}`);
@@ -20,7 +21,7 @@ export function forEachOzonItemAccrual(row, typeNames, add) {
   let total = 0;
   const record = (product, kind, title, amount) => {
     const cents = moneyCents(amount);
-    add(product.sku, kind, title, cents, product.quantity);
+    add(product.sku, kind, title, cents, product.quantity, product.commission);
     total += cents;
   };
   const recordFee = (product, fee) => {
@@ -116,8 +117,12 @@ export function buildOzonFinancePilot({accrualDays, types, catalog, orders, clic
       const expected = moneyCents(row.total_amount);
       daily.financeCents += expected;
       daily.transactions++;
-      let actual = forEachOzonItemAccrual(row, typeNames, (sku, kind, title, cents, quantity) => {
+      let actual = forEachOzonItemAccrual(row, typeNames, (sku, kind, title, cents, quantity, commission) => {
         const target = addProduct(day, sku, kind, title, cents);
+        if (kind === 'realization' && cents !== 0 && target.salesWithCoinvestmentCents !== null) {
+          const value = salesWithCoinvestment(commission,cents);
+          target.salesWithCoinvestmentCents = value == null ? null : (target.salesWithCoinvestmentCents ?? 0) + value;
+        }
         if (kind === 'realization' && cents > 0) {
           target.sold += number(quantity);
           target.salesCents = (target.salesCents ?? 0) + cents;

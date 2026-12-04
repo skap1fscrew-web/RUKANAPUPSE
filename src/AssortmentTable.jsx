@@ -1,7 +1,8 @@
 import RnpTableScroll from './RnpTableScroll';
 import RnpMarketplaceSwitch from './RnpMarketplaceSwitch';
 import RnpProductGroups from './RnpProductGroups';
-import {RnpOzonAccrualCell,RnpOzonAccrualPopover,RnpOzonSalesPrice,rnpOzonAccrualItem,useOzonRnpAccruals} from './RnpOzonAccruals';
+import {RnpOzonAccrualCell,RnpOzonAccrualPopover,RnpOzonSalesPrice,RnpOzonTaxCell,rnpOzonAccrualItem,useOzonRnpAccruals} from './RnpOzonAccruals';
+import OzonRnpTaxSettings from './OzonRnpTaxSettings';
 import {groupMetrics, makeRnpGroups, RNP_ABC_PREFIX, rnpAbcKey, shiftRnpDay, unchangedPriceDays, validCustomGroup} from './lib/rnpGroups';
 import {OWN_WAREHOUSES, scopedMsStock, cardStockSources} from './lib/projectStock';
 import {ProductStockDetails, ProductStockPreview} from './ProductStock';
@@ -10275,10 +10276,12 @@ function SummaryTab({ project, ozAccount, products = [], wbOrders = {}, way = nu
 const RNP_STOCK_METRICS = ["totalStock", "stock", "ownStock", "inventoryCost"];
 const RNP_OZON_ACCRUALS = "ozonAccruals";
 const RNP_OZON_SALES_PRICE = "ozonSalesPrice";
+const RNP_OZON_TAX = "ozonTax";
 const RNP_METRIC_GROUPS = [
   ["orders", "orderSum"],
   [RNP_OZON_ACCRUALS],
   [RNP_OZON_SALES_PRICE],
+  [RNP_OZON_TAX],
   ["priceBefore", "priceAfter", "priceDisc"],
   ["internal", "drr", "adViews", "adClicks", "adCtr"],
   RNP_STOCK_METRICS,
@@ -10290,15 +10293,17 @@ const RNP_OV_DEFAULT_ROWS = [
 ];
 
 function loadRnpOverviewRows() {
-  const saved = lsGet("rnp.ovRows.v9", null);
+  const saved = lsGet("rnp.ovRows.v10", null);
   if (Array.isArray(saved)) return [...new Set(saved)];
+  const previousSalesPrice = lsGet("rnp.ovRows.v9", null);
+  if (Array.isArray(previousSalesPrice)) return [...new Set([...previousSalesPrice,RNP_OZON_TAX])];
   const previousAccruals = lsGet("rnp.ovRows.v8", null);
-  if (Array.isArray(previousAccruals)) return [...new Set([...previousAccruals,RNP_OZON_SALES_PRICE])];
+  if (Array.isArray(previousAccruals)) return [...new Set([...previousAccruals,RNP_OZON_SALES_PRICE,RNP_OZON_TAX])];
   const previousGrouped = lsGet("rnp.ovRows.v7", null);
-  if (Array.isArray(previousGrouped)) return [...new Set([...previousGrouped,RNP_OZON_ACCRUALS,RNP_OZON_SALES_PRICE])];
+  if (Array.isArray(previousGrouped)) return [...new Set([...previousGrouped,RNP_OZON_ACCRUALS,RNP_OZON_SALES_PRICE,RNP_OZON_TAX])];
   const previous = lsGet("rnp.ovRows.v6", [...lsGet("rnp.ovRows.v5", [...lsGet("rnp.ovRows.v4", [...lsGet("rnp.ovRows.v3", [...lsGet("rnp.ovRows.v2", [...lsGet("rnp.ovRows", RNP_OV_DEFAULT_ROWS), "stock"]), "ownStock"]), "logistics"]), "redemptionForecast"]), "inventoryCost"]);
   const withTotal = RNP_STOCK_METRICS.some(id => previous.includes(id)) ? [...previous, "totalStock"] : previous;
-  return [...new Set([...withTotal,RNP_OZON_ACCRUALS,RNP_OZON_SALES_PRICE])];
+  return [...new Set([...withTotal,RNP_OZON_ACCRUALS,RNP_OZON_SALES_PRICE,RNP_OZON_TAX])];
 }
 
 function RnpProductImage({ src, onOpen }) {
@@ -10382,14 +10387,15 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   // длинный статус из нескольких слов: первое слово целиком, остальные — первыми буквами («Образцы п. р.»)
   const shortStatus = (name) => { const w = String(name || "").trim().split(/\s+/); return w.length > 1 && String(name).length > 12 ? w[0] + " " + w.slice(1).map((x) => x[0] + ".").join(" ") : name; };
   const [q, setQ] = useState("");
-  useEffect(() => { lsSet("rnp.ovRows", rows); lsSet("rnp.ovRows.v2", rows); lsSet("rnp.ovRows.v3", rows); lsSet("rnp.ovRows.v4", rows); lsSet("rnp.ovRows.v5", rows); lsSet("rnp.ovRows.v6", rows); lsSet("rnp.ovRows.v7", rows); lsSet("rnp.ovRows.v8", rows); lsSet("rnp.ovRows.v9", rows); }, [rows]);
+  useEffect(() => { lsSet("rnp.ovRows", rows); lsSet("rnp.ovRows.v2", rows); lsSet("rnp.ovRows.v3", rows); lsSet("rnp.ovRows.v4", rows); lsSet("rnp.ovRows.v5", rows); lsSet("rnp.ovRows.v6", rows); lsSet("rnp.ovRows.v7", rows); lsSet("rnp.ovRows.v8", rows); lsSet("rnp.ovRows.v9", rows); lsSet("rnp.ovRows.v10", rows); }, [rows]);
   const end = new Date(); end.setHours(0, 0, 0, 0); end.setDate(end.getDate() + endOff);
   const start = new Date(end); start.setDate(start.getDate() - (SPAN - 1));
   const dayList = buildDays(iso(start), SPAN);
   const showOzonAccruals = marketplace === "ozon" && rows.includes(RNP_OZON_ACCRUALS);
-  const accrualScope = showOzonAccruals ? `${project}:${iso(start)}:${iso(end)}` : null;
   const showOzonSalesPrice = marketplace === "ozon" && rows.includes(RNP_OZON_SALES_PRICE);
-  const accrualHistory = useOzonRnpAccruals(showOzonAccruals || showOzonSalesPrice,project,iso(start),iso(end));
+  const showOzonTax = marketplace === "ozon" && rows.includes(RNP_OZON_TAX);
+  const accrualScope = showOzonAccruals || showOzonTax ? `${project}:${iso(start)}:${iso(end)}:${showOzonAccruals}:${showOzonTax}` : null;
+  const accrualHistory = useOzonRnpAccruals(showOzonAccruals || showOzonSalesPrice || showOzonTax,project,iso(start),iso(end));
   useEffect(closeAccrual,[accrualScope,closeAccrual]);
   const lastClosedDay = shiftRnpDay(historyDay(), -1);
   const groupDay = iso(end) < lastClosedDay ? iso(end) : lastClosedDay;
@@ -10507,6 +10513,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
     ...(marketplace === "ozon" ? [
       { id:RNP_OZON_ACCRUALS, label:"Начисления", kind:"ozonAccruals" },
       { id:RNP_OZON_SALES_PRICE, label:"Ср. цена продаж", kind:"ozonSalesPrice" },
+      { id:RNP_OZON_TAX, label:"Налоги", kind:"ozonTax" },
     ] : []),
     { id: "totalStock", label: "Общий остаток", kind: "totalStock" },
     { id: "stock", label: "Остаток МП", kind: "stock" },
@@ -10845,18 +10852,19 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                         : <span className={"px-2.5" + (detail ? " pl-[23px]" : "")}>{t.label}</span>)}
                     </td>
                     {t ? dayList.map((d) => {
-                      if (t.kind === "ozonAccruals" || t.kind === "ozonSalesPrice") {
+                      if ([RNP_OZON_ACCRUALS,RNP_OZON_SALES_PRICE,RNP_OZON_TAX].includes(t.id)) {
                         const report = accrualHistory.days[d.key];
                         const item = rnpOzonAccrualItem(report,p.code);
                         const known = report && !report.unavailable && accrualHistory.codes.has(String(p.code ?? "").split("_")[0]);
-                        const expanded = !!selectedAccrualDay && accrualProduct.id === p.id && accrualSelection.day === d.key;
+                        const expanded = !!selectedAccrualDay && accrualProduct.id === p.id && accrualSelection.day === d.key && accrualSelection.metric === t.id;
                         const open = anchor => setAccrualSelection(previous => previous?.anchor === anchor
-                          ? null : {anchor,productId:p.id,day:d.key,scope:accrualScope});
+                          ? null : {anchor,productId:p.id,day:d.key,metric:t.id,scope:accrualScope});
                         const todayBorder = d.key === todayISO;
+                        const DataCell = t.id === RNP_OZON_TAX ? RnpOzonTaxCell : RnpOzonAccrualCell;
                         return <td key={d.key} style={{padding:0,height:27,textAlign:"center",fontSize:12,borderBottom:"1px solid #E0E3EA",
                           borderLeft:"1px solid " + (todayBorder ? "#1E2023" : "#E0E3EA"),borderRight:todayBorder ? "1px solid #1E2023" : undefined}}>
                           {t.kind === "ozonSalesPrice" ? <RnpOzonSalesPrice item={item} report={report} error={accrualHistory.error} /> :
-                            <RnpOzonAccrualCell day={d.key} item={item} known={known} report={report} error={accrualHistory.error}
+                            <DataCell day={d.key} item={item} known={known} report={report} error={accrualHistory.error}
                               expanded={expanded} popupId={accrualPopupId} onOpen={open} />}
                         </td>;
                       }
@@ -11012,7 +11020,8 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
       onClose={closeAbcMenu} onSelect={option => onSetAbc(marketplace, abcMenuProduct.id, option)} />}
     {selectedAccrualDay && !selectedAccrualDay.unavailable && <RnpOzonAccrualPopover id={accrualPopupId} anchor={accrualSelection.anchor}
       product={accrualProduct} day={accrualSelection.day} report={selectedAccrualDay}
-      item={rnpOzonAccrualItem(selectedAccrualDay,accrualProduct.code) ?? undefined} onClose={closeAccrual} />}
+      item={rnpOzonAccrualItem(selectedAccrualDay,accrualProduct.code) ?? undefined} onClose={closeAccrual}
+      showTax={accrualSelection.metric === RNP_OZON_TAX} />}
     </div>
   );
 }
@@ -11833,10 +11842,12 @@ function SettingsModal({ upsertSetting, project = "melori", tgLinks = {}, tgBot 
           <TabBtn id="cycles">Циклы</TabBtn>
           <TabBtn id="subjects">Комиссии ВБ</TabBtn>
           <TabBtn id="unit">Единые данные</TabBtn>
+          <TabBtn id="ozTax">Налоговые ставки</TabBtn>
           <TabBtn id="integr">Интеграции</TabBtn>
         </div>
 
         <div className={"flex-1 overflow-auto " + (tab === "integr" ? "flex p-0" : "p-5")}>
+          {tab === "ozTax" && <OzonRnpTaxSettings project={project} accountId={String(ozCfg?.clientId ?? '')} />}
           {tab === "integr" && (() => {
             const tgN = taskPeople.filter((x) => tgLinks[x.id]).length;
             const wbN = (wbApiKey ? 1 : 0) + (wbAdKey ? 1 : 0), ozN = (ozCfg.clientId && ozCfg.apiKey ? 1 : 0) + (ozCfg.perfId && ozCfg.perfSecret ? 1 : 0);

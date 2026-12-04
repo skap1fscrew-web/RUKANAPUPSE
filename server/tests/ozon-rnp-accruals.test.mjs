@@ -31,12 +31,14 @@ test('Окно начислений сверяет суммы по товару,
 
     const finance = (id, day, total, rest) => ({accrual_id:id,date:day,unit_number:'111-222-1',total_amount:rub(total),...rest});
     const sale = finance(1,one,385,{
-      posting:{products:[{sku:22,quantity:2,commission:{sale_amount:rub(600),sale_commission:rub(-200)},
+      posting:{products:[{sku:22,quantity:2,commission:{sale_amount:rub(600),sale_commission:rub(-200),
+        sale_price:rub(390),coinvestment:rub(10),bonus:rub(200)},
         delivery:{services:[{type_id:32,accrued:rub(-15)}]}}]},
     });
     const realization = (id, day, sku, quantity, amount, total = amount) => finance(id,day,total,{
       unit_number:sku === 22 ? '111-222-1' : `333-444-${sku}`,
-      posting:{products:[{sku,quantity,commission:{sale_amount:rub(amount),sale_commission:rub(0)}}]},
+      posting:{products:[{sku,quantity,commission:{sale_amount:rub(amount),sale_commission:rub(0),
+        sale_price:rub(amount * 0.6),coinvestment:rub(amount * 0.05),bonus:rub(amount * 0.35)}}]},
     });
     const fee = (id,day,type,total) => finance(id,day,total,{non_item_fee:{type_id:type}});
     const recent = async (project,account,day,accruals) => db.query(
@@ -58,6 +60,10 @@ test('Окно начислений сверяет суммы по товару,
     await db.query("insert into droprise_settings values ('ozAd',$1)",[JSON.stringify({
       dayMeta:{[today]:{complete:true,scope:'SKU'}},bySku:{[today]:{22:4.29}},
     })]);
+    await db.query("insert into droprise_settings values ('ozRnpTax:738786:2026-11',$1)",
+      [JSON.stringify({regime:'usn-income',rate:6,vatRate:5})]);
+    await db.query("insert into settings values ('ozRnpTax:738786:2026-11',$1)",
+      [JSON.stringify({regime:'usn-income',rate:6,vatRate:5})]);
     const result = await loadOzonRnpAccruals(db,'droprise',one,'2026-12-04',today);
     assert.deepEqual(result.codes.sort(),['05523','05532']);
     const first = result.days[one].items['05532'];
@@ -66,8 +72,15 @@ test('Окно начислений сверяет суммы по товару,
     assert.equal(first.lines.other['Жалобы покупателей'],-500);
     assert.equal(first.lines.advertising['Оплата за клик · Performance'],-1234);
     assert.deepEqual(first.sales,{cents:150000,units:3});
+    assert.equal(first.tax.salesCents,40000);
+    assert.equal(first.tax.realizationCents,60000);
+    assert.equal(first.tax.totalCents,4191);
+    assert.equal(result.days[one].items['05523'].tax.totalCents,-2724);
+    assert.equal(result.days[one].items['05523'].tax.share,null);
     assert.equal(result.days[one].items['05523'].sales,undefined);
     assert.equal(result.days[two].incomplete,true);
+    assert.equal(result.days[two].taxSettings,null);
+    assert.equal(result.days[two].taxIncomplete,true);
     assert.equal(result.days[two].notices.length,2);
     assert.deepEqual(result.days[two].items,{});
     assert.equal(result.days[three],undefined);
@@ -78,6 +91,7 @@ test('Окно начислений сверяет суммы по товару,
     assert.equal(result.days['2026-12-04'],undefined);
     const other = await loadOzonRnpAccruals(db,'melori',one,two,today);
     assert.deepEqual(other.days[one].items,{});
+    assert.equal(other.days[one].taxSettings,null);
     assert.deepEqual(other.codes,[]);
   } finally {await db.close();}
 });
@@ -97,7 +111,7 @@ test('Октябрь берётся из сверенного отчёта, вы
     const pilot = {
       version:1,project:'droprise',accountId:'738786',month:'2026-10',from:'2026-10-01',to:'2026-10-31',
       daily:[{day},{day:'2026-10-23'}],
-      products:[{day,code:'05532',unmapped:false,sold:1,returned:0,lines:{
+      products:[{day,code:'05532',unmapped:false,sold:1,returned:0,salesWithCoinvestmentCents:391237,lines:{
         realization:{'Реализация за вычетом возвратов':750000},commission:{'Вознаграждение Ozon':-352500},
         logistics:{'Логистика':-7700,'Доставка до места выдачи':-989},
         advertising:{'Продвижение бренда':-11250,'Звёздные товары':-6750,'Оплата за клик · Performance':-27633},
@@ -109,12 +123,17 @@ test('Октябрь берётся из сверенного отчёта, вы
       account:[{day,label:'Корректировка стоимости услуг',cents:10000}],
     };
     await db.query("insert into app_private.ozon_finance_pilots values ('droprise','738786','2026-10-01',$1,now())",[JSON.stringify(pilot)]);
+    await db.query("insert into droprise_settings values ('ozRnpTax:738786:2026-10',$1)",
+      [JSON.stringify({regime:'usn-income',rate:6,vatRate:5})]);
     await db.query("insert into app_private.ozon_logistics_days values ('droprise',$1,now(),$2)",
       [day,JSON.stringify({accountId:'738786',source:'/v1/finance/accrual/by-day',accruals:[]})]);
     const result = await loadOzonRnpAccruals(db,'droprise',day,'2026-10-23',today);
     assert.equal(result.days[day].items['05532'].amountCents,340818);
     assert.equal(result.days[day].items['05532'].lines.buyout,undefined);
     assert.deepEqual(result.days[day].items['05532'].sales,{cents:750000,units:1});
+    assert.equal(result.days[day].items['05532'].tax.salesCents,391237);
+    assert.equal(result.days[day].items['05532'].tax.compensationCents,5000);
+    assert.equal(result.days[day].items['05523'].tax,null);
     assert.deepEqual(result.days[day].items['05523'].sales,{cents:1500000,units:2});
     assert.deepEqual(result.days[day].items['05524'].sales,{cents:null,units:2});
     assert.deepEqual(result.days['2026-10-23'].items,{});

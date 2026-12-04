@@ -1,11 +1,13 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ChevronRight,X} from 'lucide-react';
+import {ozonTaxRegimes} from './OzonRnpTaxSettings';
 
 const compact = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0,signDisplay:'exceptZero'});
 const exact = new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2,signDisplay:'exceptZero'});
 const price = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
 const exactPrice = new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
+const percent = new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:2});
 const dateFormat = new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',timeZone:'Europe/Moscow'});
 const groups = {
   realization:'Реализация и возвраты',
@@ -31,22 +33,31 @@ export function useOzonRnpAccruals(enabled,project,from,to) {
     if (!scope) return;
     const controller = new AbortController();
     let timer;
+    let revision = 0;
     const load = async () => {
+      clearTimeout(timer);
+      const current = ++revision;
+      const active = () => !controller.signal.aborted && current === revision;
       try {
         const response = await fetch('/api/ozon-rnp-accruals?' + new URLSearchParams({project,from,to}),
           {credentials:'include',signal:controller.signal});
         if (!response.ok) throw new Error('ACCRUAL_HISTORY');
         const result = await response.json();
-        if (!controller.signal.aborted) setHistory({scope,days:result.days || {},codes:new Set(result.codes || []),error:false});
+        if (active()) setHistory({scope,days:result.days || {},codes:new Set(result.codes || []),error:false});
       } catch {
-        if (!controller.signal.aborted) setHistory(previous => previous?.scope === scope
+        if (active()) setHistory(previous => previous?.scope === scope
           ? {...previous,error:true} : {...empty,scope,error:true});
       } finally {
-        if (!controller.signal.aborted) timer = setTimeout(load,300000);
+        if (active()) timer = setTimeout(load,300000);
       }
     };
     void load();
-    return () => { controller.abort(); clearTimeout(timer); };
+    window.addEventListener('ozon-rnp-tax-saved',load);
+    return () => {
+      window.removeEventListener('ozon-rnp-tax-saved',load);
+      controller.abort();
+      clearTimeout(timer);
+    };
   },[scope,project,from,to]);
   return history?.scope === scope ? history : empty;
 }
@@ -94,6 +105,34 @@ export function RnpOzonAccrualCell({item,known,day,report,error,expanded,popupId
   </button>;
 }
 
+function taxStatus(item,report) {
+  if (!report.taxSettings) return 'Укажите режим и ставки за месяц в настройках «Налоговые ставки».';
+  if (item?.salesWithCoinvestmentCents === null || (item?.lines.realization && !item?.tax)) return 'В истории пока нет подтверждённой суммы продаж с соинвестом.';
+  if (report.taxIncomplete) return 'Часть операций дня требует сверки.';
+  if (!item?.tax) return 'За день нет подтверждённых продаж, возвратов или товарных компенсаций.';
+  return '';
+}
+
+export function RnpOzonTaxCell({item,known,report,error,day,expanded,popupId,onOpen}) {
+  if (!report || report.unavailable || (!item && !known)) {
+    return <span className="text-[#636877]" title={report?.unavailable ||
+      (error ? 'История начислений временно недоступна' : 'Нет подтверждённых данных о начислениях за эту дату')}>—</span>;
+  }
+  const tax = item?.tax;
+  const detail = taxStatus(item,report);
+  const date = dateFormat.format(new Date(day+'T12:00:00Z'));
+  const qualifier = report.preliminary || report.taxIncomplete ? '≈ ' : '';
+  const share = tax?.share != null ? percent.format(tax.share) : null;
+  const amount = tax ? qualifier + format(price,tax.totalCents) + ' ₽' : '—';
+  const hint = tax ? [qualifier + exactPrice.format(tax.totalCents/100) + ' ₽',share,detail].filter(Boolean).join(' · ') : detail;
+  return <button type="button" className="rnp-ozon-accrual-trigger flex h-full min-h-[26px] w-full flex-col items-center justify-center whitespace-nowrap px-0.5 py-0.5 text-[11px] font-semibold leading-tight text-[#636877]"
+    title={hint} aria-label={`Налоги за ${date}, ${hint}`} aria-expanded={expanded}
+    aria-haspopup="dialog" aria-controls={expanded ? popupId : undefined} onClick={event=>onOpen(event.currentTarget)}>
+    <span>{amount}</span>
+    {share && <span className="font-normal">{share}</span>}
+  </button>;
+}
+
 function AccrualLine({title,cents,className=''}) {
   return <div className={'flex min-w-0 items-baseline justify-between gap-3 ' + className}>
     <span className="min-w-0 break-words">{title}</span>
@@ -101,7 +140,34 @@ function AccrualLine({title,cents,className=''}) {
   </div>;
 }
 
-export function RnpOzonAccrualPopover({id,anchor,product,day,report,item,onClose}) {
+function TaxBreakdown({item,report}) {
+  const settings = report.taxSettings;
+  const tax = item?.tax;
+  const detail = taxStatus(item,report);
+  return <>
+    {settings && <p className="text-xs text-[#636877]">{ozonTaxRegimes[settings.regime]} · {settings.rate.toLocaleString('ru-RU')}% · НДС {settings.vatRate.toLocaleString('ru-RU')}%</p>}
+    {tax && <dl className="space-y-1.5 text-xs">
+      {[
+        ['Реализация за вычетом возвратов',tax.realizationCents],
+        ['Продажи с учётом соинвеста',tax.salesCents],
+        ...(tax.compensationCents ? [['Товарные компенсации',tax.compensationCents]] : []),
+        ['Исходящий НДС',tax.vatCents],
+        ['База налога',tax.baseCents],
+        ['Налог по режиму',tax.incomeTaxCents],
+        ['Итого',tax.totalCents],
+        ['Доля от реализации',null],
+      ].map(([label,cents])=><div key={label} className={'flex justify-between gap-3 ' + (label === 'Итого' ? 'border-t border-[#E0E3EA] pt-1.5 font-semibold' : '')}>
+        <dt>{label}</dt>
+        <dd className="shrink-0 tabular-nums">{cents == null ? (tax.share == null ? '—' : percent.format(tax.share)) : exactPrice.format(cents/100) + ' ₽'}</dd>
+      </div>)}
+    </dl>}
+    {detail && <p className="text-xs text-[#636877]">{detail}</p>}
+    {tax && <p className="text-xs text-[#636877]">Оценка по товарным начислениям Ozon.</p>}
+    {report.preliminary && <p className="text-xs text-[#636877]">Данные за текущий день могут измениться.</p>}
+  </>;
+}
+
+export function RnpOzonAccrualPopover({id,anchor,product,day,report,item,onClose,showTax=false}) {
   const popup = useRef(null);
   const surface = useRef(null);
   const closeButton = useRef(null);
@@ -177,13 +243,14 @@ export function RnpOzonAccrualPopover({id,anchor,product,day,report,item,onClose
         <div className="space-y-2.5 p-3 text-[#1E2023]">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <h3 id={id+'-title'} className="text-sm font-bold">Начисления за {date}</h3>
+              <h3 id={id+'-title'} className="text-sm font-bold">{showTax ? 'Налоги' : 'Начисления'} за {date}</h3>
               <p className="mt-0.5 text-xs text-[#636877]">{product.code} · Ozon</p>
             </div>
-            <button type="button" ref={closeButton} aria-label="Закрыть детализацию начислений"
+            <button type="button" ref={closeButton} aria-label={showTax ? 'Закрыть детализацию налогов' : 'Закрыть детализацию начислений'}
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#636877] hover:bg-[#EDF0F4]"
               onClick={close}><X size={15} aria-hidden="true" /></button>
           </div>
+          {showTax ? <TaxBreakdown item={item} report={report} /> : <>
           <div className={'text-base font-extrabold tabular-nums ' + tone(amountCents)}>{pending ? '—' : exactAmount(amountCents)}</div>
           {Object.keys(lines).length ? (
             <div className="divide-y divide-[#E0E3EA] overflow-hidden rounded-lg border border-[#E0E3EA] text-xs">
@@ -209,6 +276,7 @@ export function RnpOzonAccrualPopover({id,anchor,product,day,report,item,onClose
           ) : <p className="text-xs text-[#636877]">{pending ? 'Подтверждённых начислений по товару пока нет.' : 'За этот день начислений по товару нет.'}</p>}
           {report.preliminary && <p className="text-xs text-[#636877]">Данные за текущий день могут измениться.</p>}
           {report.notices?.map(notice => <p key={notice} className="text-xs text-[#636877]">{notice}</p>)}
+          </>}
         </div>
       </div>
     </div>,

@@ -88,6 +88,11 @@ export function createProjectCloud(project = "melori") {
 
   return {
     fetchAll, subscribe,
+    fetchSetting: async (key) => {
+      const { data, error } = await supabase.from(tables.settings).select("value").eq("key",key).maybeSingle();
+      if (error) throw error;
+      return data?.value ?? null;
+    },
     fetchReportNotes: async () => {
       const { data, error } = await supabase.from(tables.settings).select("key,value").like("key", "report-note:%");
       if (error) throw error;
