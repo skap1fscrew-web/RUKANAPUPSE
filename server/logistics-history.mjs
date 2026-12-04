@@ -56,28 +56,33 @@ export function summarizeLogistics(rows,skuMap){
  }
  return {items:buckets,unmappedSkus:[...unmapped],unknownDeliveryTypes:[...unknown],accrualCount:rows.length};
 }
-export async function syncLogistics(pool,project,days,{logger=console,fetcher=fetch}={}){
- const table=project==='melori'?'settings':project==='droprise'?'droprise_settings':null;if(!table)throw new Error('PROJECT');
- const cfg=(await pool.query(`select value from ${table} where key='ozCfg'`)).rows[0]?.value;if(!cfg?.clientId||!cfg.apiKey)throw new Error('LOGISTICS_CREDENTIALS');
- const api=async(path,body)=>{for(let n=0;n<3;n++){
+export async function fetchOzonFinanceSource(cfg,path,body,fetcher=fetch){
+ for(let n=0;n<3;n++){
   const r=await fetcher('https://api-seller.ozon.ru'+path,{method:'POST',headers:{'Client-Id':String(cfg.clientId),'Api-Key':cfg.apiKey,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(60000)});
   if((r.status===429||r.status>=500)&&n<2){await new Promise(resolve=>setTimeout(resolve,20000));continue;}
   if(!r.ok)throw new Error('LOGISTICS_HTTP_'+r.status);return r.json();
- }};
+ }
+}
+export async function fetchOzonAccrualDay(cfg,day,fetcher=fetch){
+ const rows=[],cursors=new Set();let cursor='';
+ for(let page=0;page<10000;page++){
+  const data=await fetchOzonFinanceSource(cfg,'/v1/finance/accrual/by-day',{date:day,last_id:cursor},fetcher);
+  if(!Array.isArray(data.accruals))throw new Error('LOGISTICS_RESPONSE');rows.push(...data.accruals);
+  if(!data.last_id)return rows;
+  if(cursors.has(data.last_id)||page===9999)throw new Error('LOGISTICS_PAGINATION');
+  cursor=data.last_id;cursors.add(cursor);
+ }
+}
+export async function syncLogistics(pool,project,days,{logger=console,fetcher=fetch}={}){
+ const table=project==='melori'?'settings':project==='droprise'?'droprise_settings':null;if(!table)throw new Error('PROJECT');
+ const cfg=(await pool.query(`select value from ${table} where key='ozCfg'`)).rows[0]?.value;if(!cfg?.clientId||!cfg.apiKey)throw new Error('LOGISTICS_CREDENTIALS');
  // Используем сохранённый полный каталог, включая архивные offer_id и все SKU источников.
  const snapshot=(await pool.query("select payload from app_private.stock_snapshots where project=$1 and marketplace='ozon' order by snapshot_day desc limit 1",[project])).rows[0]?.payload;
  if(!snapshot?.products?.length)throw new Error('LOGISTICS_NO_CATALOGUE');
  const skuMap={};for(const p of snapshot.products)for(const sku of [p.sku,...(p.sources||[]).map(x=>x.sku)])if(sku){const code=String(p.offer_id).split('_')[0];if(skuMap[String(sku)]&&skuMap[String(sku)]!==code)throw new Error('LOGISTICS_SKU_CONFLICT');skuMap[String(sku)]=code;}
  for(const day of days){
   if(isFrozenDay(day)&&(await pool.query('select 1 from app_private.ozon_logistics_days where project=$1 and accrual_day=$2',[project,day])).rowCount)continue;
-  const rows=[],cursors=new Set();let cursor='';
-  for(let page=0;page<10000;page++){
-   const data=await api('/v1/finance/accrual/by-day',{date:day,last_id:cursor});
-   if(!Array.isArray(data.accruals))throw new Error('LOGISTICS_RESPONSE');rows.push(...data.accruals);
-   if(!data.last_id)break;
-   if(cursors.has(data.last_id)||page===9999)throw new Error('LOGISTICS_PAGINATION');
-   cursor=data.last_id;cursors.add(cursor);
-  }
+  const rows=await fetchOzonAccrualDay(cfg,day,fetcher);
   const summary=summarizeLogistics(rows,skuMap);
   await pool.query('insert into app_private.ozon_logistics_days(project,accrual_day,payload) values($1,$2,$3) on conflict(project,accrual_day) do update set payload=excluded.payload,updated_at=now()',[project,day,JSON.stringify({v:5,source:'/v1/finance/accrual/by-day',accountId:String(cfg.clientId),...summary,accruals:rows})]);
   logger.info('logistics_day_saved',{project,day,products:Object.keys(summary.items).length,unmapped:summary.unmappedSkus.length,unknownTypes:summary.unknownDeliveryTypes});
