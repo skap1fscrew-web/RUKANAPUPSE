@@ -1,7 +1,7 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ChevronRight,X} from 'lucide-react';
-import {ozonTaxRegimes} from './OzonRnpTaxSettings';
+import {taxRegimes} from '../server/tax-entities.mjs';
 
 const compact = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0,signDisplay:'exceptZero'});
 const exact = new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2,signDisplay:'exceptZero'});
@@ -112,6 +112,7 @@ function taxStatus(item,report) {
     const sales = item?.salesWithCoinvestmentCents;
     return sales == null ? hint : `Продажи с учётом соинвеста ${exactPrice.format(sales/100)} ₽. ${hint}`;
   }
+  if (!['usn-income','ausn-income'].includes(report.taxSettings.regime)) return 'Расчёт в РНП Ozon доступен для УСН и АУСН «Доходы».';
   if (item?.salesWithCoinvestmentCents === null || (item?.lines.realization && !item?.tax)) return 'В истории пока нет подтверждённой суммы продаж с соинвестом.';
   if (report.taxIncomplete) return 'Часть операций дня требует сверки.';
   if (!item?.tax) return 'За день нет подтверждённых продаж, возвратов или товарных компенсаций.';
@@ -150,7 +151,7 @@ function TaxBreakdown({item,report}) {
   const tax = item?.tax;
   const detail = taxStatus(item,report);
   return <>
-    {settings && <p className="text-xs text-[#636877]">{ozonTaxRegimes[settings.regime]} · {settings.rate.toLocaleString('ru-RU')}% · НДС {settings.vatRate.toLocaleString('ru-RU')}%</p>}
+    {settings && <p className="text-xs text-[#636877]">{taxRegimes[settings.regime]} · {settings.rate.toLocaleString('ru-RU')}% · НДС {settings.vatRate.toLocaleString('ru-RU')}%</p>}
     {tax && <dl className="space-y-1.5 text-xs">
       {[
         ['Реализация за вычетом возвратов',tax.realizationCents],

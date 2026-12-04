@@ -3,6 +3,7 @@ import {historyDay} from './history-policy.mjs';
 import {moneyCents} from './logistics-history.mjs';
 import {forEachOzonItemAccrual,loadOzonFinancePilot,OZON_MOSKVIN} from './ozon-finance-summary.mjs';
 import {ozonIncomeTax,ozonIncomeTaxSettings,salesWithCoinvestment} from './ozon-rnp-tax.mjs';
+import {loadOzonTaxSettings} from './tax-settings.mjs';
 
 const FINANCE_SOURCE = '/v1/finance/accrual/by-day';
 const typeNames = new Map(Object.entries(accrualTypes).map(([id,name]) => [Number(id),name]));
@@ -163,7 +164,6 @@ export async function loadOzonRnpAccruals(pool, project, from, to, today = histo
   const until = to <= today ? to : today;
   const usePilot = project === OZON_MOSKVIN.project && accountId === OZON_MOSKVIN.accountId &&
     from <= OZON_MOSKVIN.to && until >= OZON_MOSKVIN.from;
-  const taxPrefix = `ozRnpTax:${accountId}:`;
   const [history, catalogue, reports, pilot, taxRates] = await Promise.all([
     pool.query(`
       select accrual_day::text as day, updated_at, payload->'accruals' as accruals
@@ -189,8 +189,7 @@ export async function loadOzonRnpAccruals(pool, project, from, to, today = histo
       ) reports order by priority
     `,[from,until]) : {rows:[]},
     usePilot ? loadOzonFinancePilot(pool) : null,
-    pool.query(`select key,value from ${table} where key between $1 and $2`,
-      [taxPrefix + from.slice(0,7),taxPrefix + until.slice(0,7)]),
+    loadOzonTaxSettings(pool,project,accountId,from.slice(0,7),until.slice(0,7)),
   ]);
 
   const links = catalogueIndex(catalogue.rows[0]?.products ?? []);
@@ -231,13 +230,13 @@ export async function loadOzonRnpAccruals(pool, project, from, to, today = histo
       days.set(day,{backfillIssue:pilot.payload.salesBackfill?.failed?.[day],items:Object.fromEntries(pilotItems.get(day) ?? []), updatedAt:pilot.loadedAt});
     }
   }
-  const rates = new Map(taxRates.rows.map(({key,value}) => [key,ozonIncomeTaxSettings(value)]));
   for (const [day, report] of days) {
     if (report.unavailable) continue;
-    report.taxSettings = rates.get(taxPrefix + day.slice(0,7)) ?? null;
-    if (!report.taxSettings) continue;
+    report.taxSettings = taxRates.get(day.slice(0,7)) ?? null;
+    const calculation = ozonIncomeTaxSettings(report.taxSettings);
+    if (!calculation) continue;
     for (const item of Object.values(report.items)) {
-      item.tax = ozonIncomeTax(item,report.taxSettings);
+      item.tax = ozonIncomeTax(item,calculation);
     }
   }
   return {days:Object.fromEntries(days), codes:[...codes]};

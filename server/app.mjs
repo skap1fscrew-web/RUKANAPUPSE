@@ -14,6 +14,7 @@ import {loadCalculatorContext} from './ozon-calculator-context.mjs';
 import {loadOzonFinanceSummary,validOzonFinanceRange} from './ozon-finance-summary.mjs';
 import {loadOzonRnpAccruals,validOzonRnpAccrualRange} from './ozon-rnp-accruals.mjs';
 import {loadProductSalesHistory} from './product-sales-history.mjs';
+import {loadTaxSettings,saveTaxSettings} from './tax-settings.mjs';
 import {isFrozenDay,historyCutoff,historyDay} from './history-policy.mjs';
 import {ApiError,runQuery,changes} from './data.mjs';
 import {login,session,logout,sessionCookie,requireCsrf,requestReset,resetPassword,sameSecret,rateLimit,sha} from './auth.mjs';
@@ -89,6 +90,13 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
     return json(await loadProductSalesHistory(pool,code));
    }
    if(request.method!=='GET')requireCsrf(request,user);
+   if(path==='/api/tax-settings'&&request.method==='GET'){
+    return json(await loadTaxSettings(pool,url.searchParams.get('month')));
+   }
+   if(path==='/api/tax-settings'&&request.method==='POST'){
+    if(readOnly)throw new ApiError(503,'Сервис временно доступен только для чтения');
+    return json(await saveTaxSettings(pool,await request.json()));
+   }
    if(path==='/api/auth/logout'&&request.method==='POST') {await logout(pool,request);return json({ok:true},200,{'Set-Cookie':sessionCookie('',secure,0)});}
    if(['/api/yandex-rnp','/api/yandex-calculator-context'].includes(path)&&request.method==='GET') {
     if(url.searchParams.get('project')!=='droprise')throw new ApiError(400,'РНП Яндекс Маркета подключён только для ИП Москвина');

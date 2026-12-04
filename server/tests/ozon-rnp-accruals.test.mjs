@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {loadOzonRnpAccruals,validOzonRnpAccrualRange} from '../ozon-rnp-accruals.mjs';
+import {loadTaxSettings,saveTaxSettings,loadOzonTaxSettings} from '../tax-settings.mjs';
 
 const rub = amount => ({amount:String(amount),currency:'RUB'});
 const one = '2026-11-30';
@@ -102,6 +103,7 @@ test('Октябрь берётся из сверенного отчёта, вы
     await db.exec(`
       create schema app_private;
       create table droprise_settings(key text primary key, value jsonb);
+      create table settings(key text primary key, value jsonb, updated_at timestamptz not null default now());
       create table app_private.stock_snapshots(project text, marketplace text, account_id text, snapshot_day date,payload jsonb);
       create table app_private.ozon_logistics_days(project text,accrual_day date,updated_at timestamptz,payload jsonb);
       create table app_private.ozon_finance_pilots(project text,account_id text,month date,payload jsonb,loaded_at timestamptz);
@@ -137,6 +139,30 @@ test('Октябрь берётся из сверенного отчёта, вы
     assert.deepEqual(result.days[day].items['05523'].sales,{cents:1500000,units:2});
     assert.deepEqual(result.days[day].items['05524'].sales,{cents:null,units:2});
     assert.deepEqual(result.days['2026-10-23'].items,{});
+
+    const usn = {regime:'usn-income',rate:6,vatRate:0};
+    const osno = {regime:'osno',rate:25,vatRate:20};
+    const month = '2026-10';
+    assert.deepEqual(await loadTaxSettings(db,month),{
+      moskvin:{...usn,vatRate:5},kapitin:null,chatova:null,
+    });
+    await saveTaxSettings(db,{month,rates:{moskvin:usn,chatova:osno}});
+    await saveTaxSettings(db,{month,rates:{kapitin:{...usn,rate:0}}});
+    assert.deepEqual(await loadTaxSettings(db,month),{moskvin:usn,kapitin:{...usn,rate:0},chatova:osno});
+    assert.deepEqual(await loadTaxSettings(db,'2026-11'),{moskvin:null,kapitin:null,chatova:null});
+    const shared = await loadOzonRnpAccruals(db,'droprise',day,'2026-10-23',today);
+    assert.deepEqual(shared.days[day].taxSettings,usn);
+    assert.equal(shared.days[day].items['05532'].tax.totalCents,23774);
+    assert.deepEqual((await loadOzonTaxSettings(db,'melori','2175209',month,month)).get(month),osno);
+    assert.equal((await loadOzonTaxSettings(db,'droprise','2175209',month,month)).has(month),false);
+    await assert.rejects(saveTaxSettings(db,{month,rates:{moskvin:null,chatova:{...osno,vatRate:101}}}),{status:400});
+    assert.deepEqual((await loadTaxSettings(db,month)).moskvin,usn);
+    await saveTaxSettings(db,{month,rates:{moskvin:null}});
+    assert.equal((await loadTaxSettings(db,month)).moskvin,null);
+    const cleared = await loadOzonRnpAccruals(db,'droprise',day,day,today);
+    assert.equal(cleared.days[day].taxSettings,null);
+    assert.equal(cleared.days[day].items['05532'].tax,undefined);
+
     assert(validOzonRnpAccrualRange('2026-10-01','2026-10-31'));
     assert(!validOzonRnpAccrualRange('2026-10-01','2026-11-01'));
     assert(!validOzonRnpAccrualRange('2026-02-31','2026-10-01'));

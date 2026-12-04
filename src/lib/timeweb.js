@@ -78,6 +78,8 @@ export function createTimewebClient({base='',fetcher=globalThis.fetch,scope=glob
    async resetPasswordForEmail(email){try{await request('/api/auth/reset',{method:'POST',body:JSON.stringify({email})});return {error:null};}catch(error){return {error};}},
   },
   async invoke(name,options={}){await getSession();return fetcher(base+'/functions/v1/'+name,{credentials:'include',...options,headers:{...options.headers,...(csrf?{'x-csrf-token':csrf}:{})}});},
+  loadTaxSettings(month,signal){return request('/api/tax-settings?month='+encodeURIComponent(month),{signal},true);},
+  async saveTaxSettings(month,rates){await getSession();return request('/api/tax-settings',{method:'POST',body:JSON.stringify({month,rates})});},
   async confirmReset(token,password){return request('/api/auth/reset/confirm',{method:'POST',body:JSON.stringify({token,password})});},
  };
  return client;

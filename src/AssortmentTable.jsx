@@ -2,7 +2,7 @@ import RnpTableScroll from './RnpTableScroll';
 import RnpMarketplaceSwitch from './RnpMarketplaceSwitch';
 import RnpProductGroups from './RnpProductGroups';
 import {RnpOzonAccrualCell,RnpOzonAccrualPopover,RnpOzonSalesPrice,RnpOzonTaxCell,rnpOzonAccrualItem,useOzonRnpAccruals} from './RnpOzonAccruals';
-import OzonRnpTaxSettings from './OzonRnpTaxSettings';
+import TaxSettings from './TaxSettings';
 import {groupMetrics, makeRnpGroups, RNP_ABC_PREFIX, rnpAbcKey, shiftRnpDay, unchangedPriceDays, validCustomGroup} from './lib/rnpGroups';
 import {OWN_WAREHOUSES, scopedMsStock, cardStockSources} from './lib/projectStock';
 import {ProductStockDetails, ProductStockPreview} from './ProductStock';
@@ -3286,6 +3286,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         <SettingsModal
           upsertSetting={upsertSetting}
           project={project}
+          serverReadOnly={serverReadOnly}
           tgLinks={tgLinks}
           tgBot={tgBot}
           saveTgBot={saveTgBot}
@@ -11671,7 +11672,7 @@ function StrategyBoard({ strategy, onChange, onCreateTask, onOpenTask, template,
   );
 }
 
-function SettingsModal({ upsertSetting, project = "melori", tgLinks = {}, tgBot = "", saveTgBot, myProfileId = null, statuses, setStatuses, defaultTasks, setDefaultTasks, taskLabels, setTaskLabels, taskTags, setTaskTags, taskTriggers = [], setTaskTriggers, cycleTriggers = [], setCycleTriggers, opTypes, setOpTypes, subjects, setSubjects, prodCycle, setProdCycle, taskPeople = [], unitConst, setUnitConst, initialTab, navCfg, setNavCfg, mq, setMq, uiZoom, setUiZoom, wbApiKey, setWbApiKey, onFetchWb, wbAdKey, setWbAdKey, onFetchAd, adLoading, adMsg, ozCfg = {}, setOzCfg, onFetchOz, ozLoading = false, ozMsg = "", msCfg = {}, setMsCfg, onFetchMs, msLoading = false, msMsg = "", msData = null, onClose }) {
+function SettingsModal({ upsertSetting, project = "melori", serverReadOnly, tgLinks = {}, tgBot = "", saveTgBot, myProfileId = null, statuses, setStatuses, defaultTasks, setDefaultTasks, taskLabels, setTaskLabels, taskTags, setTaskTags, taskTriggers = [], setTaskTriggers, cycleTriggers = [], setCycleTriggers, opTypes, setOpTypes, subjects, setSubjects, prodCycle, setProdCycle, taskPeople = [], unitConst, setUnitConst, initialTab, navCfg, setNavCfg, mq, setMq, uiZoom, setUiZoom, wbApiKey, setWbApiKey, onFetchWb, wbAdKey, setWbAdKey, onFetchAd, adLoading, adMsg, ozCfg = {}, setOzCfg, onFetchOz, ozLoading = false, ozMsg = "", msCfg = {}, setMsCfg, onFetchMs, msLoading = false, msMsg = "", msData = null, onClose }) {
   const [tab, setTab] = useState(() => (initialTab === "wbapi" || initialTab === "oz" || initialTab === "tg" ? "integr" : initialTab || "statuses"));
   const [intg, setIntg] = useState(() => (initialTab === "oz" ? "oz" : initialTab === "tg" ? "tg" : "wb")); // раздел «Интеграции»: wb | oz | tg
   const [ymConnection, setYmConnection] = useState(null);
@@ -11829,7 +11830,7 @@ function SettingsModal({ upsertSetting, project = "melori", tgLinks = {}, tgBot 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 p-4" onClick={onClose}>
-      <div className={"rounded-2xl flex w-full flex-col overflow-hidden bg-white shadow-xl transition-[max-width] " + ((tab === "triggers" || tab === "cycles" || tab === "integr") ? "max-w-4xl" : "max-w-lg")} style={{ maxHeight: zvh(85) }} onClick={(e) => e.stopPropagation()}>
+      <div className={"rounded-2xl flex w-full flex-col overflow-hidden bg-white shadow-xl transition-[max-width] " + ((tab === "triggers" || tab === "cycles" || tab === "integr") ? "max-w-4xl" : tab === "tax" ? "max-w-3xl" : "max-w-lg")} style={{ maxHeight: zvh(85) }} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-4">
           <h2 className="inline-flex items-center gap-2 text-base font-semibold text-neutral-900"><Settings2 size={18} /> Настройки</h2>
           <button onClick={onClose} className="rounded-md p-1 text-neutral-400 hover:bg-neutral-100"><X size={18} /></button>
@@ -11842,12 +11843,12 @@ function SettingsModal({ upsertSetting, project = "melori", tgLinks = {}, tgBot 
           <TabBtn id="cycles">Циклы</TabBtn>
           <TabBtn id="subjects">Комиссии ВБ</TabBtn>
           <TabBtn id="unit">Единые данные</TabBtn>
-          <TabBtn id="ozTax">Налоговые ставки</TabBtn>
+          <TabBtn id="tax">Налоговые ставки</TabBtn>
           <TabBtn id="integr">Интеграции</TabBtn>
         </div>
 
         <div className={"flex-1 overflow-auto " + (tab === "integr" ? "flex p-0" : "p-5")}>
-          {tab === "ozTax" && <OzonRnpTaxSettings project={project} accountId={String(ozCfg?.clientId ?? '')} />}
+          {tab === "tax" && <TaxSettings readOnly={serverReadOnly !== false} />}
           {tab === "integr" && (() => {
             const tgN = taskPeople.filter((x) => tgLinks[x.id]).length;
             const wbN = (wbApiKey ? 1 : 0) + (wbAdKey ? 1 : 0), ozN = (ozCfg.clientId && ozCfg.apiKey ? 1 : 0) + (ozCfg.perfId && ozCfg.perfSecret ? 1 : 0);
