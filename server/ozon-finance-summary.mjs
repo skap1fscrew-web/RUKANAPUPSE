@@ -118,7 +118,10 @@ export function buildOzonFinancePilot({accrualDays, types, catalog, orders, clic
       daily.transactions++;
       let actual = forEachOzonItemAccrual(row, typeNames, (sku, kind, title, cents, quantity) => {
         const target = addProduct(day, sku, kind, title, cents);
-        if (kind === 'realization' && cents > 0) target.sold += number(quantity);
+        if (kind === 'realization' && cents > 0) {
+          target.sold += number(quantity);
+          target.salesCents = (target.salesCents ?? 0) + cents;
+        }
         if (kind === 'realization' && cents < 0) target.returned += number(quantity);
       });
       if (row.non_item_fee) {

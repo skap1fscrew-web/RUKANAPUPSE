@@ -36,6 +36,13 @@ function addLine(items, code, group, title, cents) {
   items.set(code, item);
 }
 
+function addSale(item, cents, quantity) {
+  const sales = item.sales ??= {cents:0, units:0};
+  sales.cents = sales.cents == null || cents == null ? null : sales.cents + cents;
+  const units = Number(quantity);
+  sales.units = sales.units != null && Number.isSafeInteger(units) && units > 0 ? sales.units + units : null;
+}
+
 function postingProducts(history) {
   const postings = new Map();
   for (const day of history) for (const row of day.accruals) {
@@ -51,6 +58,7 @@ function financeDay(day, records, advertising, links, postings) {
   const items = new Map();
   const seen = new Set();
   const notices = new Set();
+  const unverifiedSales = new Set();
   let cpcInFinance = false;
   let reconciliationNeeded = false;
   for (const row of records) {
@@ -79,12 +87,17 @@ function financeDay(day, records, advertising, links, postings) {
       if (!parts.length) continue;
       if (actual !== expected) {
         reconciliationNeeded = true;
+        for (const [sku, group, , cents] of parts) {
+          const code = links.get(String(sku));
+          if (code && group === 'realization' && cents > 0) unverifiedSales.add(code);
+        }
         continue;
       }
-      for (const [sku, group, title, cents] of parts) {
+      for (const [sku, group, title, cents, quantity] of parts) {
         const code = links.get(String(sku));
         if (!code && cents) reconciliationNeeded = true;
         addLine(items, code, group, title, cents);
+        if (code && group === 'realization' && cents > 0) addSale(items.get(code), cents, quantity);
       }
     } catch (error) {
       if (!String(error.message).startsWith('LOGISTICS_')) throw error;
@@ -103,6 +116,9 @@ function financeDay(day, records, advertising, links, postings) {
     notices.add('Отчёт Performance с разбивкой оплаты за клик по SKU пока недоступен.');
   }
   if (reconciliationNeeded) notices.add('Часть начислений дня требует сверки или сопоставления по SKU.');
+  for (const code of unverifiedSales) {
+    if (items.has(code)) addSale(items.get(code), null, null);
+  }
   return {items:Object.fromEntries(items), incomplete:cpcPending || reconciliationNeeded, notices:[...notices]};
 }
 
@@ -177,6 +193,12 @@ export async function loadOzonRnpAccruals(pool, project, from, to, today = histo
       for (const [group,lines] of Object.entries(record.lines)) {
         if (group === 'buyout') continue;
         for (const [title,cents] of Object.entries(lines)) addLine(items, code, group, title, cents);
+      }
+      if (code && record.sold > 0) {
+        const netCents = Object.values(record.lines.realization ?? {}).reduce((sum, cents) => sum + cents, 0);
+        const salesCents = record.salesCents ?? (record.returned === 0 ? netCents : null);
+        if (!items.has(code)) items.set(code,{amountCents:0,lines:{}});
+        addSale(items.get(code), salesCents, record.sold);
       }
       pilotItems.set(record.day, items);
     }

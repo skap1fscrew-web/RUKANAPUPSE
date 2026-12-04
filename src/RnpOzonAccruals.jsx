@@ -4,6 +4,8 @@ import {ChevronRight,X} from 'lucide-react';
 
 const compact = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0,signDisplay:'exceptZero'});
 const exact = new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2,signDisplay:'exceptZero'});
+const price = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
+const exactPrice = new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
 const dateFormat = new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',timeZone:'Europe/Moscow'});
 const groups = {
   realization:'Реализация и возвраты',
@@ -53,6 +55,24 @@ export function rnpOzonAccrualItem(report,code) {
   const base = String(code ?? '').split('_')[0];
   if (!report || report.unavailable) return null;
   return Object.hasOwn(report.items,base) ? report.items[base] : null;
+}
+
+export function RnpOzonSalesPrice({item,report,error}) {
+  const sales = item?.sales;
+  const available = sales?.cents > 0 && sales.units > 0;
+  const approximate = available && (report.preliminary || report.incomplete);
+  const average = available ? sales.cents / sales.units / 100 : null;
+  const title = available ? [
+    `Продажи по начислениям: ${exactPrice.format(sales.cents / 100)} ₽ / ${sales.units.toLocaleString('ru-RU')} шт. = ${exactPrice.format(average)} ₽`,
+    report.preliminary ? 'Данные на текущий момент' : '',
+    report.incomplete ? 'Часть начислений дня требует уточнения' : '',
+  ].filter(Boolean).join('. ') : report?.unavailable ||
+    (sales ? 'Нет полной суммы продаж или количества проданных штук в начислениях' :
+      report?.items && !report.incomplete ? 'За день нет подтверждённых продаж по начислениям' :
+        error ? 'История начислений временно недоступна' : 'Нет подтверждённых данных о продажах за эту дату');
+  return <span className="font-semibold text-[#636877]" title={title}>
+    {available ? (approximate ? '≈ ' : '') + price.format(average) : '—'}
+  </span>;
 }
 
 export function RnpOzonAccrualCell({item,known,day,report,error,expanded,popupId,onOpen}) {
