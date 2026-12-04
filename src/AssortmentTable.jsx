@@ -10486,7 +10486,20 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const fmtRange = (a, b) => { const f = (d) => d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }).replace(/\./g, ""); return f(a) + " – " + f(b); };
   const dow = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
   const statusColor = (name) => (statuses.find((x) => x.name === name) || {}).color || "#a3a3a3";
-  const availableTasks = [{ id: "totalStock", label: "Общий остаток", kind: "totalStock" }, { id: "stock", label: "Остаток МП", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, { id: "inventoryCost", label: "Себестоимость", kind: "inventoryCost" }, { id: "rating", label: "Рейтинг", kind: "rating" }, { id: "logistics", label: "Средняя логистика", kind: "logistics" }, {id:"roiForecast",label:"ROI прогноз",kind:"roiForecast"}, { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" }, ...RNP_TASKS.flatMap(t => t.id === "internal" ? [{id:"adViews",label:"Показы РК",kind:"adFunnel"},{id:"adClicks",label:"Клики РК",kind:"adFunnel"},{id:"adCtr",label:"CTR",kind:"adFunnel"},t] : [t])];
+  const availableTasks = [
+    { id: "totalStock", label: "Общий остаток", kind: "totalStock" },
+    { id: "stock", label: "Остаток МП", kind: "stock" },
+    { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" },
+    { id: "inventoryCost", label: "Себестоимость", kind: "inventoryCost" },
+    { id: "rating", label: "Рейтинг", kind: "rating" },
+    { id: "logistics", label: "Средняя логистика", kind: "logistics" },
+    { id: "roiForecast", label: "ROI прогноз", kind: "roiForecast" },
+    { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" },
+    { id: "adViews", label: "Показы РК", kind: "adFunnel" },
+    { id: "adClicks", label: "Клики РК", kind: "adFunnel" },
+    { id: "adCtr", label: "CTR", kind: "adFunnel" },
+    ...RNP_TASKS.filter(task => task.id !== "promo"),
+  ];
   availableTasks.sort((a, b) => {
     const rank = (id) => { const index = RNP_OV_DEFAULT_ROWS.indexOf(id); return index < 0 ? RNP_OV_DEFAULT_ROWS.length : index; };
     return rank(a.id) - rank(b.id);
