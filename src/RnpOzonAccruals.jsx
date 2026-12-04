@@ -128,14 +128,12 @@ export function RnpOzonTaxCell({item,known,report,error,day,expanded,popupId,onO
   const detail = taxStatus(item,report);
   const date = dateFormat.format(new Date(day+'T12:00:00Z'));
   const qualifier = report.preliminary || report.taxIncomplete ? '≈ ' : '';
-  const share = tax?.share != null ? percent.format(tax.share) : null;
   const amount = tax ? qualifier + format(price,tax.totalCents) + ' ₽' : '—';
-  const hint = tax ? [qualifier + exactPrice.format(tax.totalCents/100) + ' ₽',share,detail].filter(Boolean).join(' · ') : detail;
-  return <button type="button" className="rnp-ozon-accrual-trigger flex h-full min-h-[26px] w-full flex-col items-center justify-center whitespace-nowrap px-0.5 py-0.5 text-[11px] font-semibold leading-tight text-[#636877]"
+  const hint = tax ? [qualifier + exactPrice.format(tax.totalCents/100) + ' ₽',detail].filter(Boolean).join(' · ') : detail;
+  return <button type="button" className="rnp-ozon-accrual-trigger flex h-full min-h-[26px] w-full items-center justify-center whitespace-nowrap px-0.5 py-0.5 text-[11px] font-semibold leading-tight text-[#636877]"
     title={hint} aria-label={`Налоги за ${date}, ${hint}`} aria-expanded={expanded}
     aria-haspopup="dialog" aria-controls={expanded ? popupId : undefined} onClick={event=>onOpen(event.currentTarget)}>
-    <span>{amount}</span>
-    {share && <span className="font-normal">{share}</span>}
+    {amount}
   </button>;
 }
 
