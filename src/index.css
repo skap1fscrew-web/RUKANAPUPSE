@@ -149,6 +149,10 @@ body { margin: 0; }
   border-bottom-width: 2px !important;
 }
 
+.allplugs-rnp-table tbody tr.rnp-metric-group-start > td:not([rowspan]) {
+  border-top: 1px solid #CBCFD8;
+}
+
 .allplugs-rnp-table tbody td.rnp-discount-heat {
   background: var(--order-heat, white) !important;
   color: #492A25 !important;

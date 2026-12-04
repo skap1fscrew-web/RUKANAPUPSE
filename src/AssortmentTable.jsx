@@ -10271,13 +10271,26 @@ function SummaryTab({ project, ozAccount, products = [], wbOrders = {}, way = nu
   );
 }
 
-// Порядок метрик в обзоре и настройках РНП. Дополнительные строки идут после основных.
-const RNP_OV_DEFAULT_ROWS = [
-  "orders", "orderSum", "priceBefore", "priceAfter", "priceDisc",
-  "internal", "drr", "roiForecast", "adViews", "adClicks", "adCtr",
-  "stock", "ownStock", "inventoryCost", "logistics", "rating",
-  "redemptionForecast", "sales",
+const RNP_STOCK_METRICS = ["totalStock", "stock", "ownStock", "inventoryCost"];
+const RNP_METRIC_GROUPS = [
+  ["orders", "orderSum"],
+  ["priceBefore", "priceAfter", "priceDisc"],
+  ["internal", "drr", "adViews", "adClicks", "adCtr"],
+  RNP_STOCK_METRICS,
 ];
+const RNP_GROUPED_METRICS = new Set(RNP_METRIC_GROUPS.flat());
+const RNP_OV_DEFAULT_ROWS = [
+  ...RNP_GROUPED_METRICS,
+  "roiForecast", "logistics", "rating", "redemptionForecast", "sales",
+];
+
+function loadRnpOverviewRows() {
+  const saved = lsGet("rnp.ovRows.v7", null);
+  if (Array.isArray(saved)) return [...new Set(saved)];
+  const previous = lsGet("rnp.ovRows.v6", [...lsGet("rnp.ovRows.v5", [...lsGet("rnp.ovRows.v4", [...lsGet("rnp.ovRows.v3", [...lsGet("rnp.ovRows.v2", [...lsGet("rnp.ovRows", RNP_OV_DEFAULT_ROWS), "stock"]), "ownStock"]), "logistics"]), "redemptionForecast"]), "inventoryCost"]);
+  const withTotal = RNP_STOCK_METRICS.some(id => previous.includes(id)) ? [...previous, "totalStock"] : previous;
+  return [...new Set(withTotal)];
+}
 
 function RnpProductImage({ src, onOpen }) {
   return (
@@ -10308,7 +10321,9 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const [endOff, setEndOff] = useState(0); // сдвиг конца периода от сегодня, дней
   const [fundColumns, setFundColumns] = useState(() => ({droprise: lsGet("droprise:rnp.showFund", false), melori: lsGet("melori:rnp.showFund", true)}));
   const showFund = marketplace === "ym" ? false : fundColumns[project] ?? true;
-  const [rows, setRows] = useState(() => [...new Set(lsGet("rnp.ovRows.v6", [...lsGet("rnp.ovRows.v5", [...lsGet("rnp.ovRows.v4", [...lsGet("rnp.ovRows.v3", [...lsGet("rnp.ovRows.v2", [...lsGet("rnp.ovRows", RNP_OV_DEFAULT_ROWS), "stock"]), "ownStock"]), "logistics"]), "redemptionForecast"]), "inventoryCost"]))]);
+  const [rows, setRows] = useState(loadRnpOverviewRows);
+  const [metricExpansion, setMetricExpansion] = useState({});
+  const [otherMetricsOpen, setOtherMetricsOpen] = useState(false);
   const [marketAvailability,setMarketAvailability]=useState({});
   const [saleFilters,setSaleFilters]=useState({});
   const [groupsOpen, setGroupsOpen] = useState(() => !singleProduct && lsGet("rnp.groupsOpen", !window.matchMedia("(max-width: 900px)").matches));
@@ -10355,7 +10370,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   // длинный статус из нескольких слов: первое слово целиком, остальные — первыми буквами («Образцы п. р.»)
   const shortStatus = (name) => { const w = String(name || "").trim().split(/\s+/); return w.length > 1 && String(name).length > 12 ? w[0] + " " + w.slice(1).map((x) => x[0] + ".").join(" ") : name; };
   const [q, setQ] = useState("");
-  useEffect(() => { lsSet("rnp.ovRows", rows); lsSet("rnp.ovRows.v2", rows); lsSet("rnp.ovRows.v3", rows); lsSet("rnp.ovRows.v4", rows); lsSet("rnp.ovRows.v5", rows); lsSet("rnp.ovRows.v6", rows); }, [rows]);
+  useEffect(() => { lsSet("rnp.ovRows", rows); lsSet("rnp.ovRows.v2", rows); lsSet("rnp.ovRows.v3", rows); lsSet("rnp.ovRows.v4", rows); lsSet("rnp.ovRows.v5", rows); lsSet("rnp.ovRows.v6", rows); lsSet("rnp.ovRows.v7", rows); }, [rows]);
   const end = new Date(); end.setHours(0, 0, 0, 0); end.setDate(end.getDate() + endOff);
   const start = new Date(end); start.setDate(start.getDate() - (SPAN - 1));
   const dayList = buildDays(iso(start), SPAN);
@@ -10449,6 +10464,17 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
     const preliminary = snapshot?.capturedAt && Date.parse(snapshot.capturedAt) < Date.parse(day + "T20:59:00Z");
     return {value: own ? snapshot?.ownItems?.[key]?.quantity : snapshot?.items?.[key], reserved: snapshot?.ownItems?.[key]?.reserved, available: snapshot?.ownItems?.[key]?.available, capturedAt: snapshot?.capturedAt, uncertain:preliminary, source:preliminary ? "Предварительный снимок API от " + new Date(snapshot.capturedAt).toLocaleString("ru-RU") + ". Получен раньше окончательной фиксации остатков" : undefined};
   };
+  const yandexStockDay = (p, day) => {
+    const snapshot = ymDay(day)?.stock;
+    const value = snapshot?.items?.[p.code];
+    const historical = day < "2026-12-01" && inventoryHistory.scope === inventoryScope
+      ? inventoryHistory.days?.[day]?.stock?.ym?.[p.code] : null;
+    const uncertain = value == null && historical != null;
+    const title = snapshot ? `${snapshot.source}. Снимок ${new Date(snapshot.capturedAt).toLocaleString("ru-RU")}`
+      : uncertain ? "Восстановленный учётный остаток ЯМ из МоегоСклада. Фактический остаток Маркета на дату не подтверждён."
+      : "Нет сохранённого вечернего снимка FBY ЯМ на дату";
+    return {value: value ?? historical, uncertain, title};
+  };
   const buyerMetric = (p, day) => {
     const snapshot=buyerHistory.scope===stockScope&&day<=todayISO?buyerHistory.days?.[day]:null;
     const item=snapshot?.items?.[p.code],orderDay=ozData?.dailyProducts?.[day]?.[p.code],expected=orderDay?.orders;
@@ -10460,7 +10486,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const fmtRange = (a, b) => { const f = (d) => d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }).replace(/\./g, ""); return f(a) + " – " + f(b); };
   const dow = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
   const statusColor = (name) => (statuses.find((x) => x.name === name) || {}).color || "#a3a3a3";
-  const availableTasks = [{ id: "stock", label: "Остаток на складе", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, { id: "inventoryCost", label: "Себестоимость", kind: "inventoryCost" }, { id: "rating", label: "Рейтинг", kind: "rating" }, { id: "logistics", label: "Средняя логистика", kind: "logistics" }, {id:"roiForecast",label:"ROI прогноз",kind:"roiForecast"}, { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" }, ...RNP_TASKS.flatMap(t => t.id === "internal" ? [{id:"adViews",label:"Показы РК",kind:"adFunnel"},{id:"adClicks",label:"Клики РК",kind:"adFunnel"},{id:"adCtr",label:"CTR",kind:"adFunnel"},t] : [t])];
+  const availableTasks = [{ id: "totalStock", label: "Общий остаток", kind: "totalStock" }, { id: "stock", label: "Остаток МП", kind: "stock" }, { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" }, { id: "inventoryCost", label: "Себестоимость", kind: "inventoryCost" }, { id: "rating", label: "Рейтинг", kind: "rating" }, { id: "logistics", label: "Средняя логистика", kind: "logistics" }, {id:"roiForecast",label:"ROI прогноз",kind:"roiForecast"}, { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" }, ...RNP_TASKS.flatMap(t => t.id === "internal" ? [{id:"adViews",label:"Показы РК",kind:"adFunnel"},{id:"adClicks",label:"Клики РК",kind:"adFunnel"},{id:"adCtr",label:"CTR",kind:"adFunnel"},t] : [t])];
   availableTasks.sort((a, b) => {
     const rank = (id) => { const index = RNP_OV_DEFAULT_ROWS.indexOf(id); return index < 0 ? RNP_OV_DEFAULT_ROWS.length : index; };
     return rank(a.id) - rank(b.id);
@@ -10473,6 +10499,28 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   useEffect(()=>{if(!lsGet("rnp.adFunnelRowsAdded",false)){setRows(previous=>[...previous,...["adViews","adClicks","adCtr"].filter(id=>!previous.includes(id))]);lsSet("rnp.adFunnelRowsAdded",true);}},[]);
   const changeRows = setRows;
   const shownTasks = availableTasks.filter((t) => selectedRows.includes(t.id));
+  const selectedTasks = new Map(shownTasks.map(task => [task.id, task]));
+  const metricGroups = RNP_METRIC_GROUPS.map(([id, ...children]) => ({
+    id,
+    tasks: [id, ...children].map(metric => selectedTasks.get(metric)).filter(Boolean),
+  })).filter(group => group.tasks.length);
+  const otherTasks = shownTasks.filter(task => !RNP_GROUPED_METRICS.has(task.id));
+  const productMetricRows = productId => {
+    const grouped = metricGroups.flatMap(({ id, tasks: [first, ...details] }) => {
+      const key = `${project}:${productId}:${id}`;
+      const defaultExpanded = id === "orders";
+      const expanded = metricExpansion[key] ?? defaultExpanded;
+      const toggle = details.length ? () => setMetricExpansion(previous => ({
+        ...previous, [key]: !(previous[key] ?? defaultExpanded),
+      })) : undefined;
+      return [
+        { task: first, groupStart: true, toggle, expanded },
+        ...(expanded ? details.map(task => ({task, detail:true})) : []),
+      ];
+    });
+    const others = otherMetricsOpen ? otherTasks.map((task, index) => ({task, groupStart:index === 0})) : [];
+    return grouped.concat(others);
+  };
   const filteredProducts = (products || []).filter((p) => p && !p.deletedAt && (singleProduct || marketplace !== "wb" || p.rnp))
     .filter((p) => singleProduct || saleFilter === "all" || saleState(p) === saleFilter)
     .filter((p) => !st || p.status === st)
@@ -10560,7 +10608,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const cellTxt = (t, v) => { if (!v) return ""; if (t.kind === "wbOrders") return rnpWbFmt(t, v.count); if (t.kind === "checkbox" || t.kind === "rangeTask") return t.kind === "checkbox" ? "✓" : ""; return v.cost > 0 ? (v.cost >= 10000 ? (Math.round(v.cost / 100) / 10).toLocaleString("ru-RU") + " т" : rub(v.cost)) : (v.count ? String(v.count) : ""); };
   // итого по дням (по показанным товарам)
   const W_P = singleProduct ? "clamp(190px, 19cqw, 300px)" : "300px";
-  const W_F = showFund ? 80 : 0, W_L = 140, MIN_DAY_WIDTH = singleProduct ? 40 : 75, HEADER_H = 36;
+  const W_F = showFund ? 80 : 0, W_L = 150, MIN_DAY_WIDTH = singleProduct ? 40 : 75, HEADER_H = 36;
   const metricsLeft = showFund ? `calc(${W_P} + ${W_F}px)` : W_P;
   const minTableWidth = `calc(${W_P} + ${W_F + W_L + dayList.length * MIN_DAY_WIDTH}px)`;
   const stk = (left, w, bg, z = 3) => ({ position: "sticky", left, width: w, minWidth: w, maxWidth: w, background: bg, zIndex: z });
@@ -10627,7 +10675,14 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
           <button onClick={() => setSearchOpen(true)} title="Поиск по товару" className="inline-flex h-[28.8px] w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200"><Search size={15} /></button>
         ))}
         {!singleProduct && !groupsOpen && <button type="button" aria-expanded={false} onClick={toggleGroups} className="inline-flex h-[28.8px] shrink-0 items-center gap-1.5 rounded-lg bg-[#EDF0F4] px-2.5 font-semibold text-[#636877] hover:bg-[#E0E3EA]"><PanelRightOpen size={15}/> Группы</button>}
-        <div className={"relative flex items-center gap-2" + (onClose ? " ml-auto" : "")}>
+        {otherTasks.length > 0 && (
+          <button type="button" aria-expanded={otherMetricsOpen} onClick={() => setOtherMetricsOpen(open => !open)}
+            className={"inline-flex h-[28.8px] items-center gap-1 rounded-lg border border-[#E0E3EA] px-2.5 font-semibold text-[#636877] hover:bg-neutral-50" + (onClose ? " ml-auto" : "")}>
+            Остальные
+            {otherMetricsOpen ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
+          </button>
+        )}
+        <div className={"relative flex items-center gap-2" + (onClose && !otherTasks.length ? " ml-auto" : "")}>
           <button onClick={() => setRowsOpen((o) => !o)} title="Настройка строк РНП" className={"flex h-[28.8px] w-8 items-center justify-center rounded-lg transition " + (rowsOpen ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200")}>
             <Settings2 size={15} />
           </button>
@@ -10673,8 +10728,9 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
               {list.map((p) => {
                 const category = abcCategory(abcSettings[rnpAbcKey(marketplace, p.id)]);
                 const b = rnpBudget(p); const pct = b.allocated > 0 ? Math.min(100, Math.round(b.spent / b.allocated * 100)) : 0; const bar = pct < 70 ? "#16a34a" : pct < 95 ? "#f59e0b" : "#dc2626";
-                const trs = shownTasks.length ? shownTasks : [null];
-                return trs.map((t, ti) => (
+                const metricRows = productMetricRows(p.id);
+                const trs = metricRows.length ? metricRows : [{task:null}];
+                return trs.map(({task:t, groupStart, detail, toggle, expanded}, ti) => (
                   <tr key={p.id + ":" + (t ? t.id : "none")} ref={node => {
                     if (!node || !["orders", "orderSum", "internal", "drr", "priceDisc", "adViews"].includes(t?.id)) return;
                     const isAdvertising = ["internal", "drr", "adViews"].includes(t.id);
@@ -10686,7 +10742,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                       cell.classList.add(isDiscount ? "rnp-discount-heat" : isAdvertising ? "rnp-ad-heat" : "rnp-order-heat");
                       cell.style.setProperty("--order-heat", `rgba(${isDiscount ? "255, 171, 148" : isAdvertising ? "176, 144, 239" : "92, 247, 178"}, ${max > 0 ? counts[index] / max : 0})`);
                     });
-                  }} className={(ti === trs.length - 1 ? "rnp-product-end " : "") + (focusId && focusId !== p.id && list.some((x) => x.id === focusId) ? "rnp-dim" : "")}>
+                  }} className={(ti === trs.length - 1 ? "rnp-product-end " : "") + (ti > 0 && groupStart ? "rnp-metric-group-start " : "") + (focusId && focusId !== p.id && list.some((x) => x.id === focusId) ? "rnp-dim" : "")}>
                     {ti === 0 && (
                       <>
                         <td rowSpan={trs.length} style={{ ...stk(0, W_P, "#fff", 2), borderBottom: "1px solid #E0E3EA", borderRight: "1px solid #E0E3EA", verticalAlign: "middle", padding: 0 }}>
@@ -10742,15 +10798,36 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                       const soldUnits = entries.reduce((sum, entry) => sum + entry.soldUnits, 0);
                       const expenseCents = entries.reduce((sum, entry) => sum + entry.expenseCents, 0);
                       return soldUnits > 0 ? `Средняя логистика за период: ${Math.round(expenseCents / 100 / soldUnits)} ₽ (${soldUnits} продано)` : "Нет данных для расчёта логистики на продажу";
-                    } const values = dayList.map(d => marketplace === "ym" ? ymDay(d.key)?.forecast?.[p.code]?.percent : marketplace === "wb" ? wbDay(d.key)?.forecast?.items?.[p.wb]?.percent : redemption.scope === redemptionScope ? redemption.days?.[d.key]?.items?.[p.code]?.percent : null).filter(v=>v!=null).map(Number).filter(v => Number.isFinite(v) && v >= 0); return values.length ? `Средний прогноз выкупа за период: ${Math.round(values.reduce((a, b) => a + b, 0) / values.length)}% (${values.length} дн.)` : "Нет прогноза выкупа за период"; })() : undefined} style={{ ...stk(metricsLeft, W_L, "#fff", 2), padding: 0, fontWeight: 400, color: "#1E2023", fontSize: 12, whiteSpace: "nowrap", borderRight: "1px solid #E0E3EA", borderBottom: "1px solid #E0E3EA" }}>{t ? ((t.kind === "twoRow" || t.kind === "rangeTask") ? <button onClick={() => onOpenDB && onOpenDB(p.id, t)} title="Все записи по строке" className="h-full w-full px-3 text-left font-normal hover:bg-neutral-50 hover:text-neutral-900">{t.label}</button> : <span className="px-2.5">{t.label}</span>) : ""}</td>
+                    } const values = dayList.map(d => marketplace === "ym" ? ymDay(d.key)?.forecast?.[p.code]?.percent : marketplace === "wb" ? wbDay(d.key)?.forecast?.items?.[p.wb]?.percent : redemption.scope === redemptionScope ? redemption.days?.[d.key]?.items?.[p.code]?.percent : null).filter(v=>v!=null).map(Number).filter(v => Number.isFinite(v) && v >= 0); return values.length ? `Средний прогноз выкупа за период: ${Math.round(values.reduce((a, b) => a + b, 0) / values.length)}% (${values.length} дн.)` : "Нет прогноза выкупа за период"; })() : undefined} style={{ ...stk(metricsLeft, W_L, "#fff", 2), padding: 0, fontWeight: 400, color: "#1E2023", fontSize: 12, whiteSpace: "nowrap", borderRight: "1px solid #E0E3EA", borderBottom: "1px solid #E0E3EA" }}>
+                      {toggle ? (
+                        <button type="button" aria-expanded={expanded} onClick={toggle} className="flex h-full min-h-[26px] w-full items-center gap-1 px-2 text-left font-medium hover:bg-neutral-50">
+                          {expanded ? <ChevronDown size={11} className="shrink-0 text-[#636877]" aria-hidden="true" /> : <ChevronRight size={11} className="shrink-0 text-[#636877]" aria-hidden="true" />}
+                          {t.label}
+                        </button>
+                      ) : t && ((t.kind === "twoRow" || t.kind === "rangeTask")
+                        ? <button onClick={() => onOpenDB && onOpenDB(p.id, t)} title="Все записи по строке" className="h-full w-full px-3 text-left font-normal hover:bg-neutral-50 hover:text-neutral-900">{t.label}</button>
+                        : <span className={"px-2.5" + (detail ? " pl-[23px]" : "")}>{t.label}</span>)}
+                    </td>
                     {t ? dayList.map((d) => {
+                      if (t.kind === "totalStock") {
+                        const own = stockDay(p, d.key, true);
+                        const market = marketplace === "ym" ? yandexStockDay(p, d.key) : stockDay(p, d.key);
+                        const hasOwn = own.value != null && Number.isFinite(Number(own.value));
+                        const hasMarket = market.value != null && Number.isFinite(Number(market.value));
+                        const value = hasOwn && hasMarket ? Number(own.value) + Number(market.value) : null;
+                        const uncertain = value != null && (own.uncertain || market.uncertain);
+                        const ownText = hasOwn ? `${Number(own.value).toLocaleString("ru-RU")} шт.` : "нет данных";
+                        const marketText = hasMarket ? `${Number(market.value).toLocaleString("ru-RU")} шт.` : "нет данных";
+                        const title = `Наш склад: ${ownText}. Склады ${marketplaceLabel}: ${marketText}.${uncertain ? " Остаток предварительный." : ""}`;
+                        return <td key={d.key} title={title} data-uncertain={uncertain || undefined} style={{padding:0,height:27,textAlign:"center",fontWeight:600,fontSize:12,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value == null ? "—" : (uncertain ? "≈ " : "") + value.toLocaleString("ru-RU")}</td>;
+                      }
                       if(marketplace==="ym"&&RNP_OV_DEFAULT_ROWS.includes(t.id)&&t.id!=="inventoryCost"){
                         const day=ymDay(d.key),item=day?.items?.[p.code],known=day?.complete;let value=null,uncertain=false,title="",percent=["priceDisc","drr","roiForecast","adCtr","redemptionForecast"].includes(t.id),approx=false;
                         if(["orders","orderSum","priceBefore","priceAfter","priceDisc","sales"].includes(t.id)){
                           value=!known?null:t.id==="orders"?(item?.orders||0):t.id==="orderSum"?(item?item.orderSum:0):t.id==="priceBefore"?item?.priceBefore:t.id==="priceAfter"?item?.priceAfter:t.id==="priceDisc"?item?.discount:(item?.sales||0);
                           if(t.id==="sales"&&day?.issues?.length){approx=value>0;value=value>0?value:null;}
                           title=t.id==="sales"?`Подтверждённые доставки ЯМ по датам перехода в DELIVERED. ${(day?.issues||[]).join(". ")}`:`ИП Москвин: FBY + FBS + Экспресс. Заказы по дате оформления. Цена до скидки = оплата + баллы Плюса + скидка Маркета; после = оплата + баллы Плюса. Обновлено ${day?.checkedAt?new Date(day.checkedAt).toLocaleString("ru-RU"):"—"}`;
-                        }else if(t.id==="stock"){value=day?.stock?.items?.[p.code]??null;if(value==null&&d.key<"2026-12-01"&&inventoryHistory.scope===inventoryScope){const h=inventoryHistory.days?.[d.key];value=h?.stock?.ym?.[p.code]??null;uncertain=value!=null;}title=day?.stock?`${day.stock.source}. Снимок ${new Date(day.stock.capturedAt).toLocaleString("ru-RU")}`:(uncertain?"Восстановленный учётный остаток ЯМ из МоегоСклада. Фактический остаток Маркета на дату не подтверждён.":"Нет сохранённого вечернего снимка FBY ЯМ на дату");
+                        }else if(t.id==="stock"){({value,uncertain,title}=yandexStockDay(p,d.key));
                         }else if(t.id==="ownStock"){const stock=stockDay(p,d.key,true);value=stock.value;uncertain=stock.uncertain;title=`${stock.source||"Наш физический склад / Электроника"}. ${stock.capturedAt?new Date(stock.capturedAt).toLocaleString("ru-RU"):"Нет снимка на дату"}`;
                         }else if(t.id==="logistics"){value=item?.logistics;title=item?.fullLogistics?`Полная стоимость доставки по дате услуги ${d.key}: ${(item.logisticsCents/100).toFixed(2)} ₽ / ${item.logisticsUnits} ед. Удержано деньгами: ${(item.cashCents/100).toFixed(2)} ₽; покрыто баллами Маркета: ${(item.pointsCents/100).toFixed(2)} ₽. Доставка покупателю, средняя миля и экспресс-доставка; без хранения, обработки, комиссии и рекламы. Обновлено ${day?.logisticsCheckedAt?new Date(day.logisticsCheckedAt).toLocaleString("ru-RU"):"—"}.`:day?.logisticsComplete?"Нет начислений доставки по товару за этот день":ymHistory.sync?.logistics?.error||"Ожидаем финансовый отчёт ЯМ с полной стоимостью доставки";
                         }else if(t.id==="redemptionForecast"){const f=day?.forecast?.[p.code];value=f?.percent;approx=value!=null;title=f?`Когорта заказов ${f.from}–${f.to}: доставлены ${f.sales}, отмены после обработки и возвраты ${f.returns}. Незавершённые заказы не входят. Ретроспективные статусы на ${day.checkedAt}; старые дни фиксируются.`:"Нет полного окна для прогноза ЯМ";
@@ -10870,7 +10947,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                       // записи (блогеры, раздачи, выкупы, Wibes) и диапазоны (баллы, А/Б) — то же окно, что в карточке
                       const open = () => (t.kind === "rangeTask" ? (onOpenDB && onOpenDB(p.id, t)) : (onOpenPopup && onOpenPopup(p.id, t, d.key)));
                       return <td key={d.key} onClick={open} title={t.label + (arr.length ? " · записей: " + arr.length : "") + " — клик: открыть записи"} className="group cursor-pointer" style={base}>{cellTxt(t, v)}{!v && <span className="text-[13px] font-bold text-neutral-300 opacity-0 transition group-hover:opacity-100">+</span>}</td>;
-                    }) : <td colSpan={dayList.length} style={{ borderBottom: "1px solid #E0E3EA", color: "#a3a3a3", padding: "0 12px" }}>Включите строки РНП выше</td>}
+                    }) : <td colSpan={dayList.length} style={{ borderBottom: "1px solid #E0E3EA", color: "#a3a3a3", padding: "0 12px" }}>{otherTasks.length ? "Откройте «Остальные», чтобы увидеть выбранные строки" : "Включите строки РНП выше"}</td>}
                   </tr>
                 ));
               })}
