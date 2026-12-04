@@ -12,6 +12,7 @@ import {stockHistoryView} from './stock-history-view.mjs';
 import {loadInventoryCostHistory} from './inventory-cost.mjs';
 import {loadCalculatorContext} from './ozon-calculator-context.mjs';
 import {loadOzonFinanceSummary,validOzonFinanceRange} from './ozon-finance-summary.mjs';
+import {loadOzonRnpAccruals,validOzonRnpAccrualRange} from './ozon-rnp-accruals.mjs';
 import {loadProductSalesHistory} from './product-sales-history.mjs';
 import {isFrozenDay,historyCutoff,historyDay} from './history-policy.mjs';
 import {ApiError,runQuery,changes} from './data.mjs';
@@ -76,6 +77,11 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
     const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to');
     if(project!=='droprise'||!validOzonFinanceRange(from,to))throw new ApiError(400,'Доступен октябрь 2026 года по Ozon ИП Москвин');
     return json({report:await loadOzonFinanceSummary(pool,from,to)});
+   }
+   if(path==='/api/ozon-rnp-accruals'&&request.method==='GET'){
+    const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to');
+    if(!['droprise','melori'].includes(project)||!validOzonRnpAccrualRange(from,to))throw new ApiError(400,'Некорректный проект или период начислений');
+    return json(await loadOzonRnpAccruals(pool,project,from,to));
    }
    if(path==='/api/product-sales-history'&&request.method==='GET'){
     const code=url.searchParams.get('code')?.trim();

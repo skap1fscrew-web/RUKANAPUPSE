@@ -247,6 +247,27 @@ body { margin: 0; }
 }
 
 .rnp-scroll-frame { position: relative; }
+.rnp-ozon-accrual-trigger { overflow:hidden; text-overflow:ellipsis; }
+.rnp-ozon-accrual-trigger:hover,
+.rnp-ozon-accrual-trigger[aria-expanded="true"] { background:#E9F1FB; }
+.rnp-ozon-accrual-popup::before {
+  content:"";
+  position:absolute;
+  z-index:1;
+  left:var(--accrual-arrow-left);
+  top:-5px;
+  width:9px;
+  height:9px;
+  transform:rotate(45deg);
+  background:white;
+  border-left:1px solid #DCE1E8;
+  border-top:1px solid #DCE1E8;
+}
+.rnp-ozon-accrual-popup[data-side="above"]::before {
+  top:auto;
+  bottom:-5px;
+  transform:rotate(225deg);
+}
 .rnp-overview-table .rnp-grid-extension { container-type: inline-size; }
 .rnp-card-table { container-type: inline-size; }
 .rnp-card-table .allplugs-rnp-table tbody td { overflow-wrap: anywhere; }

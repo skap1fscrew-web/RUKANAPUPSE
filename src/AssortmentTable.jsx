@@ -1,6 +1,7 @@
 import RnpTableScroll from './RnpTableScroll';
 import RnpMarketplaceSwitch from './RnpMarketplaceSwitch';
 import RnpProductGroups from './RnpProductGroups';
+import {RnpOzonAccrualCell,RnpOzonAccrualPopover,rnpOzonAccrualItem,useOzonRnpAccruals} from './RnpOzonAccruals';
 import {groupMetrics, makeRnpGroups, RNP_ABC_PREFIX, rnpAbcKey, shiftRnpDay, unchangedPriceDays, validCustomGroup} from './lib/rnpGroups';
 import {OWN_WAREHOUSES, scopedMsStock, cardStockSources} from './lib/projectStock';
 import {ProductStockDetails, ProductStockPreview} from './ProductStock';
@@ -14,7 +15,7 @@ import { yandexEconomics } from "./lib/yandexEconomics";
 import {mergeMetricSetting, historyCutoff, historyDay} from "./lib/historyPolicy";
 import { createPortal } from "react-dom";
 import { invokeFunction, isTimeweb } from "./lib/supabase";
-import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, memo, Fragment } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useId, memo, Fragment } from "react";
 import ReconciliationBoard from "./ReconciliationBoard";
 import OzonMiniCalculator from "./OzonMiniCalculator";
 import ProductCardCalculator from "./ProductCardCalculator";
@@ -10272,8 +10273,10 @@ function SummaryTab({ project, ozAccount, products = [], wbOrders = {}, way = nu
 }
 
 const RNP_STOCK_METRICS = ["totalStock", "stock", "ownStock", "inventoryCost"];
+const RNP_OZON_ACCRUALS = "ozonAccruals";
 const RNP_METRIC_GROUPS = [
   ["orders", "orderSum"],
+  [RNP_OZON_ACCRUALS],
   ["priceBefore", "priceAfter", "priceDisc"],
   ["internal", "drr", "adViews", "adClicks", "adCtr"],
   RNP_STOCK_METRICS,
@@ -10285,11 +10288,13 @@ const RNP_OV_DEFAULT_ROWS = [
 ];
 
 function loadRnpOverviewRows() {
-  const saved = lsGet("rnp.ovRows.v7", null);
+  const saved = lsGet("rnp.ovRows.v8", null);
   if (Array.isArray(saved)) return [...new Set(saved)];
+  const previousGrouped = lsGet("rnp.ovRows.v7", null);
+  if (Array.isArray(previousGrouped)) return [...new Set([...previousGrouped,RNP_OZON_ACCRUALS])];
   const previous = lsGet("rnp.ovRows.v6", [...lsGet("rnp.ovRows.v5", [...lsGet("rnp.ovRows.v4", [...lsGet("rnp.ovRows.v3", [...lsGet("rnp.ovRows.v2", [...lsGet("rnp.ovRows", RNP_OV_DEFAULT_ROWS), "stock"]), "ownStock"]), "logistics"]), "redemptionForecast"]), "inventoryCost"]);
   const withTotal = RNP_STOCK_METRICS.some(id => previous.includes(id)) ? [...previous, "totalStock"] : previous;
-  return [...new Set(withTotal)];
+  return [...new Set([...withTotal,RNP_OZON_ACCRUALS])];
 }
 
 function RnpProductImage({ src, onOpen }) {
@@ -10322,6 +10327,9 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const [fundColumns, setFundColumns] = useState(() => ({droprise: lsGet("droprise:rnp.showFund", false), melori: lsGet("melori:rnp.showFund", true)}));
   const showFund = marketplace === "ym" ? false : fundColumns[project] ?? true;
   const [rows, setRows] = useState(loadRnpOverviewRows);
+  const [accrualSelection,setAccrualSelection] = useState(null);
+  const closeAccrual = useCallback(() => setAccrualSelection(null),[]);
+  const accrualPopupId = useId();
   const [metricExpansion, setMetricExpansion] = useState({});
   const [otherMetricsOpen, setOtherMetricsOpen] = useState(false);
   const [marketAvailability,setMarketAvailability]=useState({});
@@ -10370,10 +10378,14 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   // длинный статус из нескольких слов: первое слово целиком, остальные — первыми буквами («Образцы п. р.»)
   const shortStatus = (name) => { const w = String(name || "").trim().split(/\s+/); return w.length > 1 && String(name).length > 12 ? w[0] + " " + w.slice(1).map((x) => x[0] + ".").join(" ") : name; };
   const [q, setQ] = useState("");
-  useEffect(() => { lsSet("rnp.ovRows", rows); lsSet("rnp.ovRows.v2", rows); lsSet("rnp.ovRows.v3", rows); lsSet("rnp.ovRows.v4", rows); lsSet("rnp.ovRows.v5", rows); lsSet("rnp.ovRows.v6", rows); lsSet("rnp.ovRows.v7", rows); }, [rows]);
+  useEffect(() => { lsSet("rnp.ovRows", rows); lsSet("rnp.ovRows.v2", rows); lsSet("rnp.ovRows.v3", rows); lsSet("rnp.ovRows.v4", rows); lsSet("rnp.ovRows.v5", rows); lsSet("rnp.ovRows.v6", rows); lsSet("rnp.ovRows.v7", rows); lsSet("rnp.ovRows.v8", rows); }, [rows]);
   const end = new Date(); end.setHours(0, 0, 0, 0); end.setDate(end.getDate() + endOff);
   const start = new Date(end); start.setDate(start.getDate() - (SPAN - 1));
   const dayList = buildDays(iso(start), SPAN);
+  const showOzonAccruals = marketplace === "ozon" && rows.includes(RNP_OZON_ACCRUALS);
+  const accrualScope = showOzonAccruals ? `${project}:${iso(start)}:${iso(end)}` : null;
+  const accrualHistory = useOzonRnpAccruals(showOzonAccruals,project,iso(start),iso(end));
+  useEffect(closeAccrual,[accrualScope,closeAccrual]);
   const lastClosedDay = shiftRnpDay(historyDay(), -1);
   const groupDay = iso(end) < lastClosedDay ? iso(end) : lastClosedDay;
   const groupWeek = Array.from({length: 7}, (_, index) => shiftRnpDay(groupDay, index - 6));
@@ -10487,6 +10499,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const dow = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
   const statusColor = (name) => (statuses.find((x) => x.name === name) || {}).color || "#a3a3a3";
   const availableTasks = [
+    ...(marketplace === "ozon" ? [{ id:RNP_OZON_ACCRUALS, label:"Начисления", kind:"ozonAccruals" }] : []),
     { id: "totalStock", label: "Общий остаток", kind: "totalStock" },
     { id: "stock", label: "Остаток МП", kind: "stock" },
     { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" },
@@ -10588,6 +10601,8 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const grouping = activeGroup && activeGroup.id !== "all";
   const productsById = grouping ? new Map(filteredProducts.map(product => [product.id, product])) : null;
   const list = grouping ? activeGroup.ids.map(id => productsById.get(id)) : filteredProducts;
+  const accrualProduct = accrualSelection?.scope === accrualScope && list.find(product => product.id === accrualSelection.productId);
+  const selectedAccrualDay = accrualProduct && accrualHistory.days[accrualSelection.day];
   const abcMenuProduct = abcMenu && list.find(product => product.id === abcMenu.productId);
   const marketplaceLabel = {wb: "ВБ", ozon: "Ozon", ym: "ЯМ"}[marketplace];
   const groupDateLabel = new Date(groupDay + "T12:00:00").toLocaleDateString("ru-RU", {day: "numeric", month: "short"});
@@ -10822,6 +10837,20 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                         : <span className={"px-2.5" + (detail ? " pl-[23px]" : "")}>{t.label}</span>)}
                     </td>
                     {t ? dayList.map((d) => {
+                      if (t.kind === "ozonAccruals") {
+                        const report = accrualHistory.days[d.key];
+                        const item = rnpOzonAccrualItem(report,p.code);
+                        const known = report && !report.unavailable && accrualHistory.codes.has(String(p.code ?? "").split("_")[0]);
+                        const expanded = !!selectedAccrualDay && accrualProduct.id === p.id && accrualSelection.day === d.key;
+                        const open = anchor => setAccrualSelection(previous => previous?.anchor === anchor
+                          ? null : {anchor,productId:p.id,day:d.key,scope:accrualScope});
+                        const todayBorder = d.key === todayISO;
+                        return <td key={d.key} style={{padding:0,height:27,textAlign:"center",fontSize:12,borderBottom:"1px solid #E0E3EA",
+                          borderLeft:"1px solid " + (todayBorder ? "#1E2023" : "#E0E3EA"),borderRight:todayBorder ? "1px solid #1E2023" : undefined}}>
+                          <RnpOzonAccrualCell day={d.key} item={item} known={known} report={report} error={accrualHistory.error}
+                            expanded={expanded} popupId={accrualPopupId} onOpen={open} />
+                        </td>;
+                      }
                       if (t.kind === "totalStock") {
                         const own = stockDay(p, d.key, true);
                         const market = marketplace === "ym" ? yandexStockDay(p, d.key) : stockDay(p, d.key);
@@ -10972,6 +11001,9 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
     {!singleProduct && groupsOpen && <RnpProductGroups key={project} groups={groups} filters={groupFilters} selected={activeGroup.id} marketplace={marketplaceLabel} date={groupDateLabel} custom={customGroup} onSelect={chooseGroup} onClose={toggleGroups} onSave={saveGroup}/>}
     {abcMenuProduct && onSetAbc && <RnpProductAbcMenu anchor={abcMenu.anchor} category={abcCategory(abcSettings[rnpAbcKey(marketplace, abcMenuProduct.id)])}
       onClose={closeAbcMenu} onSelect={option => onSetAbc(marketplace, abcMenuProduct.id, option)} />}
+    {selectedAccrualDay && !selectedAccrualDay.unavailable && <RnpOzonAccrualPopover id={accrualPopupId} anchor={accrualSelection.anchor}
+      product={accrualProduct} day={accrualSelection.day} report={selectedAccrualDay}
+      item={rnpOzonAccrualItem(selectedAccrualDay,accrualProduct.code) ?? undefined} onClose={closeAccrual} />}
     </div>
   );
 }

@@ -16,6 +16,30 @@ const number = value => {
 const feeGroup = type => LOGISTICS_TYPES.has(type) ? 'logistics' : skuFees.get(type) || 'other';
 const sum = (items, select) => items.reduce((total, item) => total + select(item), 0);
 
+export function forEachOzonItemAccrual(row, typeNames, add) {
+  let total = 0;
+  const record = (product, kind, title, amount) => {
+    const cents = moneyCents(amount);
+    add(product.sku, kind, title, cents, product.quantity);
+    total += cents;
+  };
+  const recordFee = (product, fee) => {
+    const type = Number(fee.type_id);
+    record(product, feeGroup(type), typeNames.get(type) || `Операция ${type}`, fee.accrued);
+  };
+  for (const product of row.posting?.products || []) {
+    if (product.commission) {
+      record(product, 'realization', 'Реализация за вычетом возвратов', product.commission.sale_amount);
+      record(product, 'commission', 'Вознаграждение Ozon', product.commission.sale_commission);
+    }
+    for (const fee of product.delivery?.services || []) recordFee(product, fee);
+  }
+  for (const product of row.item_fees?.fees || []) {
+    for (const fee of product.fees) recordFee(product, fee);
+  }
+  return total;
+}
+
 export function validOzonFinanceRange(from,to) {
   return daySet.has(from) && daySet.has(to) && from <= to;
 }
@@ -92,25 +116,11 @@ export function buildOzonFinancePilot({accrualDays, types, catalog, orders, clic
       const expected = moneyCents(row.total_amount);
       daily.financeCents += expected;
       daily.transactions++;
-      let actual = 0;
-      const addFee = (sku, fee) => {
-        const cents = moneyCents(fee.accrued);
-        addProduct(day,sku,feeGroup(fee.type_id),typeNames.get(fee.type_id)||`Операция ${fee.type_id}`,cents);
-        actual += cents;
-      };
-      for (const product of row.posting?.products || []) {
-        if (product.commission) {
-          const realized = moneyCents(product.commission.sale_amount);
-          const commission = moneyCents(product.commission.sale_commission);
-          const target = addProduct(day,product.sku,'realization','Реализация за вычетом возвратов',realized);
-          if (realized > 0) target.sold += number(product.quantity);
-          if (realized < 0) target.returned += number(product.quantity);
-          addProduct(day,product.sku,'commission','Вознаграждение Ozon',commission);
-          actual += realized + commission;
-        }
-        for (const fee of product.delivery?.services || []) addFee(product.sku,fee);
-      }
-      for (const product of row.item_fees?.fees || []) for (const fee of product.fees) addFee(product.sku,fee);
+      let actual = forEachOzonItemAccrual(row, typeNames, (sku, kind, title, cents, quantity) => {
+        const target = addProduct(day, sku, kind, title, cents);
+        if (kind === 'realization' && cents > 0) target.sold += number(quantity);
+        if (kind === 'realization' && cents < 0) target.returned += number(quantity);
+      });
       if (row.non_item_fee) {
         const type = row.non_item_fee.type_id;
         if (type === 25) {
@@ -259,7 +269,7 @@ export function summarizeOzonFinance(pilot,from,to) {
   return {from,to,totals,products,account,pending,chart,structure:[...structure.values()].sort((a,b)=>b.quantity-a.quantity || a.code.localeCompare(b.code)),compensationReport:pilot.compensationReport};
 }
 
-export async function loadOzonFinanceSummary(pool,from,to) {
+export async function loadOzonFinancePilot(pool) {
   const result = await pool.query(`
     select p.payload, p.loaded_at
     from app_private.ozon_finance_pilots p
@@ -274,5 +284,10 @@ export async function loadOzonFinanceSummary(pool,from,to) {
   if (pilot.payload.version!==1 || Object.entries(OZON_MOSKVIN).some(([key,value])=>pilot.payload[key]!==value)) {
     throw new Error('Снимок сводки не соответствует кабинету и периоду');
   }
-  return {...summarizeOzonFinance(pilot.payload,from,to), loadedAt:pilot.loaded_at};
+  return {payload:pilot.payload, loadedAt:pilot.loaded_at};
+}
+
+export async function loadOzonFinanceSummary(pool,from,to) {
+  const pilot = await loadOzonFinancePilot(pool);
+  return pilot && {...summarizeOzonFinance(pilot.payload,from,to), loadedAt:pilot.loadedAt};
 }

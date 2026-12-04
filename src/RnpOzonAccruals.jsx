@@ -1,0 +1,197 @@
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
+import {ChevronRight,X} from 'lucide-react';
+
+const compact = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0,signDisplay:'exceptZero'});
+const exact = new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2,signDisplay:'exceptZero'});
+const dateFormat = new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',timeZone:'Europe/Moscow'});
+const groups = {
+  realization:'Реализация и возвраты',
+  commission:'Комиссия Ozon',
+  logistics:'Логистика',
+  advertising:'Реклама',
+  acquiring:'Эквайринг',
+  compensation:'Товарные компенсации',
+  other:'Другие услуги',
+};
+
+const empty = {days:{},codes:new Set(),error:false};
+const zero = {amountCents:0,lines:{}};
+const format = (formatter,cents) => formatter.format(cents / 100).replace('-','−');
+const exactAmount = cents => format(exact,cents) + ' ₽';
+const tone = cents => cents > 0 ? 'text-[#087A5A]' : cents < 0 ? 'text-[#AD4C42]' : 'text-[#636877]';
+const waitingForAccruals = (item,report) => !item && (report.incomplete || report.preliminary || !!report.notices?.length);
+
+export function useOzonRnpAccruals(enabled,project,from,to) {
+  const scope = enabled ? `${project}:${from}:${to}` : null;
+  const [history,setHistory] = useState(null);
+  useEffect(() => {
+    if (!scope) return;
+    const controller = new AbortController();
+    let timer;
+    const load = async () => {
+      try {
+        const response = await fetch('/api/ozon-rnp-accruals?' + new URLSearchParams({project,from,to}),
+          {credentials:'include',signal:controller.signal});
+        if (!response.ok) throw new Error('ACCRUAL_HISTORY');
+        const result = await response.json();
+        if (!controller.signal.aborted) setHistory({scope,days:result.days || {},codes:new Set(result.codes || []),error:false});
+      } catch {
+        if (!controller.signal.aborted) setHistory(previous => previous?.scope === scope
+          ? {...previous,error:true} : {...empty,scope,error:true});
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(load,300000);
+      }
+    };
+    void load();
+    return () => { controller.abort(); clearTimeout(timer); };
+  },[scope,project,from,to]);
+  return history?.scope === scope ? history : empty;
+}
+
+export function rnpOzonAccrualItem(report,code) {
+  const base = String(code ?? '').split('_')[0];
+  if (!report || report.unavailable) return null;
+  return Object.hasOwn(report.items,base) ? report.items[base] : null;
+}
+
+export function RnpOzonAccrualCell({item,known,day,report,error,expanded,popupId,onOpen}) {
+  const date = dateFormat.format(new Date(day + 'T12:00:00Z'));
+  if (!item && !known) {
+    return <span className="text-[#636877]" title={report?.unavailable ||
+      (error ? 'История начислений временно недоступна' : 'Нет подтверждённых данных о начислениях за эту дату')}>—</span>;
+  }
+  const {amountCents} = item || zero;
+  const pending = waitingForAccruals(item,report);
+  const approximate = report.incomplete || report.preliminary;
+  const title = pending ? 'Подтверждённых начислений по товару пока нет' :
+    exactAmount(amountCents) + (report.preliminary ? ' · данные на текущий момент' : '') +
+      (report.incomplete ? ' · часть начислений дня требует уточнения' : '');
+  return <button type="button" className={'rnp-ozon-accrual-trigger h-full min-h-[26px] w-full whitespace-nowrap px-0.5 text-[11px] font-semibold ' + tone(amountCents)}
+    title={title} aria-label={`Начисления за ${date}, ${title}`} aria-expanded={expanded}
+    aria-haspopup="dialog" aria-controls={expanded ? popupId : undefined} onClick={event => onOpen(event.currentTarget)}>
+    {pending ? '—' : (approximate ? '≈ ' : '') + format(compact,amountCents)}
+  </button>;
+}
+
+function AccrualLine({title,cents,className=''}) {
+  return <div className={'flex min-w-0 items-baseline justify-between gap-3 ' + className}>
+    <span className="min-w-0 break-words">{title}</span>
+    <strong className={'shrink-0 whitespace-nowrap tabular-nums ' + tone(cents)}>{exactAmount(cents)}</strong>
+  </div>;
+}
+
+export function RnpOzonAccrualPopover({id,anchor,product,day,report,item,onClose}) {
+  const popup = useRef(null);
+  const surface = useRef(null);
+  const closeButton = useRef(null);
+  const date = dateFormat.format(new Date(day + 'T12:00:00Z'));
+  const pending = waitingForAccruals(item,report);
+  const {amountCents,lines} = item || zero;
+
+  useLayoutEffect(() => {
+    const node = popup.current;
+    const panel = surface.current;
+    const place = () => {
+      const zoom = node.currentCSSZoom || parseFloat(document.documentElement.style.zoom) || 1;
+      const rect = anchor.getBoundingClientRect();
+      const bounds = {width:window.innerWidth / zoom, height:window.innerHeight / zoom};
+      const width = Math.min(392,bounds.width - 16);
+      node.style.width = width + 'px';
+      const center = (rect.left + rect.width / 2) / zoom;
+      const left = Math.max(8,Math.min(center-width/2,bounds.width-width-8));
+      const below = rect.bottom / zoom + 8;
+      const above = rect.top / zoom - 8;
+      const availableBelow = Math.max(0,bounds.height-below-8);
+      const availableAbove = Math.max(0,above-8);
+      const naturalHeight = panel.scrollHeight + 2;
+      const showAbove = naturalHeight > availableBelow && availableAbove > availableBelow;
+      const height = Math.min(naturalHeight,showAbove ? availableAbove : availableBelow);
+      node.style.left = left + 'px';
+      node.style.top = (showAbove ? above-height : below) + 'px';
+      node.style.setProperty('--accrual-arrow-left',Math.max(14,Math.min(center-left-4,width-21)) + 'px');
+      node.dataset.side = showAbove ? 'above' : 'below';
+      panel.style.maxHeight = height + 'px';
+    };
+    place();
+    closeButton.current?.focus({preventScroll:true});
+    const observer = new ResizeObserver(place);
+    observer.observe(panel);
+    observer.observe(panel.firstElementChild);
+    window.addEventListener('resize',place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize',place);
+    };
+  },[anchor]);
+
+  useEffect(() => {
+    const outside = event => {
+      if (!popup.current?.contains(event.target) && !anchor.contains(event.target)) onClose();
+    };
+    const scroll = event => {
+      if (event.target instanceof Node && popup.current?.contains(event.target)) return;
+      onClose();
+    };
+    document.addEventListener('pointerdown',outside);
+    window.addEventListener('scroll',scroll,true);
+    return () => {
+      document.removeEventListener('pointerdown',outside);
+      window.removeEventListener('scroll',scroll,true);
+    };
+  },[anchor,onClose]);
+
+  const close = () => {
+    onClose();
+    anchor.focus({preventScroll:true});
+  };
+  return createPortal(
+    <div id={id} ref={popup} role="dialog" aria-labelledby={id+'-title'} className="rnp-ozon-accrual-popup fixed z-[115]"
+      onKeyDown={event => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }}>
+      <div ref={surface} className="relative overflow-y-auto overscroll-contain rounded-xl border border-[#DCE1E8] bg-white shadow-lg">
+        <div className="space-y-2.5 p-3 text-[#1E2023]">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h3 id={id+'-title'} className="text-sm font-bold">Начисления за {date}</h3>
+              <p className="mt-0.5 text-xs text-[#636877]">{product.code} · Ozon</p>
+            </div>
+            <button type="button" ref={closeButton} aria-label="Закрыть детализацию начислений"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#636877] hover:bg-[#EDF0F4]"
+              onClick={close}><X size={15} aria-hidden="true" /></button>
+          </div>
+          <div className={'text-base font-extrabold tabular-nums ' + tone(amountCents)}>{pending ? '—' : exactAmount(amountCents)}</div>
+          {Object.keys(lines).length ? (
+            <div className="divide-y divide-[#E0E3EA] overflow-hidden rounded-lg border border-[#E0E3EA] text-xs">
+              {Object.entries(groups).map(([key,label]) => {
+                const entries = Object.entries(lines[key] || {});
+                if (!entries.length) return null;
+                if (entries.length === 1) {
+                  const [[title,cents]] = entries;
+                  return <AccrualLine key={key} title={title} cents={cents} className="px-2.5 py-1.5" />;
+                }
+                const subtotal = entries.reduce((sum,[,cents]) => sum+cents,0);
+                return <details key={key} className="group">
+                  <summary className="flex cursor-pointer list-none items-center gap-1 px-2.5 py-1.5 font-semibold hover:bg-neutral-50">
+                    <ChevronRight size={12} aria-hidden="true" className="shrink-0 text-[#636877] group-open:rotate-90" />
+                    <span className="min-w-0 flex-1">{label}</span>
+                    <strong className={'shrink-0 whitespace-nowrap tabular-nums ' + tone(subtotal)}>{exactAmount(subtotal)}</strong>
+                  </summary>
+                  {entries.map(([title,cents]) => <AccrualLine key={title} title={title} cents={cents}
+                    className="pb-1 pl-6 pr-2.5 text-[11px] text-[#636877]" />)}
+                </details>;
+              })}
+            </div>
+          ) : <p className="text-xs text-[#636877]">{pending ? 'Подтверждённых начислений по товару пока нет.' : 'За этот день начислений по товару нет.'}</p>}
+          {report.preliminary && <p className="text-xs text-[#636877]">Данные за текущий день могут измениться.</p>}
+          {report.notices?.map(notice => <p key={notice} className="text-xs text-[#636877]">{notice}</p>)}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
