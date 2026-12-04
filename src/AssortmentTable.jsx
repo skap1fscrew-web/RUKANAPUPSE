@@ -10508,10 +10508,9 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const productMetricRows = productId => {
     const grouped = metricGroups.flatMap(({ id, tasks: [first, ...details] }) => {
       const key = `${project}:${productId}:${id}`;
-      const defaultExpanded = id === "orders";
-      const expanded = metricExpansion[key] ?? defaultExpanded;
+      const expanded = metricExpansion[key] ?? false;
       const toggle = details.length ? () => setMetricExpansion(previous => ({
-        ...previous, [key]: !(previous[key] ?? defaultExpanded),
+        ...previous, [key]: !previous[key],
       })) : undefined;
       return [
         { task: first, groupStart: true, toggle, expanded },
