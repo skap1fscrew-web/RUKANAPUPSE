@@ -3310,8 +3310,6 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           cycleTriggers={cycleTriggers}
           setCycleTriggers={setCycleTriggers}
           taskPeople={profiles}
-          unitConst={unitConst}
-          setUnitConst={setUnitConst}
           initialTab={settingsTab}
           navCfg={navCfg}
           setNavCfg={setNavCfg}
@@ -11672,7 +11670,7 @@ function StrategyBoard({ strategy, onChange, onCreateTask, onOpenTask, template,
   );
 }
 
-function SettingsModal({ upsertSetting, project = "melori", serverReadOnly, tgLinks = {}, tgBot = "", saveTgBot, myProfileId = null, statuses, setStatuses, defaultTasks, setDefaultTasks, taskLabels, setTaskLabels, taskTags, setTaskTags, taskTriggers = [], setTaskTriggers, cycleTriggers = [], setCycleTriggers, opTypes, setOpTypes, subjects, setSubjects, prodCycle, setProdCycle, taskPeople = [], unitConst, setUnitConst, initialTab, navCfg, setNavCfg, mq, setMq, uiZoom, setUiZoom, wbApiKey, setWbApiKey, onFetchWb, wbAdKey, setWbAdKey, onFetchAd, adLoading, adMsg, ozCfg = {}, setOzCfg, onFetchOz, ozLoading = false, ozMsg = "", msCfg = {}, setMsCfg, onFetchMs, msLoading = false, msMsg = "", msData = null, onClose }) {
+function SettingsModal({ upsertSetting, project = "melori", serverReadOnly, tgLinks = {}, tgBot = "", saveTgBot, myProfileId = null, statuses, setStatuses, defaultTasks, setDefaultTasks, taskLabels, setTaskLabels, taskTags, setTaskTags, taskTriggers = [], setTaskTriggers, cycleTriggers = [], setCycleTriggers, opTypes, setOpTypes, subjects, setSubjects, prodCycle, setProdCycle, taskPeople = [], initialTab, navCfg, setNavCfg, mq, setMq, uiZoom, setUiZoom, wbApiKey, setWbApiKey, onFetchWb, wbAdKey, setWbAdKey, onFetchAd, adLoading, adMsg, ozCfg = {}, setOzCfg, onFetchOz, ozLoading = false, ozMsg = "", msCfg = {}, setMsCfg, onFetchMs, msLoading = false, msMsg = "", msData = null, onClose }) {
   const [tab, setTab] = useState(() => (initialTab === "wbapi" || initialTab === "oz" || initialTab === "tg" ? "integr" : initialTab || "statuses"));
   const [intg, setIntg] = useState(() => (initialTab === "oz" ? "oz" : initialTab === "tg" ? "tg" : "wb")); // раздел «Интеграции»: wb | oz | tg
   const [ymConnection, setYmConnection] = useState(null);
@@ -11842,7 +11840,6 @@ function SettingsModal({ upsertSetting, project = "melori", serverReadOnly, tgLi
           <TabBtn id="triggers">Задачи по триггерам</TabBtn>
           <TabBtn id="cycles">Циклы</TabBtn>
           <TabBtn id="subjects">Комиссии ВБ</TabBtn>
-          <TabBtn id="unit">Единые данные</TabBtn>
           <TabBtn id="tax">Налоговые ставки</TabBtn>
           <TabBtn id="integr">Интеграции</TabBtn>
         </div>
@@ -12260,35 +12257,6 @@ function SettingsModal({ upsertSetting, project = "melori", serverReadOnly, tgLi
                 <button onClick={addSubject} disabled={!subjName.trim()} className="rounded-lg inline-flex items-center gap-1 bg-neutral-900 px-3 py-2 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-40">
                   <Plus size={14} /> Добавить
                 </button>
-              </div>
-            </>
-          )}
-
-          {tab === "unit" && (
-            <>
-              <p className="mb-4 text-xs text-neutral-400">Применяются ко всем товарам — в расчёте юнит-экономики и закупки.</p>
-              <div className="space-y-2.5">
-                {[
-                  { k: "tax", label: "Налог, %" },
-                  { k: "acqWb", label: "Эквайринг ВБ, %" },
-                  { k: "acqOz", label: "Эквайринг Озон, %" },
-                  { k: "whCoeffWb", label: "КФ склада ВБ, %" },
-                  { k: "cny", label: "Курс юаня, ₽" },
-                  { k: "usd", label: "Курс доллара, ₽" },
-                  { k: "cargo", label: "Ставка карго, $/кг" },
-                ].map((r) => (
-                  <label key={r.k} className="flex items-center justify-between gap-3">
-                    <span className="text-sm text-neutral-700">{r.label}</span>
-                    <input
-                      value={(unitConst || {})[r.k] ?? ""}
-                      onChange={(e) => setUnitConst((c) => ({ ...c, [r.k]: e.target.value }))}
-                      inputMode="decimal"
-                      placeholder="0"
-                      className="w-28 rounded-lg border border-neutral-200 px-3 py-1.5 text-right text-sm text-neutral-900 focus:border-neutral-400 focus:outline-none focus:ring-2 focus:ring-neutral-300"
-                      style={{ fontVariantNumeric: "tabular-nums" }}
-                    />
-                  </label>
-                ))}
               </div>
             </>
           )}
