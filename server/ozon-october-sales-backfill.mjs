@@ -16,7 +16,7 @@ function skuCodes(products) {
   return index;
 }
 
-function daySales(accruals,daily,links) {
+function daySales(accruals,daily,links,requireFinanceTotals) {
   const sales = new Map();
   const seen = new Set();
   let financeCents = 0;
@@ -44,11 +44,13 @@ function daySales(accruals,daily,links) {
       sales.set(code,item);
     }
   }
-  if (financeCents !== daily.financeCents || seen.size !== daily.transactions) throw new Error('DAILY_FINANCE_MISMATCH');
+  if (requireFinanceTotals && (financeCents !== daily.financeCents || seen.size !== daily.transactions)) {
+    throw new Error('DAILY_FINANCE_MISMATCH');
+  }
   return sales;
 }
 
-export async function enrichOzonOctoberSales(pilot,catalogue,fetchDay,fetchMissingProducts) {
+export async function enrichOzonOctoberSales(pilot,catalogue,fetchDay,fetchMissingProducts,{requireFinanceTotals=true}={}) {
   const links = skuCodes(catalogue);
   const dailyProducts = new Map();
   for (const record of pilot.products) {
@@ -70,7 +72,7 @@ export async function enrichOzonOctoberSales(pilot,catalogue,fetchDay,fetchMissi
         for (const sku of missing) if (found.get(sku)) links.set(sku,found.get(sku));
       }
     }
-    const rows = daySales(accruals,daily,links);
+    const rows = daySales(accruals,daily,links,requireFinanceTotals);
     const expected = dailyProducts.get(daily.day) ?? new Map();
     if (rows.size !== expected.size) throw new Error('SALE_COVERAGE_MISMATCH');
     for (const [code,row] of rows) {
@@ -93,6 +95,11 @@ export async function enrichOzonOctoberSales(pilot,catalogue,fetchDay,fetchMissi
   return {...pilot,products:pilot.products.map(record => changes.has(record) ? {...record,...changes.get(record)} : record)};
 }
 
+function needsSales(record) {
+  return (record.sold > 0 && record.salesCents == null) ||
+    ((record.sold > 0 || record.returned > 0) && record.salesWithCoinvestmentCents == null);
+}
+
 async function backfill(pool,fetcher,logger) {
   const connection = await pool.connect();
   try {
@@ -100,8 +107,7 @@ async function backfill(pool,fetcher,logger) {
     try {
       const {project,accountId,from} = OZON_MOSKVIN;
       const pilot = await loadOzonFinancePilot(connection);
-      if (!pilot?.payload.products.some(record => (record.sold > 0 && record.salesCents == null) ||
-        ((record.sold || record.returned) && record.salesWithCoinvestmentCents == null))) return;
+      if (!pilot?.payload.products.some(needsSales)) return;
       const {daily} = pilot.payload;
       if (daily.length !== 31 || new Set(daily.map(record=>record.day)).size !== 31 ||
         daily.some(record=>!validOzonFinanceRange(record.day,record.day))) throw new Error('INVALID_PILOT_PERIOD');
@@ -123,14 +129,31 @@ async function backfill(pool,fetcher,logger) {
         }
         return products;
       };
-      const updated = await enrichOzonOctoberSales(pilot.payload,catalogue,day=>fetchOzonAccrualDay(config,day,fetcher),fetchMissingProducts);
+      const failures = {};
+      const productDays = new Map(daily.map(record=>[record.day,[]]));
+      for (const record of pilot.payload.products) productDays.get(record.day).push(record);
+      const changes = new Map();
+      for (const record of daily) {
+        const products = productDays.get(record.day);
+        if (!products.some(needsSales)) continue;
+        try {
+          const fixed = await enrichOzonOctoberSales({daily:[record],products},catalogue,
+            day=>fetchOzonAccrualDay(config,day,fetcher),fetchMissingProducts,{requireFinanceTotals:false});
+          for (const [index, product] of products.entries()) changes.set(product,fixed.products[index]);
+        } catch (error) {
+          failures[record.day] = /^[A-Z0-9_]+$/.test(error.message) ? error.message : 'ERROR';
+          if (['LOGISTICS_HTTP_401','LOGISTICS_HTTP_403','LOGISTICS_HTTP_429'].includes(failures[record.day])) break;
+        }
+      }
+      const updated = {...pilot.payload,products:pilot.payload.products.map(product=>changes.get(product) ?? product),
+        salesBackfill:{failed:failures}};
       const result = await connection.query(`
         update app_private.ozon_finance_pilots set payload=$4::jsonb, loaded_at=now()
         where project=$1 and account_id=$2 and month=$3::date and payload=$5::jsonb
           and exists(select 1 from droprise_settings where key='ozCfg' and value->>'clientId'=$2)
       `,[project,accountId,from,JSON.stringify(updated),JSON.stringify(pilot.payload)]);
       if (result.rowCount !== 1) throw new Error('SNAPSHOT_CHANGED');
-      logger.info('ozon_october_sales_enriched');
+      logger.info('ozon_october_sales_enriched',{updated:changes.size,failed:failures});
     } finally {await connection.query('select pg_advisory_unlock(74380936)');}
   } finally {connection.release();}
 }

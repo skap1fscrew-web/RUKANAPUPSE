@@ -228,7 +228,7 @@ export async function loadOzonRnpAccruals(pool, project, from, to, today = histo
       pilotItems.set(record.day, items);
     }
     for (const {day} of pilot.payload.daily) if (day >= from && day <= until) {
-      days.set(day,{items:Object.fromEntries(pilotItems.get(day) ?? []), updatedAt:pilot.loadedAt});
+      days.set(day,{backfillIssue:pilot.payload.salesBackfill?.failed?.[day],items:Object.fromEntries(pilotItems.get(day) ?? []), updatedAt:pilot.loadedAt});
     }
   }
   const rates = new Map(taxRates.rows.map(({key,value}) => [key,ozonIncomeTaxSettings(value)]));

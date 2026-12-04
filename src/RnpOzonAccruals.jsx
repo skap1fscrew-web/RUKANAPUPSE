@@ -106,7 +106,12 @@ export function RnpOzonAccrualCell({item,known,day,report,error,expanded,popupId
 }
 
 function taxStatus(item,report) {
-  if (!report.taxSettings) return 'Укажите режим и ставки за месяц в настройках «Налоговые ставки».';
+  if (report.backfillIssue) return `Дозагрузка Ozon за день требует сверки (${report.backfillIssue}).`;
+  if (!report.taxSettings) {
+    const hint = 'Укажите режим и ставки за месяц в настройках «Налоговые ставки».';
+    const sales = item?.salesWithCoinvestmentCents;
+    return sales == null ? hint : `Продажи с учётом соинвеста ${exactPrice.format(sales/100)} ₽. ${hint}`;
+  }
   if (item?.salesWithCoinvestmentCents === null || (item?.lines.realization && !item?.tax)) return 'В истории пока нет подтверждённой суммы продаж с соинвестом.';
   if (report.taxIncomplete) return 'Часть операций дня требует сверки.';
   if (!item?.tax) return 'За день нет подтверждённых продаж, возвратов или товарных компенсаций.';

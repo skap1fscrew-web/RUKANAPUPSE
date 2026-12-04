@@ -44,3 +44,13 @@ test('Октябрьский снимок не дополняется при п�
   const incorrect = {...previous,products:[{...previous.products[0],returned:2}]};
   await assert.rejects(enrichOzonOctoberSales(incorrect,catalogue,async()=>source),/PRODUCT_FINANCE_MISMATCH/);
 });
+
+test('Корректировка начисления кабинета не мешает дозагрузить сверенные продажи', async () => {
+  const updated = await enrichOzonOctoberSales(previous,catalogue,async()=>[
+    ...source,{accrual_id:'3',date:day,total_amount:rub(-85),non_item_fee:{type_id:12}},
+  ],undefined,{requireFinanceTotals:false});
+  assert.deepEqual(updated.daily,previous.daily);
+  assert.equal(updated.products[0].salesWithCoinvestmentCents,286000);
+  await assert.rejects(enrichOzonOctoberSales(previous,catalogue,async()=>source.slice(0,1),undefined,
+    {requireFinanceTotals:false}),/PRODUCT_FINANCE_MISMATCH/);
+});
