@@ -94,6 +94,41 @@ test('Окно начислений сверяет суммы по товару,
     assert.deepEqual(other.days[one].items,{});
     assert.equal(other.days[one].taxSettings,null);
     assert.deepEqual(other.codes,[]);
+
+    await db.query("insert into settings values ('taxRate:moskvin:2026-12',$1)",
+      [JSON.stringify({regime:'usn-income',rate:6,vatRate:0})]);
+    const newFormat = (id, sign, sku, expected) => finance(id,'2026-12-04',expected,{
+      posting:{products:[{sku,quantity:1,commission:{
+        sale_amount:rub(1000*sign),sale_commission:null,commission:rub(-30*sign),
+        sale_price:rub(990*sign),coinvestment:rub(10*sign),bonus:rub(50*sign),
+      },delivery:{services:[{type_id:32,accrued:rub(-20)}]}}]},
+    });
+    await recent('droprise','738786','2026-12-04',[
+      newFormat(13,1,22,1000),newFormat(14,-1,33,-1040),
+      newFormat(15,1,11,1010), // Итог расходится с Ozon.
+    ]);
+    const updated = (await loadOzonRnpAccruals(db,'droprise','2026-12-04','2026-12-04','2026-12-04')).days['2026-12-04'];
+    const saleWithMismatch = updated.items['05532'];
+    assert.equal(updated.incomplete,true);
+    assert.equal(saleWithMismatch.amountCents,100000);
+    assert.equal(saleWithMismatch.lines.realization['Баллы за скидки'],5000);
+    assert.equal(saleWithMismatch.lines.commission['Вознаграждение Ozon'],-3000);
+    assert.deepEqual(saleWithMismatch.sales,{cents:null,units:null});
+    assert.equal(saleWithMismatch.tax,null);
+    const refund = updated.items['05523'];
+    assert.equal(refund.amountCents,-104000);
+    assert.equal(refund.sales,undefined);
+    assert.equal(refund.tax.salesCents,-100000);
+    assert.equal(refund.tax.totalCents,-6000);
+
+    await db.query("delete from app_private.ozon_logistics_days where project='droprise' and accrual_day='2026-12-04'");
+    await recent('droprise','738786','2026-12-04',[newFormat(13,1,22,1000)]);
+    const verified = (await loadOzonRnpAccruals(db,'droprise','2026-12-04','2026-12-04','2026-12-04')).days['2026-12-04'];
+    assert.equal(verified.incomplete,false);
+    assert.deepEqual(verified.items['05532'].sales,{cents:100000,units:1});
+    assert.equal(verified.items['05532'].tax.salesCents,100000);
+    assert.equal(verified.items['05532'].tax.realizationCents,105000);
+    assert.equal(verified.items['05532'].tax.totalCents,6000);
   } finally {await db.close();}
 });
 

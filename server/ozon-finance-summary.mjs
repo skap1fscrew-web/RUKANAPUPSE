@@ -1,5 +1,5 @@
 import {LOGISTICS_TYPES, moneyCents} from './logistics-history.mjs';
-import {salesWithCoinvestment} from './ozon-rnp-tax.mjs';
+import {ozonUsesSeparateBonus,salesWithCoinvestment} from './ozon-rnp-tax.mjs';
 
 export const OZON_MOSKVIN = Object.freeze({project:'droprise', accountId:'738786', month:'2026-10', from:'2026-10-01', to:'2026-10-31'});
 const days = Array.from({length:31}, (_, i) => `2026-10-${String(i+1).padStart(2,'0')}`);
@@ -19,9 +19,9 @@ const sum = (items, select) => items.reduce((total, item) => total + select(item
 
 export function forEachOzonItemAccrual(row, typeNames, add) {
   let total = 0;
-  const record = (product, kind, title, amount) => {
+  const record = (product, kind, title, amount, saleCommission) => {
     const cents = moneyCents(amount);
-    add(product.sku, kind, title, cents, product.quantity, product.commission);
+    add(product.sku, kind, title, cents, product.quantity, saleCommission);
     total += cents;
   };
   const recordFee = (product, fee) => {
@@ -29,9 +29,11 @@ export function forEachOzonItemAccrual(row, typeNames, add) {
     record(product, feeGroup(type), typeNames.get(type) || `Операция ${type}`, fee.accrued);
   };
   for (const product of row.posting?.products || []) {
-    if (product.commission) {
-      record(product, 'realization', 'Реализация за вычетом возвратов', product.commission.sale_amount);
-      record(product, 'commission', 'Вознаграждение Ozon', product.commission.sale_commission);
+    const commission = product.commission;
+    if (commission) {
+      record(product, 'realization', 'Реализация за вычетом возвратов', commission.sale_amount, commission);
+      record(product, 'commission', 'Вознаграждение Ozon', commission.sale_commission ?? commission.commission);
+      if (ozonUsesSeparateBonus(commission)) record(product, 'realization', 'Баллы за скидки', commission.bonus);
     }
     for (const fee of product.delivery?.services || []) recordFee(product, fee);
   }
@@ -119,15 +121,15 @@ export function buildOzonFinancePilot({accrualDays, types, catalog, orders, clic
       daily.transactions++;
       let actual = forEachOzonItemAccrual(row, typeNames, (sku, kind, title, cents, quantity, commission) => {
         const target = addProduct(day, sku, kind, title, cents);
-        if (kind === 'realization' && cents !== 0 && target.salesWithCoinvestmentCents !== null) {
+        if (commission && cents !== 0 && target.salesWithCoinvestmentCents !== null) {
           const value = salesWithCoinvestment(commission,cents);
           target.salesWithCoinvestmentCents = value == null ? null : (target.salesWithCoinvestmentCents ?? 0) + value;
         }
-        if (kind === 'realization' && cents > 0) {
+        if (commission && cents > 0) {
           target.sold += number(quantity);
           target.salesCents = (target.salesCents ?? 0) + cents;
         }
-        if (kind === 'realization' && cents < 0) target.returned += number(quantity);
+        if (commission && cents < 0) target.returned += number(quantity);
       });
       if (row.non_item_fee) {
         const type = row.non_item_fee.type_id;

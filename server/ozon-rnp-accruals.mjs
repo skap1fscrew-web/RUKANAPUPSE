@@ -100,10 +100,10 @@ function financeDay(day, records, advertising, links, postings) {
       if (!parts.length) continue;
       if (actual !== expected) {
         reconciliationNeeded = true;
-        for (const [sku, group, , cents] of parts) {
+        for (const [sku, , , cents, , commission] of parts) {
           const code = links.get(String(sku));
-          if (code && group === 'realization' && cents > 0) unverifiedSales.add(code);
-          if (code && group === 'realization' && cents) unverifiedTaxSales.add(code);
+          if (code && commission && cents > 0) unverifiedSales.add(code);
+          if (code && commission && cents) unverifiedTaxSales.add(code);
         }
         continue;
       }
@@ -111,8 +111,8 @@ function financeDay(day, records, advertising, links, postings) {
         const code = links.get(String(sku));
         if (!code && cents) reconciliationNeeded = true;
         addLine(items, code, group, title, cents);
-        if (code && group === 'realization' && cents > 0) addSale(items.get(code), cents, quantity);
-        if (code && group === 'realization' && cents) addTaxSales(items.get(code), salesWithCoinvestment(commission,cents));
+        if (code && commission && cents > 0) addSale(items.get(code), cents, quantity);
+        if (code && commission && cents) addTaxSales(items.get(code), salesWithCoinvestment(commission,cents));
       }
     } catch (error) {
       if (!String(error.message).startsWith('LOGISTICS_')) throw error;

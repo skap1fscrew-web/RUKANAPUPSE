@@ -1,11 +1,15 @@
 import {moneyCents} from './logistics-history.mjs';
 
+export const ozonUsesSeparateBonus = commission => commission.sale_commission == null && commission.commission != null;
+
 export function salesWithCoinvestment(commission, realizationCents) {
   try {
     const sale = moneyCents(commission.sale_price);
     const coinvestment = moneyCents(commission.coinvestment);
-    const bonus = moneyCents(commission.bonus);
-    return sale + coinvestment + bonus === realizationCents ? sale + coinvestment : null;
+    const withCoinvestment = sale + coinvestment;
+    // В новом формате sale_amount уже исключает баллы, которые Ozon начисляет отдельно.
+    const includedBonus = ozonUsesSeparateBonus(commission) ? 0 : moneyCents(commission.bonus);
+    return withCoinvestment + includedBonus === realizationCents ? withCoinvestment : null;
   } catch (error) {
     if (!String(error.message).startsWith('LOGISTICS_')) throw error;
     return null;
