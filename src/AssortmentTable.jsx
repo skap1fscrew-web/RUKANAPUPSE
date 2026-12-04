@@ -10619,15 +10619,16 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const rub = (n) => Math.round(n).toLocaleString("ru-RU");
   const cellTxt = (t, v) => { if (!v) return ""; if (t.kind === "wbOrders") return rnpWbFmt(t, v.count); if (t.kind === "checkbox" || t.kind === "rangeTask") return t.kind === "checkbox" ? "✓" : ""; return v.cost > 0 ? (v.cost >= 10000 ? (Math.round(v.cost / 100) / 10).toLocaleString("ru-RU") + " т" : rub(v.cost)) : (v.count ? String(v.count) : ""); };
   // итого по дням (по показанным товарам)
-  const W_P = singleProduct ? "clamp(190px, 19cqw, 300px)" : "300px";
   const W_F = showFund ? 80 : 0, W_L = 150, MIN_DAY_WIDTH = singleProduct ? 40 : 75, HEADER_H = 36;
+  const otherColumnsMinWidth = W_F + W_L + dayList.length * MIN_DAY_WIDTH;
+  const W_P = singleProduct ? "clamp(190px, 19cqw, 300px)" : `clamp(250px, 100cqw - ${otherColumnsMinWidth}px, 290px)`;
   const metricsLeft = showFund ? `calc(${W_P} + ${W_F}px)` : W_P;
-  const minTableWidth = `calc(${W_P} + ${W_F + W_L + dayList.length * MIN_DAY_WIDTH}px)`;
+  const minTableWidth = `calc(${W_P} + ${otherColumnsMinWidth}px)`;
   const stk = (left, w, bg, z = 3) => ({ position: "sticky", left, width: w, minWidth: w, maxWidth: w, background: bg, zIndex: z });
   const chip = "rounded-full border px-2.5 py-1 text-[11.5px] font-bold transition ";
   return (
     <div className={"rnp-groups-layout" + (!singleProduct && groupsOpen ? " rnp-groups-open" : "")}>
-    <div aria-label="Рабочая таблица РНП" className={"min-w-0 rounded-2xl border border-neutral-200 bg-white text-[#1E2023] " + (singleProduct ? "rnp-card-table" : "overflow-hidden")}
+    <div aria-label="Рабочая таблица РНП" className={"min-w-0 rounded-2xl border border-neutral-200 bg-white text-[#1E2023] " + (singleProduct ? "rnp-card-table" : "rnp-overview-table overflow-hidden")}
       onKeyDown={onClose ? (event) => {
         if (event.key === "Escape") {
           event.stopPropagation();

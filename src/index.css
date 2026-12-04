@@ -247,6 +247,7 @@ body { margin: 0; }
 }
 
 .rnp-scroll-frame { position: relative; }
+.rnp-overview-table .rnp-grid-extension { container-type: inline-size; }
 .rnp-card-table { container-type: inline-size; }
 .rnp-card-table .allplugs-rnp-table tbody td { overflow-wrap: anywhere; }
 @container (max-width: 520px) {
