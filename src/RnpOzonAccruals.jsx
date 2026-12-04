@@ -8,6 +8,7 @@ const exact = new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFrac
 const price = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
 const exactPrice = new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
 const percent = new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:2});
+const roiPercent = new Intl.NumberFormat('ru-RU',{style:'percent',minimumFractionDigits:1,maximumFractionDigits:1});
 const dateFormat = new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',timeZone:'Europe/Moscow'});
 const groups = {
   realization:'Реализация и возвраты',
@@ -102,7 +103,7 @@ export function RnpOzonProfit({item,report,error,showRoi=false}) {
     if (!Number.isFinite(roi)) {
       return <span className="text-[#636877]" title={units ? 'Себестоимость проданных товаров равна 0 ₽' : 'За день нет проданных товаров'}>—</span>;
     }
-    const value = qualifier + percent.format(roi).replace('-','−');
+    const value = qualifier + roiPercent.format(roi).replace('-','−');
     return <span className={'font-semibold ' + tone(totalCents)}
       title={`ROI ${value}. ЧП ${rubles(totalCents)} ÷ себестоимость проданных товаров ${rubles(costCents)} × 100%.`}>
       {value}

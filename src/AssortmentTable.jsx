@@ -10280,11 +10280,7 @@ const RNP_OZON_PROFIT = "ozonProfit";
 const RNP_OZON_ROI = "ozonRoi";
 const RNP_METRIC_GROUPS = [
   ["orders", "orderSum"],
-  [RNP_OZON_ACCRUALS],
-  [RNP_OZON_SALES_PRICE],
-  [RNP_OZON_TAX],
-  [RNP_OZON_PROFIT],
-  [RNP_OZON_ROI],
+  [RNP_OZON_ROI, RNP_OZON_ACCRUALS, RNP_OZON_SALES_PRICE, RNP_OZON_TAX, RNP_OZON_PROFIT],
   ["priceBefore", "priceAfter", "priceDisc"],
   ["internal", "drr", "adViews", "adClicks", "adCtr"],
   RNP_STOCK_METRICS,
@@ -10560,9 +10556,11 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
     const grouped = metricGroups.flatMap(({ id, tasks: [first, ...details] }) => {
       const key = `${project}:${productId}:${id}`;
       const expanded = metricExpansion[key] ?? false;
-      const toggle = details.length ? () => setMetricExpansion(previous => ({
-        ...previous, [key]: !previous[key],
-      })) : undefined;
+      const toggle = details.length ? () => {
+        if (expanded && accrualSelection?.productId === productId &&
+          details.some(task => task.id === accrualSelection.metric)) closeAccrual();
+        setMetricExpansion(previous => ({...previous, [key]: !previous[key]}));
+      } : undefined;
       return [
         { task: first, groupStart: true, toggle, expanded },
         ...(expanded ? details.map(task => ({task, detail:true})) : []),
