@@ -1,4 +1,4 @@
-import {moscowDay} from './stock-history.mjs';
+import {moscowDay,ozonBackupStart} from './stock-history.mjs';
 import {DIRECT_STOCK_FROM,directQuantities} from './direct-stock.mjs';
 const BASE='https://api.moysklad.ru/api/remap/1.2';
 const STORES={
@@ -71,7 +71,10 @@ export async function calculateCostDay(pool,project,day,{persist=true,onProgress
  let snapshots,ym;
  if(direct){
   const rows=(await pool.query('select marketplace,captured_at,payload from app_private.stock_snapshots where project=$1 and snapshot_day=$2',[project,day])).rows;
-  snapshots=Object.fromEntries(rows.filter(x=>Date.parse(x.captured_at)>=Date.parse(day+'T20:59:00Z')&&moscowDay(new Date(x.captured_at))===day).map(x=>[x.marketplace,x]));
+  snapshots=Object.fromEntries(rows.filter(snapshot=>{
+   const earliest=snapshot.marketplace==='ozon'&&snapshot.payload.source==='v1/analytics/stocks'?ozonBackupStart(day):day+'T20:59:00Z';
+   return Date.parse(snapshot.captured_at)>=Date.parse(earliest)&&moscowDay(new Date(snapshot.captured_at))===day;
+  }).map(snapshot=>[snapshot.marketplace,snapshot]));
   ym=project==='droprise'?(await pool.query("select value from droprise_settings where key=$1",['directYmStock:'+day])).rows[0]?.value:null;
   const ymTime=Date.parse(ym?.capturedAt);
   if(!snapshots.wb||!snapshots.ozon||(project==='droprise'&&!(ymTime>=Date.parse(day+'T20:59:00Z')&&ymTime<Date.parse(day+'T21:00:00Z'))))throw Error('DIRECT_STOCK_SNAPSHOT_MISSING');
@@ -122,6 +125,11 @@ export async function calculateCostDay(pool,project,day,{persist=true,onProgress
  if(direct)for(const [code,quantity] of Object.entries(directTotals))if(quantity>0){const layers=(directLayers[code]||[]).sort((a,b)=>b.moment.localeCompare(a.moment)||b.receipt.localeCompare(a.receipt));byCode[code]={...valueLayers(quantity,layers),uncertain:true};}
  if(!direct)for(const [code,item] of Object.entries(byCode)){item.average=item.reason?null:item.total/item.quantity;delete item.total;}
  const payload={version:2,calculationRevision:3,day,direct,stockMoment:moment,calculatedAt:new Date().toISOString(),source:direct?'Прямые снимки API WB, Ozon и ЯМ; физический склад и приёмки — МойСклад. Ожидания МС исключены. Себестоимость предварительная: перевозки до приёмки площадкой требуют отдельного подтверждения':'МойСклад: исторический учётный остаток выбранных складов без ожиданий; проведённые перемещения уже учтены в остатках складов назначения; проведённые приёмки основного склада от новых к старым',uncertain:true,stock,excludedExpectations,items:byCode};
+ if(direct&&Date.parse(snapshots.ozon.captured_at)<Date.parse(day+'T20:59:00Z')){
+  const timestamp=new Date(snapshots.ozon.captured_at);
+  payload.source+=' Использован резервный снимок Ozon на '+timestamp.toLocaleTimeString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК.';
+  payload.ozonCapturedAt=timestamp.toISOString();
+ }
  if(!persist)return payload;
  await pool.query(`insert into ${table}(key,value) values($1,$2::jsonb) on conflict(key) do update set value=excluded.value`,['inventoryCost:'+day,JSON.stringify(payload)]);
  return {project,day,calculated:Object.values(byCode).filter(x=>x.average!=null).length,missing:Object.values(byCode).filter(x=>x.reason).length};

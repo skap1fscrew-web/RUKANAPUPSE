@@ -10489,7 +10489,8 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
     }
     if (confirmedValue == null && historical) return {value:historical.stock?.[own ? "own" : marketplace]?.[String(p.code)],uncertain:true,capturedAt:historical.calculatedAt,source:historical.source};
     const preliminary = snapshot?.capturedAt && Date.parse(snapshot.capturedAt) < Date.parse(day + "T20:59:00Z");
-    return {value: own ? snapshot?.ownItems?.[key]?.quantity : snapshot?.items?.[key], reserved: snapshot?.ownItems?.[key]?.reserved, available: snapshot?.ownItems?.[key]?.available, capturedAt: snapshot?.capturedAt, uncertain:preliminary, source:preliminary ? "Предварительный снимок API от " + new Date(snapshot.capturedAt).toLocaleString("ru-RU") + ". Получен раньше окончательной фиксации остатков" : undefined};
+    const source = preliminary ? (snapshot.source || "Резервный снимок API") + " на " + new Date(snapshot.capturedAt).toLocaleTimeString("ru-RU", {timeZone:"Europe/Moscow", hour:"2-digit", minute:"2-digit"}) + " МСК" : undefined;
+    return {value: own ? snapshot?.ownItems?.[key]?.quantity : snapshot?.items?.[key], reserved: snapshot?.ownItems?.[key]?.reserved, available: snapshot?.ownItems?.[key]?.available, capturedAt: snapshot?.capturedAt, uncertain:preliminary, source};
   };
   const yandexStockDay = (p, day) => {
     const snapshot = ymDay(day)?.stock;
@@ -10887,7 +10888,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                         const uncertain = value != null && (own.uncertain || market.uncertain);
                         const ownText = hasOwn ? `${Number(own.value).toLocaleString("ru-RU")} шт.` : "нет данных";
                         const marketText = hasMarket ? `${Number(market.value).toLocaleString("ru-RU")} шт.` : "нет данных";
-                        const title = `Наш склад: ${ownText}. Склады ${marketplaceLabel}: ${marketText}.${uncertain ? " Остаток предварительный." : ""}`;
+                        const title = `Наш склад: ${ownText}. Склады ${marketplaceLabel}: ${marketText}.${uncertain ? " Остаток предварительный." : ""}${uncertain && marketplace !== "ym" && market.source ? " " + market.source + "." : ""}`;
                         return <td key={d.key} title={title} data-uncertain={uncertain || undefined} style={{padding:0,height:27,textAlign:"center",fontWeight:600,fontSize:12,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value == null ? "—" : (uncertain ? "≈ " : "") + value.toLocaleString("ru-RU")}</td>;
                       }
                       if(marketplace==="ym"&&RNP_OV_DEFAULT_ROWS.includes(t.id)&&t.id!=="inventoryCost"){

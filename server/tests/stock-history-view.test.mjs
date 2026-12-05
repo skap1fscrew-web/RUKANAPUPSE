@@ -15,3 +15,11 @@ test('Наш склад берётся только из FBS Ozon, резерв 
  const {days}=stockHistoryView(snapshots,'ozon');
  assert.deepEqual(days['2026-11-30'].ownItems,{'06186':{quantity:8,reserved:2,available:6}});
 });
+test('Архив Ozon возвращает доступное количество и исходное время',()=>{
+ const snapshots=sample([]);
+ snapshots[0].payload={source:'oz-sum-archive',availableByCode:{'05522':27,'05532':0}};
+ const {days}=stockHistoryView(snapshots,'ozon');
+ assert.deepEqual(days['2026-11-30'],{
+  items:{'05522':27,'05532':0},ownItems:{},capturedAt:'2026-11-30T06:00:00Z',source:'Архив отчёта Ozon по доступным остаткам',
+ });
+});

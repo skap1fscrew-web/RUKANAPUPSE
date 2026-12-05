@@ -4,6 +4,10 @@ export function stockHistoryView(snapshots,marketplace){
  for(const snapshot of snapshots){
   const day=String(snapshot.snapshot_day).slice(0,10);
   if(day===moscowDay()&&Date.parse(snapshot.captured_at)<Date.parse(day+'T20:59:00Z'))continue;
+  if(marketplace==='ozon'&&snapshot.payload.source==='oz-sum-archive'){
+   days[day]={items:snapshot.payload.availableByCode,ownItems:{},capturedAt:snapshot.captured_at,source:'Архив отчёта Ozon по доступным остаткам'};
+   continue;
+  }
   const items={};
   for(const row of snapshot.payload.rows||[]){
    const key=marketplace==='wb'?String(row.nmId??''):String(row.offer_id||'').split('_')[0];

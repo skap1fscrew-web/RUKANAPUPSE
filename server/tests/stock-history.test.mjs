@@ -29,10 +29,45 @@ test('Повтор строки Ozon прерывает снимок',async()=>{
   return reply({items:[{sku:10,warehouse_id:1},{sku:10,warehouse_id:1}]});
  }}),/DUPLICATE/);
 });
-test('Остатки собираются только в 23:59 МСК',async()=>{
+test('Финальное окно остатков — 23:59 МСК',async()=>{
  const {isStockClosingTime}=await import('../stock-history.mjs');
  assert.equal(isStockClosingTime(new Date('2026-12-01T20:59:00Z')),true);
  for(const time of ['2026-11-30T22:27:00Z','2026-12-01T06:00:00Z','2026-12-01T20:58:59Z','2026-12-01T21:00:00Z'])assert.equal(isStockClosingTime(new Date(time)),false);
+});
+test('Ozon сохраняет наиболее поздний успешный снимок при сбое в 23:59',async()=>{
+ const captured=new Map();
+ const connection={release(){},async query(sql,params){
+  if(sql.includes('try_advisory'))return {rows:[{locked:true}]};
+  if(sql.includes('from app_private.stock_snapshots')){
+   const [project,market,,from]=params;
+   return {rowCount:Number(captured.get(project+':'+market)>=new Date(from))};
+  }
+  if(sql.includes('from public.'))return {rows:[
+   {key:'wbApiKey',value:'test'},
+   {key:'ozCfg',value:{clientId:sql.includes('droprise')?'droprise':'melori',apiKey:'test'}},
+  ]};
+  if(sql.startsWith('insert into app_private.stock_snapshot_attempts'))return {rows:[{id:params.join(':')}]};
+  if(sql.startsWith('insert into app_private.stock_snapshots')){
+   const [project,market,,,,time, ,from]=params,key=project+':'+market;
+   if(!captured.has(key)||captured.get(key)<new Date(from))captured.set(key,time);
+  }
+  return {rows:[]};
+ }};
+ const pool={connect:async()=>connection};
+ const take=async (time)=>runStockHistory(pool,{
+  clock:()=>new Date('2026-12-05T'+time+'Z'),logger:{info(){},error(){}},
+  collector:async (market,cfg)=>{
+   if(time.startsWith('20:59')&&cfg.clientId==='droprise')throw Error('HTTP_500');
+   return {rows:[]};
+  },
+ });
+ await take('20:40:00');
+ assert.deepEqual([...captured.keys()].sort(),['droprise:ozon','melori:ozon']);
+ await take('20:50:00');
+ await take('20:59:00');
+ assert.equal(captured.get('droprise:ozon').toISOString(),'2026-12-05T20:50:00.000Z');
+ assert.equal(captured.get('melori:ozon').toISOString(),'2026-12-05T20:59:00.000Z');
+ assert.equal(captured.get('droprise:wb').toISOString(),'2026-12-05T20:59:00.000Z');
 });
 test('Медленный кабинет не блокирует другие, его ответ после полуночи отклоняется',async()=>{
  let now=new Date('2026-12-02T20:59:01Z');

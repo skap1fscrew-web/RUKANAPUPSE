@@ -1,5 +1,6 @@
 import {readFile} from 'node:fs/promises';
-const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+import {setTimeout as delay} from 'node:timers/promises';
+const sleep=(ms,signal)=>delay(ms,undefined,{signal});
 export const moscowDay=(now=new Date())=>new Date(now.getTime()+3*3600000).toISOString().slice(0,10);
 export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep,signal}={}) {
  const call=async(path,body)=>{
@@ -9,7 +10,7 @@ export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep,s
    const response=await fetcher((marketplace==='ozon'?'https://api-seller.ozon.ru':'https://seller-analytics-api.wildberries.ru')+path,{
     method:'POST',headers:marketplace==='ozon'?{'Client-Id':String(cfg.clientId),'Api-Key':cfg.apiKey,'Content-Type':'application/json'}:{Authorization:cfg.apiKey,'Content-Type':'application/json'},
     body:JSON.stringify(body),signal:signal?AbortSignal.any([signal,timeout]):timeout});
-   if((response.status===429||response.status>=500)&&attempt<2){await pause(Math.min(60000,Math.max(20000,Number(response.headers.get('retry-after')||20)*1000)));continue;}
+   if((response.status===429||response.status>=500)&&attempt<2){await pause(Math.min(60000,Math.max(20000,Number(response.headers.get('retry-after')||20)*1000)),signal);continue;}
    if(!response.ok)throw new Error('HTTP_'+response.status);
    return response.json();
   }
@@ -21,7 +22,7 @@ export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep,s
    if(!Array.isArray(data?.data?.items))throw new Error('WB_INVALID_RESPONSE');
    const batch=data.data.items;rows.push(...batch);
    if(batch.length<1000)return {v:1,source:'wb-warehouses',rows,scope:'WB warehouses; raw size and warehouse identities preserved'};
-   offset+=batch.length;await pause(20000);
+   offset+=batch.length;await pause(20000,signal);
   }
   throw new Error('WB_PAGINATION_LIMIT');
  }
@@ -45,7 +46,7 @@ export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep,s
    if(item.sku)skus.add(item.sku);
    for(const source of item.sources||[])if(source.sku)skus.add(source.sku);
   }
-  if(i+100<ids.length)await pause(300);
+  if(i+100<ids.length)await pause(300,signal);
  }
  const rows=[],seen=new Set(),all=[...skus];
  for(let i=0;i<all.length;i+=100){
@@ -56,24 +57,30 @@ export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep,s
    if(!batch.includes(row.sku)||seen.has(identity))throw new Error('OZON_DUPLICATE_OR_UNKNOWN_STOCK');
    seen.add(identity);rows.push(row);
   }
-  if(i+100<all.length)await pause(1100);
+  if(i+100<all.length)await pause(1100,signal);
  }
  return {v:1,source:'v1/analytics/stocks',products,rows,scope:'Ozon warehouse analytics plus product stock totals. Totals and warehouse rows overlap; do not sum them. Seller FBS stocks are not additional physical stock.'};
 }
 export const isStockClosingTime=(now=new Date())=>now.getUTCHours()===20&&now.getUTCMinutes()===59;
 export const stockClosingDeadline=day=>Date.parse(day+'T21:00:00Z');
+export const ozonBackupStart=day=>day+'T20:40:00Z';
+const backupDeadlines={40:'20:50:00Z',50:'20:59:00Z'};
+const isOzonBackupTime=now=>now.getUTCHours()===20&&Object.hasOwn(backupDeadlines,now.getUTCMinutes());
 export async function runStockHistory(pool,{clock=()=>new Date(),logger=console,collector=collectStocks}={}) {
  const now=clock();
- if(!isStockClosingTime(now))return;
+ const closing=isStockClosingTime(now);
+ if(!closing&&!isOzonBackupTime(now))return;
  const day=moscowDay(now);
- const deadline=stockClosingDeadline(day);
+ const minute=now.getUTCMinutes();
+ const captureFrom=day+'T20:'+minute+':00Z';
+ const deadline=closing?stockClosingDeadline(day):Date.parse(day+'T'+backupDeadlines[minute]);
  const signal=AbortSignal.timeout(Math.max(0,deadline-now.getTime()));
  const connection=await pool.connect();
  try {
   if(!(await connection.query('select pg_try_advisory_lock(74380914) as locked')).rows[0].locked)return;
   try {
    const capture=async (project,marketplace)=>{
-    if((await connection.query('select 1 from app_private.stock_snapshots where project=$1 and marketplace=$2 and snapshot_day=$3 and captured_at >= $4',[project,marketplace,day,day+'T20:59:00Z'])).rowCount)return;
+    if((await connection.query('select 1 from app_private.stock_snapshots where project=$1 and marketplace=$2 and snapshot_day=$3 and captured_at >= $4',[project,marketplace,day,captureFrom])).rowCount)return;
     const table=project==='melori'?'settings':'droprise_settings';
     const settings=Object.fromEntries((await connection.query(`select key,value from public.${table} where key=any($1)`,[['wbApiKey','wbAdKey','ozCfg']])).rows.map(x=>[x.key,x.value]));
     const cfg=marketplace==='ozon'?settings.ozCfg:{apiKey:settings.wbApiKey||settings.wbAdKey};
@@ -90,7 +97,7 @@ export async function runStockHistory(pool,{clock=()=>new Date(),logger=console,
      }
      const captured=clock();
      if(captured.getTime()>=deadline)throw new Error('STOCK_DAY_ENDED');
-     await connection.query('insert into app_private.stock_snapshots(project,marketplace,snapshot_day,account_id,started_at,captured_at,payload) values($1,$2,$3,$4,$5,$6,$7) on conflict(project,marketplace,snapshot_day) do update set account_id=excluded.account_id,started_at=excluded.started_at,captured_at=excluded.captured_at,payload=excluded.payload where stock_snapshots.captured_at<$8',[project,marketplace,day,marketplace==='ozon'?String(cfg.clientId):project,started,captured,JSON.stringify(payload),day+'T20:59:00Z']);
+     await connection.query('insert into app_private.stock_snapshots(project,marketplace,snapshot_day,account_id,started_at,captured_at,payload) values($1,$2,$3,$4,$5,$6,$7) on conflict(project,marketplace,snapshot_day) do update set account_id=excluded.account_id,started_at=excluded.started_at,captured_at=excluded.captured_at,payload=excluded.payload where stock_snapshots.captured_at<$8',[project,marketplace,day,marketplace==='ozon'?String(cfg.clientId):project,started,captured,JSON.stringify(payload),captureFrom]);
      await connection.query("update app_private.stock_snapshot_attempts set status='ok',finished_at=now() where id=$1",[attempt]);
      logger.info('stock_snapshot_saved',{project,marketplace,rows:payload.rows.length});
     }catch(error){
@@ -100,7 +107,8 @@ export async function runStockHistory(pool,{clock=()=>new Date(),logger=console,
      logger.error('stock_snapshot_failed',{project,marketplace,code});
     }
    };
-   const results=await Promise.allSettled(['melori','droprise'].flatMap(project=>['wb','ozon'].map(marketplace=>capture(project,marketplace))));
+   const marketplaces=closing?['wb','ozon']:['ozon'];
+   const results=await Promise.allSettled(['melori','droprise'].flatMap(project=>marketplaces.map(marketplace=>capture(project,marketplace))));
    const failure=results.find(result=>result.status==='rejected');
    if(failure)throw failure.reason;
   }finally{await connection.query('select pg_advisory_unlock(74380914)');}
@@ -110,8 +118,7 @@ export async function startStockHistory(pool,{enabled=true,logger=console}={}){
  if(!enabled)return ()=>{};
  await pool.query(await readFile(new URL('./sql/003-stock-history.sql',import.meta.url),'utf8'));
  let running=false;
- const tick=async()=>{if(running||!isStockClosingTime())return;running=true;try{await runStockHistory(pool,{logger});}catch{logger.error('stock_history_failed');}finally{running=false;}};
- // Единственный вечерний снимок: 23:59 МСК. Вне этой минуты API не вызывается.
+ const tick=async()=>{const now=new Date();if(running||!(isStockClosingTime(now)||isOzonBackupTime(now)))return;running=true;try{await runStockHistory(pool,{logger});}catch{logger.error('stock_history_failed');}finally{running=false;}};
  void tick();
  const timer=setInterval(()=>void tick(),10000);timer.unref();
  return ()=>clearInterval(timer);
