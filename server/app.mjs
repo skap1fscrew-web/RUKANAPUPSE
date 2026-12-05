@@ -241,6 +241,19 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
     const priceFrom=url.searchParams.get('priceFrom') ?? from;
     if(!validDate(priceFrom)||priceFrom>from||Date.parse(from)-Date.parse(priceFrom)>45*86400000)throw new ApiError(400,'Некорректный период цен');
     const snapshots=(await pool.query('select snapshot_day::text,captured_at,payload from app_private.stock_snapshots where project=$1 and marketplace=$2 and snapshot_day between $3 and $4 order by snapshot_day',[project,marketplace,from,to])).rows;
+    if(marketplace==='ozon'){
+     const table=project==='melori'?'settings':'droprise_settings',prefix='ozonStockArchive:';
+     const archive=(await pool.query(`select key,value from public.${table} where key between $1 and $2`,[prefix+from,prefix+to])).rows;
+     const capturedDays=new Set(snapshots.map(snapshot=>snapshot.snapshot_day));
+     for(const {key,value} of archive){
+      const day=key.slice(prefix.length),capturedAt=value?.capturedAt;
+      const observed=Date.parse(capturedAt);
+      if(!capturedDays.has(day)&&validDate(day)&&value?.source==='oz-sum-archive'&&value.availableByCode
+       &&observed>=Date.parse(day+'T00:00:00+03:00')&&observed<Date.parse(day+'T20:59:00Z')){
+       snapshots.push({snapshot_day:day,captured_at:capturedAt,payload:value});
+      }
+     }
+    }
     const priceTable=marketplace==='wb'?'wb_price_snapshots':'price_snapshots';
     const prices=(await pool.query(`select snapshot_day::text,captured_at,payload from app_private.${priceTable} where project=$1 and snapshot_day between $2 and $3 order by snapshot_day`,[project,priceFrom,to])).rows;
     const logistics=marketplace==='ozon'?(await pool.query('select accrual_day::text,updated_at,payload from app_private.ozon_logistics_days where project=$1 and accrual_day between $2 and $3 order by accrual_day',[project,from,to])).rows:[];

@@ -23,3 +23,24 @@ test('Архив Ozon возвращает доступное количеств
   items:{'05522':27,'05532':0},ownItems:{},capturedAt:'2026-11-30T06:00:00Z',source:'Архив отчёта Ozon по доступным остаткам',
  });
 });
+test('РНП берёт архив только при отсутствии основного снимка за тот же день',async()=>{
+ const {createApp}=await import('../app.mjs');
+ const availableByCode={'05522':27};
+ const pool={query:async(sql)=>{
+  if(sql.includes('app_private.sessions'))return {rows:[{id:'user',email:'test@example.test',csrf:'csrf'}]};
+  if(sql.includes('app_private.stock_snapshots'))return {rows:[{
+   snapshot_day:'2026-12-03',captured_at:'2026-12-03T20:59:18Z',
+   payload:{rows:[{offer_id:'05522',available_stock_count:25}]},
+  }]};
+  if(sql.includes('public.droprise_settings'))return {rows:['2026-12-03','2026-12-04'].map(day=>({
+   key:'ozonStockArchive:'+day,value:{source:'oz-sum-archive',capturedAt:day+'T20:34:00Z',availableByCode},
+  }))};
+  return {rows:[]};
+ }};
+ const app=createApp({pool,origin:'https://test',serviceKey:'x'.repeat(32)});
+ const response=await app(new Request('https://test/api/stock-history?project=droprise&marketplace=ozon&from=2026-12-03&to=2026-12-04',{headers:{cookie:'allplugs_session=test'}}));
+ assert.equal(response.status,200);
+ const {days}=await response.json();
+ assert.equal(days['2026-12-03'].items['05522'],25);
+ assert.equal(days['2026-12-04'].items['05522'],27);
+});
