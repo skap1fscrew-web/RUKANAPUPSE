@@ -23,7 +23,6 @@ import ReconciliationBoard from "./ReconciliationBoard";
 import OzonMiniCalculator from "./OzonMiniCalculator";
 import ProductCardCalculator from "./ProductCardCalculator";
 import { createProjectCloud } from "./lib/cloud";
-import { applyStage, mkLog, stageOf, STAGES, STAGE_ORDER, uid, withJobHistory } from "./lib/jobState";
 import { stableJson } from "./lib/stableJson";
 import ProjectSwitch from "./ProjectSwitch";
 import "./PurchasesBoard.css";
@@ -50,6 +49,11 @@ function AiToggle({ value, onChange }) {
 /* ----------------------------------------------------------------------------
    Конфигурация
 ---------------------------------------------------------------------------- */
+
+const uid = () =>
+  typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
 // Затраты одной записи: обычные cost-поля + сумма включённого условного выкупа.
 function calcRecordCost(fields, e) {
@@ -95,6 +99,17 @@ const KANBAN_DEFAULT = [
   { id: "doing", name: "В работе", color: "#f59e0b" },
   { id: "done", name: "Готово", color: "#10b981" },
 ];
+// Статусы задачи (этап работы)
+const STAGES = {
+  wait: { label: "Ожидает", color: "#94a3b8", bg: "#f1f5f9" },
+  progress: { label: "В процессе", color: "#c77d1a", bg: "#fff4e5" },
+  done: { label: "Готово", color: "#059669", bg: "#ecfdf5" },
+};
+const STAGE_ORDER = ["wait", "progress", "done"];
+// текущий статус задачи (с миграцией из флага done)
+const stageOf = (j) => (j && STAGES[j.stage]) ? j.stage : (j && j.done ? "done" : "wait");
+// применить статус к задаче, синхронизируя флаг done (для Ганта/Календаря)
+const applyStage = (j, stage) => ({ ...j, stage, done: stage === "done" });
 // тип задачи-джоба: purchase | project | product (операционные живут отдельно в opTypes).
 // по умолчанию выводим из привязок: партия → закупки, товар → товар, иначе — проектная.
 const JOB_TYPES = {
@@ -115,6 +130,30 @@ function stripProdSuffix(title, name) {
 // ---- Метки проектных задач (эмодзи, по умолчанию без метки) ----
 const JOB_MARKS = [["urgent", "⚡️"], ["edu", "🎓"], ["long", "🔨"]];
 const markIcon = (m) => { const f = JOB_MARKS.find((x) => x[0] === m); return f ? f[1] : ""; };
+
+// ---- Логи задач: запись событий (история внутри карточки) ----
+const JOB_LOG_MAX = 500; // хранить последние N событий на задачу
+const mkLog = (kind, extra, by) => ({ id: uid(), ts: new Date().toISOString(), kind, by: by === undefined ? null : by, ...(extra || {}) });
+function diffJobEvents(prev, next, by) {
+  const ev = [];
+  if (!prev) { ev.push(mkLog("created", {}, by)); return ev; }
+  const sp = stageOf(prev), sn = stageOf(next);
+  if (sp !== sn) {
+    if (sn === "done") ev.push(mkLog("done", {}, by));
+    else if (sp === "done") ev.push(mkLog("reopen", { to: sn }, by));
+    else ev.push(mkLog("status", { from: sp, to: sn }, by));
+  }
+  if ((prev.priority || "") !== (next.priority || "")) ev.push(mkLog("prio", { to: next.priority || "" }, by));
+  if ((prev.assignee || "") !== (next.assignee || "")) ev.push(mkLog("assignee", { to: next.assignee || "" }, by));
+  if ((prev.date || "") !== (next.date || "")) ev.push(mkLog("date", { to: next.date || "" }, by));
+  const pc = Array.isArray(prev.checklist) ? prev.checklist : [];
+  const nc = Array.isArray(next.checklist) ? next.checklist : [];
+  const pMap = Object.fromEntries(pc.map((c) => [c.id, c]));
+  const nMap = Object.fromEntries(nc.map((c) => [c.id, c]));
+  nc.forEach((c) => { const old = pMap[c.id]; if (old && !old.done && c.done && (c.text || "").trim()) ev.push(mkLog("sub_done", { text: c.text, cid: c.id }, by)); });
+  pc.forEach((c) => { if (!nMap[c.id] && (c.text || "").trim()) ev.push(mkLog("sub_del", { text: c.text }, by)); });
+  return ev;
+}
 
 // Критерии аналитики карточки (общие для всех карточек, настраиваются)
 const ANALYTICS_CRIT_DEFAULT = [
@@ -1008,7 +1047,6 @@ const SubjectsDatalist = memo(function SubjectsDatalist({ subjects }) {
 });
 
 const BATCH_ARCHIVE_PREFIX = "purchaseBatchArchive:";
-const detachedJobWindows = new Map();
 
 export default function AssortmentTable({ userEmail = null, onSignOut, project = "melori", onProjectChange, initialTab = null, serverReadOnly = false }) {
   const { fetchAll, upsertProduct, deleteProductRow, upsertSetting, upsertJobRow, deleteJobRow, subscribe } = useMemo(() => createProjectCloud(project), [project]);
@@ -1779,54 +1817,12 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     const i = js.findIndex((j) => j.id === job.id);
     const prev = i === -1 ? null : js[i];
     if (prev && prev.deletedAt) return js; // задача в корзине — правки (в т.ч. запоздалый автосейв редактора) не воскрешают её
-    const nextJob = withJobHistory(prev, job, meRef.current || null);
+    const events = diffJobEvents(prev, job, meRef.current || null); // автор ручной правки — текущий пользователь (или «Вы»)
+    const baseLog = (prev && Array.isArray(prev.log) ? prev.log : (Array.isArray(job.log) ? job.log : [])); // лог ведём от сохранённого — автосейв по клавише не теряет события
+    const nextJob = events.length ? { ...job, log: [...baseLog, ...events].slice(-JOB_LOG_MAX) } : { ...job, log: baseLog };
     if (i === -1) return [...js, nextJob];
     const c = js.slice(); c[i] = nextJob; return c;
   });
-
-  async function openDetachedJob(job) {
-    const key = project + ":" + job.id;
-    for (const [id, popup] of detachedJobWindows) {
-      if (popup.closed) detachedJobWindows.delete(id);
-    }
-    const existing = detachedJobWindows.get(key);
-    if (existing) {
-      existing.focus();
-      setJobEditor(null);
-      return;
-    }
-
-    const popup = window.open("", "_blank", "popup,width=440,height=640");
-    if (!popup) {
-      setToast({ text: "Разрешите всплывающие окна для AllPlugs и попробуйте снова" });
-      return;
-    }
-    popup.opener = null;
-    popup.document.title = "Задача · AllPlugs";
-    popup.document.body.textContent = "Открываем задачу…";
-    detachedJobWindows.set(key, popup);
-
-    try {
-      const current = JSON.stringify(job);
-      if (syncedJobsRef.current[job.id] !== current) {
-        const { error } = await upsertJobRow(job);
-        if (error) throw error;
-        syncedJobsRef.current[job.id] = current;
-        if (desiredJobsRef.current[job.id] === current) dirtyJobsRef.current.delete(job.id);
-        persistPendingJobs();
-      }
-      if (popup.closed) return;
-      const url = new URL(window.location.pathname, window.location.origin);
-      url.searchParams.set("taskWindow", job.id);
-      url.searchParams.set("project", project);
-      popup.location.replace(url.href);
-      setJobEditor(null);
-    } catch (error) {
-      popup.close();
-      detachedJobWindows.delete(key);
-      setToast({ text: "Не удалось открыть задачу: " + error.message });
-    }
-  }
   const removeJob = (id) => setJobs((js) => js.filter((j) => j.id !== id));
   // Корзина: задача не стирается, а помечается deletedAt (хранится 30 дней, видна всем)
   const trashJob = (id) => {
@@ -3211,7 +3207,6 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             onEditOp={(op) => setJobEditor({ id: op.id, type: "op", title: op.name, ai: !!op.ai, recur: op.recur, assignee: op.assignee || null, tags: [], checklist: [], note: op.note || "", date: null, start: null, stage: "wait", done: false })}
             onAddJob={(preset) => setJobEditor({ id: uid(), title: "", date: null, start: null, done: false, labelId: null, productId: null, priority: "low", assignee: null, tags: [], stage: "wait", note: "", checklist: [], createdAt: isoYMD(new Date()), _new: true, ...preset })}
             onOpen={(job) => setJobEditor({ ...job })}
-            onDetach={isTimeweb ? openDetachedJob : undefined}
           />
         )}
 
@@ -3249,10 +3244,6 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           products={products}
           opTypes={opTypes}
           batches={purchaseBatches}
-          onDetach={(() => {
-            const existing = liveJobs.find((job) => job.id === jobEditor.id);
-            return isTimeweb && existing && !jobEditor._new && jobEditor.type !== "op" ? () => openDetachedJob(existing) : undefined;
-          })()}
           onDuplicate={(src) => { const { _new, ...rest } = src; const copy = { ...rest, id: uid(), title: (src.title || "Задача") + " (копия)", createdAt: isoYMD(new Date()), stage: "wait", done: false, files: Array.isArray(src.files) ? src.files : [] }; if (copy.type === "op") return; upsertJob(copy); removeOpType(copy.id); setJobEditor({ ...copy }); }}
           onChange={(j) => {
             const { _new, ...rest } = j;
@@ -7766,7 +7757,7 @@ function DaySummary({ project, myId, jobs = [], opTypes = [], opDone = {}, peopl
   );
 }
 
-function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, taskTags = [], people = [], myId = null, onUpdateJob, products, batches = [], opTypes, opDone, onToggleDone, onEditOp, onAddJob, onOpen, onOpenBatch, onDetach }) {
+function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, taskTags = [], people = [], myId = null, onUpdateJob, products, batches = [], opTypes, opDone, onToggleDone, onEditOp, onAddJob, onOpen, onOpenBatch }) {
   const now = new Date();
   const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() });
   const [view, setView] = useState("kanban"); // kanban | list | cal | gantt
@@ -7930,7 +7921,7 @@ function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, tas
 
       <div className="min-h-0 flex-1 overflow-auto px-3 pb-3 sm:px-4 sm:pb-4">
         {focusMode ? <FocusView jobs={jobs} opTypes={opTypes} opDone={opDone} onToggleDone={onToggleDone} onEditOp={onEditOp} products={products} people={people} batches={batches} onOpenBatch={onOpenBatch} myId={myId} now={now} onUpdateJob={onUpdateJob} onOpen={onOpen} onAddJob={onAddJob} focusLine={focusLine} onFocusLine={onFocusLine} />
-          : view === "kanban" ? <KanbanBoard jobs={fJobs} groupBy={groupBy} sortBy={kanbanSort} wide={kanbanWide} tags={taskTags} taskLabels={taskLabels} people={people} products={products} onOpen={onOpen} onAddJob={onAddJob} onUpdateJob={onUpdateJob} onDetach={onDetach} />
+          : view === "kanban" ? <KanbanBoard jobs={fJobs} groupBy={groupBy} sortBy={kanbanSort} wide={kanbanWide} tags={taskTags} taskLabels={taskLabels} people={people} products={products} onOpen={onOpen} onAddJob={onAddJob} onUpdateJob={onUpdateJob} />
           : view === "prod" ? <ProductTasksView jobs={fJobs} products={products} onOpen={onOpen} />
           : view === "today" ? <OpTodayView opTypes={opTypesF} opDone={opDone} onToggleDone={onToggleDone} people={people} now={now} onEditOp={onEditOp} />
           : <GanttBoard onPrevM={prevM} onNextM={nextM} jobs={fJobs} products={products} batches={batches} people={people} opTypes={opTypesF} opDone={opDone} onToggleDone={onToggleDone} onEditOp={onEditOp} ym={ym} todayStr={todayStr} labelColor={labelColor} onAddJob={onAddJob} onOpen={onOpen} onUpdateJob={onUpdateJob} onlyType={fltType} secDone={secDone} toggleSecDone={toggleSecDone} />}
@@ -8584,7 +8575,7 @@ function ProductTasksView({ jobs, products, onOpen }) {
   );
 }
 
-function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, tags, taskLabels, people = [], products, onOpen, onAddJob, onUpdateJob, onDetach }) {
+function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, tags, taskLabels, people = [], products, onOpen, onAddJob, onUpdateJob }) {
   const todayStr = isoYMD(new Date());
   const personById = Object.fromEntries((people || []).map((p) => [p.id, p]));
   const dragRef = useRef(null);
@@ -8635,16 +8626,7 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, tags, ta
   const [doneOpen, setDoneOpen] = useState({});
   const jobCard = (j) => { const prod = prodById[j.productId]; const jtags = (Array.isArray(j.tags) ? j.tags : []).map((id) => tagById[id]).filter(Boolean); const cl = Array.isArray(j.checklist) ? j.checklist : []; const cdone = cl.filter((c) => c.done).length; const open_ = !j.done && stageOf(j) !== "done" && !!j.date; const over = open_ && j.date < todayStr; const tdy = open_ && j.date === todayStr; const bright = over || tdy;  const overDays = over ? Math.round((new Date(todayStr) - new Date(j.date)) / 86400000) : 0; const tone = over ? { bg: "#EA2A5D", bd: "#EA2A5D" } : tdy ? { bg: "#FF6633", bd: "#FF6633" } : j.priority === "high" ? { bg: "#fef2f2", bd: "#fca5a5" } : j.priority === "med" ? { bg: "#fffbeb", bd: "#fcd34d" } : { bg: PRIORITIES.low.bg, bd: "#CBCFD8" }; return (
     <div key={j.id} draggable onDragStart={() => { dragRef.current = j.id; }} onClick={() => onOpen(j)} className="cursor-pointer rounded-xl p-2.5 transition hover:shadow-sm" style={{ background: tone.bg, border: `${!bright && j.priority !== "high" && j.priority !== "med" ? "0.5px" : "1px"} solid ${tone.bd}` }}>
-      <div className="mb-2 flex min-w-0 items-start gap-1">
-        <div className={"min-w-0 flex-1 [overflow-wrap:anywhere] text-sm font-semibold leading-snug " + (j.done ? "text-neutral-400 line-through" : bright ? "text-white" : "text-neutral-800")}>{(markIcon(j.mark) ? markIcon(j.mark) + " " : "") + (stripProdSuffix(j.title, prod && prod.name) || "Без названия")}</div>
-        {onDetach && (
-          <button type="button" aria-label="Открыть задачу в отдельном окне" title="В отдельное окно"
-            className={"grid h-6 w-6 shrink-0 place-items-center rounded-md transition " + (bright ? "text-white hover:bg-white/20" : "text-[#636877] hover:bg-[#EDF0F4]")}
-            onClick={(event) => { event.stopPropagation(); onDetach(j); }}>
-            <ExternalLink size={14} />
-          </button>
-        )}
-      </div>
+      <div className={"mb-2 min-w-0 [overflow-wrap:anywhere] text-sm font-semibold leading-snug " + (j.done ? "text-neutral-400 line-through" : bright ? "text-white" : "text-neutral-800")}>{(markIcon(j.mark) ? markIcon(j.mark) + " " : "") + (stripProdSuffix(j.title, prod && prod.name) || "Без названия")}</div>
       <div className={"grid h-[22px] grid-cols-[1fr_auto_1fr] items-center gap-1.5" + (bright ? " [&_svg]:stroke-white [&_svg]:opacity-90" : "")}>
         <div className="flex min-w-0 items-center gap-1.5 justify-self-start">
           {groupBy !== "status" && (stageOf(j) === "done" ? <StageIcon j={j} /> : <StIcon st={stageOf(j)} />)}
@@ -9457,7 +9439,7 @@ const TASK_SIZES_MEM = {}; // размер окна запоминается о�
 const taskSizeGet = (id) => { if (!id) return 0; const m = TASK_SIZES_MEM[id]; if (m === 1 || m === 2) return m; const o = lsGet("rnp.taskSizes", {}); const v = o && o[id]; return v === 1 || v === 2 ? v : 0; };
 const taskSizeSet = (id, v) => { if (!id) return; TASK_SIZES_MEM[id] = v; const o = { ...(lsGet("rnp.taskSizes", {}) || {}) }; if (v) o[id] = v; else delete o[id]; const k = Object.keys(o); if (k.length > 300) k.slice(0, k.length - 300).forEach((x) => delete o[x]); lsSet("rnp.taskSizes", o); };
 const WS_BLOCKS = [["agents", "ИИ-агенты"], ["duties", "Функционал"], ["strategy", "Карты"]]; // блоки сервиса, доступные в «Рабочей среде» задачи
-function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], taskLabels, taskTags = [], people = [], products, opTypes, batches = [], onChange, onDelete, onDuplicate, onOpenProduct, onClose, onDetach }) {
+function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], taskLabels, taskTags = [], people = [], products, opTypes, batches = [], onChange, onDelete, onDuplicate, onOpenProduct, onClose }) {
   const [j, setJ] = useState(job);
   const [size, setSize] = useState(() => taskSizeGet(job && job.id)); // размер окна задачи: 0 обычный · 1 широкий · 2 на весь экран
   const expanded = size >= 1, big = size === 2;
@@ -9689,11 +9671,6 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
           </div>
           )}
           <span className="ml-auto flex items-center gap-1">
-            {onDetach && (
-              <button type="button" onClick={onDetach} title="В отдельное окно" aria-label="Открыть задачу в отдельном окне" className="rounded-md p-1 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-700">
-                <ExternalLink size={17} />
-              </button>
-            )}
             {curType !== "op" && <>
               <button onClick={() => setShowLog((v) => !v)} title={showLog ? "К деталям" : "История"} className={"rounded-md p-1 transition " + (showLog ? "bg-sky-50 text-sky-600" : "text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700")}><History size={17} /></button>
               <span className="mx-0.5 h-4 w-px self-center bg-neutral-200" />

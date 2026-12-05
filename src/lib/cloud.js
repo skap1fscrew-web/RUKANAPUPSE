@@ -65,23 +65,6 @@ export function createProjectCloud(project = "melori") {
     return supabase.from(tables.jobs).delete().eq("id", id);
   }
 
-  async function fetchJob(id) {
-    const { data, error } = await supabase.from(tables.jobs).select("data").eq("id", id).maybeSingle();
-    if (error) throw error;
-    return data?.data ?? null;
-  }
-
-  async function updateJob(id, previous, job) {
-    const { data, error } = await supabase.from(tables.jobs)
-      .update({ data: job })
-      .eq("id", id)
-      .eq("data", previous)
-      .select("data")
-      .maybeSingle();
-    if (error) throw error;
-    return data?.data ?? null;
-  }
-
   function subscribe({ onProduct, onProductDelete, onSetting, onJob, onJobDelete }) {
     const ch = supabase.channel("rnp-realtime-" + project)
       .on("postgres_changes", { event: "*", schema: "public", table: tables.products }, (payload) => {
@@ -104,7 +87,7 @@ export function createProjectCloud(project = "melori") {
 
 
   return {
-    fetchAll, subscribe, fetchJob, updateJob,
+    fetchAll, subscribe,
     fetchReportNotes: async () => {
       const { data, error } = await supabase.from(tables.settings).select("key,value").like("key", "report-note:%");
       if (error) throw error;

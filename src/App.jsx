@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
 import { supabase, isTimeweb } from "./lib/supabase";
 import AssortmentTable from "./AssortmentTable";
-import DetachedTask from "./DetachedTask";
 
 export default function App() {
   const [serverReadOnly, setServerReadOnly] = useState(isTimeweb ? null : false);
@@ -33,13 +32,9 @@ export default function App() {
     const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
     return () => sub.subscription.unsubscribe();
   }, []);
-  const params = new URLSearchParams(window.location.search);
-  if (isTimeweb && params.has("reset")) return <PasswordReset />;
+  if (isTimeweb && new URLSearchParams(window.location.search).has("reset")) return <PasswordReset />;
   if (session === undefined) return <div className="flex min-h-screen items-center justify-center text-neutral-400">Загрузка…</div>;
   if (!session) return <Login />;
-  if (isTimeweb && params.has("taskWindow")) {
-    return <DetachedTask project={params.get("project")} taskId={params.get("taskWindow")} userEmail={session.user.email} serverReadOnly={serverReadOnly} />;
-  }
   return <AssortmentTable key={project} initialTab={projectTab} project={project} onProjectChange={changeProject} userEmail={session.user.email} onSignOut={() => supabase.auth.signOut()} serverReadOnly={serverReadOnly} />;
 }
 
