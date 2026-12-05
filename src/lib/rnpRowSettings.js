@@ -1,0 +1,73 @@
+export const RNP_STOCK_METRICS = ["totalStock", "stock", "ownStock", "inventoryCost"];
+export const RNP_OZON_ACCRUALS = "ozonAccruals";
+export const RNP_OZON_SALES_PRICE = "ozonSalesPrice";
+export const RNP_OZON_TAX = "ozonTax";
+export const RNP_OZON_PROFIT = "ozonProfit";
+export const RNP_OZON_ROI = "ozonRoi";
+
+const primaryGroups = [
+  ["orders", "orderSum"],
+  [RNP_OZON_ROI, RNP_OZON_ACCRUALS, RNP_OZON_SALES_PRICE, RNP_OZON_TAX, RNP_OZON_PROFIT],
+  ["priceBefore", "priceAfter", "priceDisc"],
+  ["internal", "drr", "adViews", "adClicks", "adCtr"],
+  RNP_STOCK_METRICS,
+];
+const promotion = ["bloggers", "vykupy", "razdachi", "stars", "wibes"];
+export const RNP_AUTOMATIC_ROWS = [
+  ...primaryGroups.flat(), "roiForecast", "logistics", "rating", "redemptionForecast", "sales",
+];
+const definitions = [
+  ...primaryGroups.map(group => group[0] === RNP_OZON_ROI ? [...group, "sales"] : group),
+  ["roiForecast", "logistics", "redemptionForecast"],
+  [...promotion, "rating"],
+];
+const defaultRows = [...RNP_AUTOMATIC_ROWS, ...promotion];
+
+export function normalizeRnpRowSettings(saved, legacyRows) {
+  const legacy = Array.isArray(legacyRows) ? [...new Set(legacyRows.filter(id => id !== "promo"))] : null;
+  const usesLegacyDefaults = legacy && legacy.length === RNP_AUTOMATIC_ROWS.length &&
+    RNP_AUTOMATIC_ROWS.every(id => legacy.includes(id));
+  const list = (value, fallback = []) => Array.isArray(value)
+    ? [...new Set(value.filter(id => typeof id === "string" && id !== "promo"))] : fallback;
+  return {
+    visible: list(saved?.visible, !legacy || usesLegacyDefaults ? [...defaultRows] : legacy),
+    hiddenGroups: list(saved?.hiddenGroups),
+    order: list(saved?.order),
+    expanded: list(saved?.expanded),
+  };
+}
+
+export function getRnpMetricGroups(tasks, order) {
+  const remaining = new Map(tasks.map(task => [task.id, task]));
+  const groups = [];
+  for (const [id, ...children] of definitions) {
+    // На площадках без фактического ROI «Выкупы» доступны отдельной строкой.
+    const header = remaining.get(id);
+    if (!header) continue;
+    const members = [header, ...children.map(key => remaining.get(key)).filter(Boolean)];
+    for (const task of members) remaining.delete(task.id);
+    groups.push({id, label:header.label, tasks:members});
+  }
+  for (const task of remaining.values()) groups.push({id:task.id,label:task.label,tasks:[task]});
+  const ranks = new Map(order.map((id,index) => [id,index]));
+  return groups.sort((a,b) => (ranks.get(a.id) ?? order.length) - (ranks.get(b.id) ?? order.length));
+}
+
+export function getVisibleRnpGroups(groups, settings) {
+  const visible = new Set(settings.visible), hidden = new Set(settings.hiddenGroups);
+  return groups.flatMap(group => {
+    if (hidden.has(group.id)) return [];
+    const tasks = group.tasks.filter(task => visible.has(task.id));
+    return tasks.length ? [{...group,tasks}] : [];
+  });
+}
+
+export function moveRnpMetricGroup(groups, id, step) {
+  const order = groups.map(group => group.id);
+  const index = order.indexOf(id);
+  const next = index + step;
+  if (index >= 0 && next >= 0 && next < order.length) {
+    [order[index],order[next]] = [order[next],order[index]];
+  }
+  return order;
+}

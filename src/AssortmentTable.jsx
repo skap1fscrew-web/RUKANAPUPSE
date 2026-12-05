@@ -1,6 +1,8 @@
 import RnpTableScroll from './RnpTableScroll';
 import RnpMarketplaceSwitch from './RnpMarketplaceSwitch';
 import RnpProductGroups from './RnpProductGroups';
+import RnpRowSettings from './RnpRowSettings';
+import {RNP_AUTOMATIC_ROWS,RNP_STOCK_METRICS,RNP_OZON_ACCRUALS,RNP_OZON_SALES_PRICE,RNP_OZON_TAX,RNP_OZON_PROFIT,RNP_OZON_ROI,getRnpMetricGroups,getVisibleRnpGroups,normalizeRnpRowSettings} from './lib/rnpRowSettings';
 import {RnpOzonAccrualCell,RnpOzonAccrualPopover,RnpOzonProfit,RnpOzonSalesPrice,RnpOzonTaxCell,rnpOzonAccrualItem,useOzonRnpAccruals} from './RnpOzonAccruals';
 import TaxSettings from './TaxSettings';
 import {groupMetrics, makeRnpGroups, RNP_ABC_PREFIX, rnpAbcKey, shiftRnpDay, unchangedPriceDays, validCustomGroup} from './lib/rnpGroups';
@@ -10272,25 +10274,6 @@ function SummaryTab({ project, ozAccount, products = [], wbOrders = {}, way = nu
   );
 }
 
-const RNP_STOCK_METRICS = ["totalStock", "stock", "ownStock", "inventoryCost"];
-const RNP_OZON_ACCRUALS = "ozonAccruals";
-const RNP_OZON_SALES_PRICE = "ozonSalesPrice";
-const RNP_OZON_TAX = "ozonTax";
-const RNP_OZON_PROFIT = "ozonProfit";
-const RNP_OZON_ROI = "ozonRoi";
-const RNP_METRIC_GROUPS = [
-  ["orders", "orderSum"],
-  [RNP_OZON_ROI, RNP_OZON_ACCRUALS, RNP_OZON_SALES_PRICE, RNP_OZON_TAX, RNP_OZON_PROFIT],
-  ["priceBefore", "priceAfter", "priceDisc"],
-  ["internal", "drr", "adViews", "adClicks", "adCtr"],
-  RNP_STOCK_METRICS,
-];
-const RNP_GROUPED_METRICS = new Set(RNP_METRIC_GROUPS.flat());
-const RNP_OV_DEFAULT_ROWS = [
-  ...RNP_GROUPED_METRICS,
-  "roiForecast", "logistics", "rating", "redemptionForecast", "sales",
-];
-
 function loadRnpOverviewRows() {
   const saved = lsGet("rnp.ovRows.v12", null);
   if (Array.isArray(saved)) return [...new Set(saved)];
@@ -10304,9 +10287,27 @@ function loadRnpOverviewRows() {
   if (Array.isArray(previousAccruals)) return [...new Set([...previousAccruals,RNP_OZON_SALES_PRICE,RNP_OZON_TAX,RNP_OZON_PROFIT,RNP_OZON_ROI])];
   const previousGrouped = lsGet("rnp.ovRows.v7", null);
   if (Array.isArray(previousGrouped)) return [...new Set([...previousGrouped,RNP_OZON_ACCRUALS,RNP_OZON_SALES_PRICE,RNP_OZON_TAX,RNP_OZON_PROFIT,RNP_OZON_ROI])];
-  const previous = lsGet("rnp.ovRows.v6", [...lsGet("rnp.ovRows.v5", [...lsGet("rnp.ovRows.v4", [...lsGet("rnp.ovRows.v3", [...lsGet("rnp.ovRows.v2", [...lsGet("rnp.ovRows", RNP_OV_DEFAULT_ROWS), "stock"]), "ownStock"]), "logistics"]), "redemptionForecast"]), "inventoryCost"]);
+  const previous = lsGet("rnp.ovRows.v6", [...lsGet("rnp.ovRows.v5", [...lsGet("rnp.ovRows.v4", [...lsGet("rnp.ovRows.v3", [...lsGet("rnp.ovRows.v2", [...lsGet("rnp.ovRows", RNP_AUTOMATIC_ROWS), "stock"]), "ownStock"]), "logistics"]), "redemptionForecast"]), "inventoryCost"]);
   const withTotal = RNP_STOCK_METRICS.some(id => previous.includes(id)) ? [...previous, "totalStock"] : previous;
   return [...new Set([...withTotal,RNP_OZON_ACCRUALS,RNP_OZON_SALES_PRICE,RNP_OZON_TAX,RNP_OZON_PROFIT,RNP_OZON_ROI])];
+}
+
+const RNP_ROW_SETTINGS_EVENT = "allplugs:rnp-row-settings";
+
+function readRnpRowSettings(key) {
+  const saved = lsGet(key, null);
+  if (saved) return normalizeRnpRowSettings(saved);
+  const legacy = loadRnpOverviewRows();
+  for (const [flag, ids] of [
+    ["roiForecastRowAdded", ["roiForecast"]],
+    ["ratingRowAdded", ["rating"]],
+    ["buyerPriceRowAdded", ["priceAfter"]],
+    ["marketDiscountRowAdded", ["priceDisc"]],
+    ["adFunnelRowsAdded", ["adViews", "adClicks", "adCtr"]],
+  ]) {
+    if (!lsGet("rnp." + flag, false)) legacy.push(...ids);
+  }
+  return normalizeRnpRowSettings(null, legacy);
 }
 
 function RnpProductImage({ src, onOpen }) {
@@ -10338,12 +10339,36 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const [endOff, setEndOff] = useState(0); // сдвиг конца периода от сегодня, дней
   const [fundColumns, setFundColumns] = useState(() => ({droprise: lsGet("droprise:rnp.showFund", false), melori: lsGet("melori:rnp.showFund", true)}));
   const showFund = marketplace === "ym" ? false : fundColumns[project] ?? true;
-  const [rows, setRows] = useState(loadRnpOverviewRows);
+  const rowSettingsKey = `${project}:${marketplace}:rnp.rowSettings.v1`;
+  const [savedRowSettings, setSavedRowSettings] = useState({});
+  const rowSettings = useMemo(() => savedRowSettings[rowSettingsKey] ?? readRnpRowSettings(rowSettingsKey),
+    [savedRowSettings, rowSettingsKey]);
+  useEffect(() => {
+    const sync = event => {
+      if (event.detail.key !== rowSettingsKey) return;
+      setSavedRowSettings(previous => ({...previous,[rowSettingsKey]:event.detail.settings}));
+    };
+    const syncTab = event => {
+      if (event.key !== rowSettingsKey) return;
+      setSavedRowSettings(previous => ({...previous,[rowSettingsKey]:readRnpRowSettings(rowSettingsKey)}));
+    };
+    window.addEventListener(RNP_ROW_SETTINGS_EVENT, sync);
+    window.addEventListener("storage", syncTab);
+    return () => {
+      window.removeEventListener(RNP_ROW_SETTINGS_EVENT, sync);
+      window.removeEventListener("storage", syncTab);
+    };
+  }, [rowSettingsKey]);
+  const changeRowSettings = update => {
+    const settings = update(rowSettings);
+    setSavedRowSettings(previous => ({...previous,[rowSettingsKey]:settings}));
+    lsSet(rowSettingsKey, settings);
+    window.dispatchEvent(new CustomEvent(RNP_ROW_SETTINGS_EVENT, {detail:{key:rowSettingsKey,settings}}));
+  };
   const [accrualSelection,setAccrualSelection] = useState(null);
   const closeAccrual = useCallback(() => setAccrualSelection(null),[]);
   const accrualPopupId = useId();
   const [metricExpansion, setMetricExpansion] = useState({});
-  const [otherMetricsOpen, setOtherMetricsOpen] = useState(false);
   const [marketAvailability,setMarketAvailability]=useState({});
   const [saleFilters,setSaleFilters]=useState({});
   const [groupsOpen, setGroupsOpen] = useState(() => !singleProduct && lsGet("rnp.groupsOpen", !window.matchMedia("(max-width: 900px)").matches));
@@ -10379,7 +10404,9 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   },[project]);
   const [st, setSt] = useState("");
   const [pur, setPur] = useState(""); // фильтр по закупке (партии)
-  const [rowsOpen, setRowsOpen] = useState(false);
+  const [rowsAnchor, setRowsAnchor] = useState(null);
+  const rowPanelId = useId();
+  const closeRowPanel = useCallback(() => setRowsAnchor(null), []);
   const [searchOpen, setSearchOpen] = useState(false);
   const [focusId, setFocusId] = useState(null); // фокус на одном товаре: остальные размыты
   const [abcMenu, setAbcMenu] = useState(null);
@@ -10390,14 +10417,14 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   // длинный статус из нескольких слов: первое слово целиком, остальные — первыми буквами («Образцы п. р.»)
   const shortStatus = (name) => { const w = String(name || "").trim().split(/\s+/); return w.length > 1 && String(name).length > 12 ? w[0] + " " + w.slice(1).map((x) => x[0] + ".").join(" ") : name; };
   const [q, setQ] = useState("");
-  useEffect(() => { lsSet("rnp.ovRows", rows); lsSet("rnp.ovRows.v2", rows); lsSet("rnp.ovRows.v3", rows); lsSet("rnp.ovRows.v4", rows); lsSet("rnp.ovRows.v5", rows); lsSet("rnp.ovRows.v6", rows); lsSet("rnp.ovRows.v7", rows); lsSet("rnp.ovRows.v8", rows); lsSet("rnp.ovRows.v9", rows); lsSet("rnp.ovRows.v10", rows); lsSet("rnp.ovRows.v11", rows); lsSet("rnp.ovRows.v12", rows); }, [rows]);
   const end = new Date(); end.setHours(0, 0, 0, 0); end.setDate(end.getDate() + endOff);
   const start = new Date(end); start.setDate(start.getDate() - (SPAN - 1));
   const dayList = buildDays(iso(start), SPAN);
-  const showOzonAccruals = marketplace === "ozon" && rows.includes(RNP_OZON_ACCRUALS);
-  const showOzonSalesPrice = marketplace === "ozon" && rows.includes(RNP_OZON_SALES_PRICE);
-  const showOzonTax = marketplace === "ozon" && rows.includes(RNP_OZON_TAX);
-  const showOzonProfit = marketplace === "ozon" && (rows.includes(RNP_OZON_PROFIT) || rows.includes(RNP_OZON_ROI));
+  const showOzonMetric = id => marketplace === "ozon" && !rowSettings.hiddenGroups.includes(RNP_OZON_ROI) && rowSettings.visible.includes(id);
+  const showOzonAccruals = showOzonMetric(RNP_OZON_ACCRUALS);
+  const showOzonSalesPrice = showOzonMetric(RNP_OZON_SALES_PRICE);
+  const showOzonTax = showOzonMetric(RNP_OZON_TAX);
+  const showOzonProfit = showOzonMetric(RNP_OZON_PROFIT) || showOzonMetric(RNP_OZON_ROI);
   const accrualScope = showOzonAccruals || showOzonTax ? `${project}:${iso(start)}:${iso(end)}:${showOzonAccruals}:${showOzonTax}` : null;
   const accrualHistory = useOzonRnpAccruals(showOzonAccruals || showOzonSalesPrice || showOzonTax || showOzonProfit,project,iso(start),iso(end),showOzonProfit);
   useEffect(closeAccrual,[accrualScope,closeAccrual]);
@@ -10535,40 +10562,35 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
     { id: "adCtr", label: "CTR", kind: "adFunnel" },
     ...RNP_TASKS.filter(task => task.id !== "promo"),
   ];
-  availableTasks.sort((a, b) => {
-    const rank = (id) => { const index = RNP_OV_DEFAULT_ROWS.indexOf(id); return index < 0 ? RNP_OV_DEFAULT_ROWS.length : index; };
-    return rank(a.id) - rank(b.id);
-  });
-  const selectedRows = rows;
-  useEffect(()=>{if(!lsGet("rnp.roiForecastRowAdded",false)){setRows(previous=>previous.includes("roiForecast")?previous:[...previous,"roiForecast"]);lsSet("rnp.roiForecastRowAdded",true);}},[]);
-  useEffect(()=>{if(!lsGet("rnp.ratingRowAdded",false)){setRows(previous=>previous.includes("rating")?previous:[...previous,"rating"]);lsSet("rnp.ratingRowAdded",true);}},[]);
-  useEffect(()=>{if(!lsGet("rnp.buyerPriceRowAdded",false)){setRows(previous=>previous.includes("priceAfter")?previous:[...previous,"priceAfter"]);lsSet("rnp.buyerPriceRowAdded",true);}},[]);
-  useEffect(()=>{if(!lsGet("rnp.marketDiscountRowAdded",false)){setRows(previous=>previous.includes("priceDisc")?previous:[...previous,"priceDisc"]);lsSet("rnp.marketDiscountRowAdded",true);}},[]);
-  useEffect(()=>{if(!lsGet("rnp.adFunnelRowsAdded",false)){setRows(previous=>[...previous,...["adViews","adClicks","adCtr"].filter(id=>!previous.includes(id))]);lsSet("rnp.adFunnelRowsAdded",true);}},[]);
-  const changeRows = setRows;
-  const shownTasks = availableTasks.filter((t) => selectedRows.includes(t.id));
-  const selectedTasks = new Map(shownTasks.map(task => [task.id, task]));
-  const metricGroups = RNP_METRIC_GROUPS.map(([id, ...children]) => ({
-    id,
-    tasks: [id, ...children].map(metric => selectedTasks.get(metric)).filter(Boolean),
-  })).filter(group => group.tasks.length);
-  const otherTasks = shownTasks.filter(task => !RNP_GROUPED_METRICS.has(task.id));
+  const metricGroups = getRnpMetricGroups(availableTasks, rowSettings.order);
+  const shownGroups = getVisibleRnpGroups(metricGroups, rowSettings);
+  const changeDefaultExpansion = (id, expanded) => {
+    const key = `${groupScope}:${id}`;
+    setMetricExpansion(previous => {
+      const next = {...previous};
+      delete next[key];
+      return next;
+    });
+    changeRowSettings(previous => ({
+      ...previous,
+      expanded: expanded ? [...new Set([...previous.expanded,id])] : previous.expanded.filter(item => item !== id),
+    }));
+    closeAccrual();
+  };
   const productMetricRows = productId => {
-    const grouped = metricGroups.flatMap(({ id, tasks: [first, ...details] }) => {
-      const key = `${project}:${productId}:${id}`;
-      const expanded = metricExpansion[key] ?? false;
+    return shownGroups.flatMap(({ id, tasks: [first, ...details] }) => {
+      const key = `${groupScope}:${id}`;
+      const expanded = metricExpansion[key]?.[productId] ?? rowSettings.expanded.includes(id);
       const toggle = details.length ? () => {
         if (expanded && accrualSelection?.productId === productId &&
           details.some(task => task.id === accrualSelection.metric)) closeAccrual();
-        setMetricExpansion(previous => ({...previous, [key]: !previous[key]}));
+        setMetricExpansion(previous => ({...previous,[key]:{...previous[key],[productId]:!expanded}}));
       } : undefined;
       return [
         { task: first, groupStart: true, toggle, expanded },
         ...(expanded ? details.map(task => ({task, detail:true})) : []),
       ];
     });
-    const others = otherMetricsOpen ? otherTasks.map((task, index) => ({task, groupStart:index === 0})) : [];
-    return grouped.concat(others);
   };
   const filteredProducts = (products || []).filter((p) => p && !p.deletedAt && (singleProduct || marketplace !== "wb" || p.rnp))
     .filter((p) => singleProduct || saleFilter === "all" || saleState(p) === saleFilter)
@@ -10727,36 +10749,19 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
           <button onClick={() => setSearchOpen(true)} title="Поиск по товару" className="inline-flex h-[28.8px] w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200"><Search size={15} /></button>
         ))}
         {!singleProduct && !groupsOpen && <button type="button" aria-expanded={false} onClick={toggleGroups} className="inline-flex h-[28.8px] shrink-0 items-center gap-1.5 rounded-lg bg-[#EDF0F4] px-2.5 font-semibold text-[#636877] hover:bg-[#E0E3EA]"><PanelRightOpen size={15}/> Группы</button>}
-        {otherTasks.length > 0 && (
-          <button type="button" aria-expanded={otherMetricsOpen} onClick={() => setOtherMetricsOpen(open => !open)}
-            className={"inline-flex h-[28.8px] items-center gap-1 rounded-lg border border-[#E0E3EA] px-2.5 font-semibold text-[#636877] hover:bg-neutral-50" + (onClose ? " ml-auto" : "")}>
-            Остальные
-            {otherMetricsOpen ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
+        <div className={"flex items-center gap-2" + (onClose ? " ml-auto" : "")}>
+          <button type="button" onClick={event => setRowsAnchor(rowsAnchor ? null : event.currentTarget)}
+            title="Настройки строк РНП" aria-label="Настройки строк РНП" aria-expanded={!!rowsAnchor} aria-controls={rowsAnchor ? rowPanelId : undefined}
+            className={"flex h-[28.8px] w-8 items-center justify-center rounded-lg transition " + (rowsAnchor ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200")}>
+            <Settings2 size={15} aria-hidden="true" />
           </button>
-        )}
-        <div className={"relative flex items-center gap-2" + (onClose && !otherTasks.length ? " ml-auto" : "")}>
-          <button onClick={() => setRowsOpen((o) => !o)} title="Настройка строк РНП" className={"flex h-[28.8px] w-8 items-center justify-center rounded-lg transition " + (rowsOpen ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200")}>
-            <Settings2 size={15} />
-          </button>
-          {rowsOpen && (<><div className="fixed inset-0 z-40" onClick={() => setRowsOpen(false)} />
-            <div className="absolute right-0 top-full z-50 mt-1.5 w-[250px] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xl">
-              <div className="flex items-center gap-2 border-b border-neutral-100 px-3.5 py-2.5"><span className="text-[13px] font-bold text-neutral-800">Строки РНП</span><span className="rounded-full bg-neutral-100 px-1.5 text-[10px] font-bold text-neutral-500">{selectedRows.filter((id) => availableTasks.some((t) => t.id === id)).length}</span><button onClick={() => setRowsOpen(false)} className="ml-auto rounded-md p-0.5 text-neutral-400 hover:bg-neutral-100"><X size={14} /></button></div>
-              {marketplace!=="ym"&&<div className="border-b border-neutral-100 px-3 py-2">
-                <div className="mb-1 text-xs font-semibold text-[#636877]">Столбцы</div>
-                <button onClick={() => { const next = !showFund; setFundColumns(v => ({...v, [project]: next})); lsSet(project + ":rnp.showFund", next); }} className="flex w-full items-center justify-between py-1 text-xs font-semibold" aria-pressed={showFund}>
-                  Фонд<span className="relative h-[18px] w-[32px] rounded-full" style={{background: showFund ? "#16a34a" : "#d4d4d8"}}><span className="absolute top-0.5 h-[14px] w-[14px] rounded-full bg-white" style={{left: showFund ? 16 : 2}} /></span>
-                </button>
-              </div>}
-              <label className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-[#636877]">Прогноз выкупа<select aria-label="Период прогноза выкупа" value={redemptionWindow} onChange={(e) => setRedemptionWindow(Number(e.target.value))} className="rounded-md border-0 bg-[#EDF0F4] px-2 py-1"><option value={7}>7 дней</option><option value={28}>28 дней</option></select></label>
-              <div className="max-h-[340px] overflow-auto p-1.5">
-                {availableTasks.map((t) => { const on = selectedRows.includes(t.id); return (
-                  <button key={t.id} onClick={() => changeRows((r) => on ? r.filter((x) => x !== t.id) : [...r, t.id])} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-neutral-50">
-                    <span className={"flex-1 text-[12.5px] font-semibold " + (on ? "text-neutral-800" : "text-neutral-400")}>{t.label}</span>
-                    <span className="relative h-[18px] w-[32px] shrink-0 rounded-full transition" style={{ background: on ? "#16a34a" : "#d4d4d8" }}><span className="absolute top-0.5 h-[14px] w-[14px] rounded-full bg-white shadow transition-all" style={{ left: on ? 16 : 2 }} /></span>
-                  </button>
-                ); })}
-              </div>
-            </div></>)}
+          {rowsAnchor && <RnpRowSettings id={rowPanelId} anchor={rowsAnchor} marketplace={marketplace} marketplaceLabel={marketplaceLabel}
+            groups={metricGroups} settings={rowSettings} onChange={changeRowSettings} onChangeDefault={changeDefaultExpansion}
+            onClose={closeRowPanel} showFund={showFund} onToggleFund={() => {
+              const next = !showFund;
+              setFundColumns(previous => ({...previous,[project]:next}));
+              lsSet(project + ":rnp.showFund", next);
+            }} redemptionWindow={redemptionWindow} onWindowChange={setRedemptionWindow} />}
           {onClose && (
             <button type="button" autoFocus aria-label="Закрыть РНП товара" onClick={onClose}
               className="flex h-[28.8px] w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877] transition hover:bg-[#E0E3EA]">
@@ -10852,10 +10857,18 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                       return soldUnits > 0 ? `Средняя логистика за период: ${Math.round(expenseCents / 100 / soldUnits)} ₽ (${soldUnits} продано)` : "Нет данных для расчёта логистики на продажу";
                     } const values = dayList.map(d => marketplace === "ym" ? ymDay(d.key)?.forecast?.[p.code]?.percent : marketplace === "wb" ? wbDay(d.key)?.forecast?.items?.[p.wb]?.percent : redemption.scope === redemptionScope ? redemption.days?.[d.key]?.items?.[p.code]?.percent : null).filter(v=>v!=null).map(Number).filter(v => Number.isFinite(v) && v >= 0); return values.length ? `Средний прогноз выкупа за период: ${Math.round(values.reduce((a, b) => a + b, 0) / values.length)}% (${values.length} дн.)` : "Нет прогноза выкупа за период"; })() : undefined} style={{ ...stk(metricsLeft, W_L, "#fff", 2), padding: 0, fontWeight: 400, color: "#1E2023", fontSize: 12, whiteSpace: "nowrap", borderRight: "1px solid #E0E3EA", borderBottom: "1px solid #E0E3EA" }}>
                       {toggle ? (
-                        <button type="button" aria-expanded={expanded} onClick={toggle} className="flex h-full min-h-[26px] w-full items-center gap-1 px-2 text-left font-medium hover:bg-neutral-50">
-                          {expanded ? <ChevronDown size={11} className="shrink-0 text-[#636877]" aria-hidden="true" /> : <ChevronRight size={11} className="shrink-0 text-[#636877]" aria-hidden="true" />}
-                          {t.label}
-                        </button>
+                        <div className="flex min-h-[26px] items-stretch">
+                          <button type="button" aria-expanded={expanded} onClick={toggle} className="flex min-w-0 flex-1 items-center gap-1 px-2 text-left font-medium hover:bg-neutral-50">
+                            {expanded ? <ChevronDown size={11} className="shrink-0 text-[#636877]" aria-hidden="true" /> : <ChevronRight size={11} className="shrink-0 text-[#636877]" aria-hidden="true" />}
+                            <span className="truncate">{t.label}</span>
+                          </button>
+                          {(t.kind === "twoRow" || t.kind === "rangeTask") && onOpenDB && (
+                            <button type="button" onClick={() => onOpenDB(p.id,t)} aria-label={"Все записи · " + t.label}
+                              title={"Все записи · " + t.label} className="flex w-7 shrink-0 items-center justify-center text-[#636877] hover:bg-neutral-50">
+                              <ListIcon size={13} aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
                       ) : t && ((t.kind === "twoRow" || t.kind === "rangeTask")
                         ? <button onClick={() => onOpenDB && onOpenDB(p.id, t)} title="Все записи по строке" className="h-full w-full px-3 text-left font-normal hover:bg-neutral-50 hover:text-neutral-900">{t.label}</button>
                         : <span className={"px-2.5" + (detail ? " pl-[23px]" : "")}>{t.label}</span>)}
@@ -10891,7 +10904,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                         const title = `Наш склад: ${ownText}. Склады ${marketplaceLabel}: ${marketText}.${uncertain ? " Остаток предварительный." : ""}${uncertain && marketplace !== "ym" && market.source ? " " + market.source + "." : ""}`;
                         return <td key={d.key} title={title} data-uncertain={uncertain || undefined} style={{padding:0,height:27,textAlign:"center",fontWeight:600,fontSize:12,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value == null ? "—" : (uncertain ? "≈ " : "") + value.toLocaleString("ru-RU")}</td>;
                       }
-                      if(marketplace==="ym"&&RNP_OV_DEFAULT_ROWS.includes(t.id)&&t.id!=="inventoryCost"){
+                      if(marketplace==="ym"&&RNP_AUTOMATIC_ROWS.includes(t.id)&&t.id!=="inventoryCost"){
                         const day=ymDay(d.key),item=day?.items?.[p.code],known=day?.complete;let value=null,uncertain=false,title="",percent=["priceDisc","drr","roiForecast","adCtr","redemptionForecast"].includes(t.id),approx=false;
                         if(["orders","orderSum","priceBefore","priceAfter","priceDisc","sales"].includes(t.id)){
                           value=!known?null:t.id==="orders"?(item?.orders||0):t.id==="orderSum"?(item?item.orderSum:0):t.id==="priceBefore"?item?.priceBefore:t.id==="priceAfter"?item?.priceAfter:t.id==="priceDisc"?item?.discount:(item?.sales||0);
@@ -11017,7 +11030,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                       // записи (блогеры, раздачи, выкупы, Wibes) и диапазоны (баллы, А/Б) — то же окно, что в карточке
                       const open = () => (t.kind === "rangeTask" ? (onOpenDB && onOpenDB(p.id, t)) : (onOpenPopup && onOpenPopup(p.id, t, d.key)));
                       return <td key={d.key} onClick={open} title={t.label + (arr.length ? " · записей: " + arr.length : "") + " — клик: открыть записи"} className="group cursor-pointer" style={base}>{cellTxt(t, v)}{!v && <span className="text-[13px] font-bold text-neutral-300 opacity-0 transition group-hover:opacity-100">+</span>}</td>;
-                    }) : <td colSpan={dayList.length} style={{ borderBottom: "1px solid #E0E3EA", color: "#a3a3a3", padding: "0 12px" }}>{otherTasks.length ? "Откройте «Остальные», чтобы увидеть выбранные строки" : "Включите строки РНП выше"}</td>}
+                    }) : <td colSpan={dayList.length} style={{ borderBottom: "1px solid #E0E3EA", color: "#a3a3a3", padding: "0 12px" }}>Включите строки в настройках РНП</td>}
                   </tr>
                 ));
               })}
