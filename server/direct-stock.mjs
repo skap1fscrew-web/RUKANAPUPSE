@@ -41,6 +41,10 @@ export function startYandexStock(pool,{clock=()=>new Date(),collector=collectYan
   }catch(error){
    const code=clock().getTime()>=deadline?'YM_DAY_ENDED':/^YM_[A-Z_\d]+$/.test(error.message)?error.message:'COLLECTION_FAILED';
    logger.error('yandex_stock_failed',{day,code});
+   try{
+    await pool.query(`insert into droprise_settings(key,value) values('directYmStockFailure',$1::jsonb)
+     on conflict(key) do update set value=excluded.value`,[JSON.stringify({day,code})]);
+   }catch{logger.error('yandex_stock_failure_record_failed',{day});}
   }finally{running=false;}
  };
  void tick();

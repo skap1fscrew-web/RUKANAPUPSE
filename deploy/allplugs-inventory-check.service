@@ -1,0 +1,16 @@
+[Unit]
+Description=Check AllPlugs inventory close and notify the owner
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+StartLimitIntervalSec=3600
+StartLimitBurst=10
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/allplugs/server
+EnvironmentFile=/etc/allplugs/inventory-check.env
+ExecStart=/usr/bin/docker compose -f compose.yaml -f compose.proxy.yaml -f compose.timeweb.yaml run --rm --no-deps -T -e INVENTORY_ALERT_PROFILE_ID app node /app/server/scripts/check-inventory-night.mjs
+TimeoutStartSec=90
+Restart=on-failure
+RestartSec=5min

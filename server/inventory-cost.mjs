@@ -140,9 +140,14 @@ export async function runInventoryClosingDay(pool,day,{logger=console,capture=ca
  const handle=async(name,project,job)=>{
   try {return await job();}
   catch(error){
-   const code=/^[A-Z_\d]+$/.test(error.message)?error.message:'FAILED';
+   const code=error.name==='TimeoutError'?'MS_TIMEOUT':/^[A-Z_\d]+$/.test(error.message)?error.message:'FAILED';
    if(code==='DIRECT_STOCK_SNAPSHOT_MISSING')logger.warn(name,{project,day,code});
    else logger.error(name,{project,day,code});
+   const stateKey={inventory_cost_failed:'inventoryCostFailure',own_stock_history_failed:'ownStockFailure'}[name];
+   if(stateKey)try{
+    await connection.query(`insert into ${settingsTable(project)}(key,value) values($1,$2::jsonb) on conflict(key) do update set value=excluded.value`,
+     [stateKey,JSON.stringify({day,code})]);
+   }catch{logger.error('inventory_failure_record_failed',{project,day});}
    return null;
   }
  };
