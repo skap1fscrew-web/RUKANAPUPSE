@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { ChevronUp, ListChecks, Minus, Paperclip, Plus, X } from "lucide-react";
+import { ChevronUp, Minus, Paperclip, Plus, X } from "lucide-react";
 import { applyStage, stageOf, STAGES, STAGE_ORDER, uid, withJobHistory } from "./lib/jobState";
 import { stableJson } from "./lib/stableJson";
 
@@ -150,7 +150,7 @@ const PinnedTask = forwardRef(function PinnedTask({ task, cloud, userEmail, serv
         <button ref={tab} type="button" onClick={() => changeExpanded(true)} aria-expanded="false"
           className="pointer-events-auto flex w-60 max-w-full items-center gap-2 rounded-xl bg-[#1E2023] px-3 py-2.5 text-left text-sm font-semibold text-white shadow-lg"
           title={taskTitle}>
-          <ListChecks size={16} className="shrink-0" aria-hidden="true" />
+          <Paperclip size={16} className="shrink-0" aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate">{taskTitle}</span>
           <ChevronUp size={15} className="shrink-0" aria-hidden="true" />
         </button>
