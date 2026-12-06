@@ -23,7 +23,7 @@ export default function ProductCardCalculator({ project, product, preferredMarke
     {selection.opened.map(id => {
       const Calculator = calculators[id];
       return <div key={id} hidden={selection.active !== id}>
-        <Calculator key={product.code} project={project} product={product} embedded
+        <Calculator key={product.id} project={project} product={product} embedded manualOnly
           initialDetails={initialDetails && id === initialMarket} />
       </div>;
     })}

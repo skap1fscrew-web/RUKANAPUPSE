@@ -3,21 +3,27 @@ import {ChevronRight} from 'lucide-react';
 import {yandexEconomics} from './lib/yandexEconomics';
 import CalculatorFrame, {CalculatorField, CalculatorParameters, CalculatorResults, calculatorSourceHint} from './CalculatorFrame';
 const rub=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ru-RU')+' ₽':'—';
-export default function YandexMiniCalculator({project,product,anchor,onClose,embedded=false,initialDetails=false}){
- const[draft,setDraft]=useState(()=>({...product,acquiringYm:product.acquiringYm??'1.6',taxRateYm:product.taxRateYm??product.taxRate??'8',drrYm:product.drrYm??'',ymLogisticsMode:product.ymLogisticsMode??'manual'})),[details,setDetails]=useState(initialDetails);
+export default function YandexMiniCalculator({project,product,anchor,onClose,embedded=false,manualOnly=false,initialDetails=false}){
+ const[draft,setDraft]=useState(()=>manualOnly
+  ? {ymLogisticsMode:'manual'}
+  : {...product,acquiringYm:product.acquiringYm??'1.6',taxRateYm:product.taxRateYm??product.taxRate??'8',drrYm:product.drrYm??'',ymLogisticsMode:product.ymLogisticsMode??'manual'}),[details,setDetails]=useState(initialDetails);
  const latestPrice=useRef(draft.priceYm);latestPrice.current=draft.priceYm;
  const detailsToggle=useRef(null),dirty=useRef(new Set()),detailsId=useId();
- const[context,setContext]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
+ const[context,setContext]=useState(null),[loading,setLoading]=useState(!manualOnly),[error,setError]=useState('');
  const[tariffLoading,setTariffLoading]=useState(false),[tariffError,setTariffError]=useState('');
  const tariff=async(price)=>{if(!(Number(price)>0))return;setTariffLoading(true);setTariffError('');try{const r=await fetch(`/api/yandex-commission?${new URLSearchParams({project,code:product.code,price:String(price)})}`,{credentials:'include'}),d=await r.json();if(!r.ok)throw Error(d.error||'Тариф ЯМ недоступен');if(!dirty.current.has('commissionYm')&&Number(latestPrice.current)===Number(price)){setDraft(p=>({...p,commissionYm:String(d.percent)}));setContext(c=>({...c,commission:{value:d.percent,day:d.updatedAt.slice(0,10)}}));}}catch(e){setTariffError(e.message);}finally{setTariffLoading(false);}};
  const edit=(key,value)=>{dirty.current.add(key);setDraft(previous=>({...previous,[key]:value,...(key==='priceYm'&&!dirty.current.has('commissionYm')?{commissionYm:''}:{})}));};
- useEffect(()=>{const controller=new AbortController();fetch(`/api/yandex-calculator-context?${new URLSearchParams({project,code:product.code})}`,{credentials:'include',signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('Не удалось прочитать РНП ЯМ');return r.json();}).then(data=>{if(controller.signal.aborted)return;setContext(data);setDraft(previous=>{const next={...previous};for(const[key,source]of[['priceYm','price'],['cost','cost'],['sppYm','spp'],['drrYm','drr'],['commissionYm','commission'],['logisticsManualYm','logistics']])if(!dirty.current.has(key)&&data[source]?.value!=null){next[key]=String(Math.round(data[source].value*100)/100);if(key==='logisticsManualYm'&&!dirty.current.has('ymLogisticsMode'))next.ymLogisticsMode='manual';}return next;});}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});return()=>controller.abort();},[project,product.code]);
- useEffect(()=>{if(loading||dirty.current.has('commissionYm')||!(Number(draft.priceYm)>0))return;const timer=setTimeout(()=>void tariff(draft.priceYm),600);return()=>clearTimeout(timer);},[draft.priceYm,loading]);
+ useEffect(()=>{
+  if(manualOnly)return;
+  const controller=new AbortController();fetch(`/api/yandex-calculator-context?${new URLSearchParams({project,code:product.code})}`,{credentials:'include',signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('Не удалось прочитать РНП ЯМ');return r.json();}).then(data=>{if(controller.signal.aborted)return;setContext(data);setDraft(previous=>{const next={...previous};for(const[key,source]of[['priceYm','price'],['cost','cost'],['sppYm','spp'],['drrYm','drr'],['commissionYm','commission'],['logisticsManualYm','logistics']])if(!dirty.current.has(key)&&data[source]?.value!=null){next[key]=String(Math.round(data[source].value*100)/100);if(key==='logisticsManualYm'&&!dirty.current.has('ymLogisticsMode'))next.ymLogisticsMode='manual';}return next;});}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+  return()=>controller.abort();
+ },[project,product.code,manualOnly]);
+ useEffect(()=>{if(manualOnly||loading||dirty.current.has('commissionYm')||!(Number(draft.priceYm)>0))return;const timer=setTimeout(()=>void tariff(draft.priceYm),600);return()=>clearTimeout(timer);},[draft.priceYm,loading,manualOnly]);
  const calc=yandexEconomics(draft),valid=calc.valid&&['priceYm','cost','sppYm','drrYm','commissionYm','acquiringYm','taxRateYm'].every(k=>draft[k]!=null&&String(draft[k]).trim()!==''&&Number.isFinite(Number(String(draft[k]).replace(',','.')))),manual=draft.ymLogisticsMode==='manual';
  const sourceMap={priceYm:'price',cost:'cost',sppYm:'spp',drrYm:'drr',commissionYm:'commission',logisticsManualYm:'logistics'};
  const source=key=>{if(dirty.current.has(key))return 'Вручную';if(loading)return '…';const value=context?.[sourceMap[key]];if(value?.value==null)return 'Из карточки';return value.day?value.day.slice(8,10)+'.'+value.day.slice(5,7)+(value.uncertain?' ≈':''):value.days+'/14';};
  const field=(label,key,unit='%',hint)=>{
-  const caption=sourceMap[key]?source(key):undefined;
+  const caption=!manualOnly&&sourceMap[key]?source(key):undefined;
   const details=[calculatorSourceHint(context,sourceMap[key],caption),hint].filter(Boolean).join(' · ');
   return <CalculatorField key={key} embedded={embedded} label={label} unit={unit} value={draft[key]}
     onChange={value=>edit(key,value)} hint={details||undefined} source={caption}
@@ -26,9 +32,8 @@ export default function YandexMiniCalculator({project,product,anchor,onClose,emb
  return <CalculatorFrame embedded={embedded} title="Калькулятор ЯМ · FBY" label="Калькулятор Яндекс Маркета" product={product} anchor={anchor} onClose={onClose} expanded={details}
   parameters={details&&<CalculatorParameters id={detailsId} embedded={embedded}
    onClose={()=>{setDetails(false);detailsToggle.current?.focus();}}
-   commission={<>
-   <div className="oz-mini-commission-action">{field('Комиссия ЯМ','commissionYm')}<button className="oz-mini-details-toggle" disabled={tariffLoading} onClick={()=>tariff(draft.priceYm)}>{tariffLoading?'Загрузка тарифа…':'Тариф FBY при этой цене'}</button>{tariffError&&<p className="oz-mini-period">{tariffError}</p>}</div>
-   </>}
+   commission={manualOnly?field('Комиссия ЯМ','commissionYm'):
+   <div className="oz-mini-commission-action">{field('Комиссия ЯМ','commissionYm')}<button className="oz-mini-details-toggle" disabled={tariffLoading} onClick={()=>tariff(draft.priceYm)}>{tariffLoading?'Загрузка тарифа…':'Тариф FBY при этой цене'}</button>{tariffError&&<p className="oz-mini-period">{tariffError}</p>}</div>}
    logistics={<>
    <div className="oz-mini-modes">{[['manual','Итоговая'],['calc','По выкупу']].map(([mode,label])=><button key={mode} aria-pressed={(manual?'manual':'calc')===mode} onClick={()=>edit('ymLogisticsMode',mode)}>{label}</button>)}</div>
    {manual?field('Итоговая логистика','logisticsManualYm','₽'):<>{<div className="oz-mini-log-result"><span>5% цены, не более 1 000 ₽</span><b>{rub(calc.baseLogistics)}</b></div>}{field('Последняя миля','lastMileYm','₽')}{field('% выкупа','buybackYm')}</>}
@@ -37,7 +42,7 @@ export default function YandexMiniCalculator({project,product,anchor,onClose,emb
    fees={<>
    {field('Эквайринг','acquiringYm','%','От цены до скидки МП')}{field('Налог','taxRateYm','%','От цены после скидки МП')}
    </>}/>}>
-   {(!embedded||loading||error)&&<div className="oz-mini-period"><span>{loading?"Загрузка РНП ЯМ…":error||"ИП Москвин · ЯМ"}</span>{!embedded&&context?.from&&<span>{context.from.slice(8,10)}.{context.from.slice(5,7)}–{context.to.slice(8,10)}.{context.to.slice(5,7)}</span>}</div>}
+   {!manualOnly&&(!embedded||loading||error)&&<div className="oz-mini-period"><span>{loading?"Загрузка РНП ЯМ…":error||"ИП Москвин · ЯМ"}</span>{!embedded&&context?.from&&<span>{context.from.slice(8,10)}.{context.from.slice(5,7)}–{context.to.slice(8,10)}.{context.to.slice(5,7)}</span>}</div>}
    <div className="oz-mini-overview">
     <div className="oz-mini-inputs">
    <div className="oz-mini-grid">{field('Цена','priceYm','₽')}{field('Себестоимость','cost','₽')}{field('Скидка МП','sppYm')}{field('ДРР','drrYm')}</div>

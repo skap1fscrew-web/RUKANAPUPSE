@@ -7,15 +7,18 @@ const rub=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ru-RU')+' ₽':'�
 const date=day=>day?day.slice(8,10)+'.'+day.slice(5,7):'';
 const inputValue=n=>n==null?'':String(Math.round(n*100)/100);
 
-export default function OzonMiniCalculator({project,product,anchor,onClose,embedded=false,initialDetails=false}) {
- const [draft,setDraft]=useState(()=>({...product,priceOz:'',cost:'',sppOz:'',drrOz:'',logisticsManualOz:'',ozLogisticsMode:'manual'}));
- const [context,setContext]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
+export default function OzonMiniCalculator({project,product,anchor,onClose,embedded=false,manualOnly=false,initialDetails=false}) {
+ const [draft,setDraft]=useState(()=>manualOnly
+  ? {ozLogisticsMode:'manual'}
+  : {...product,priceOz:'',cost:'',sppOz:'',drrOz:'',logisticsManualOz:'',ozLogisticsMode:'manual'});
+ const [context,setContext]=useState(null),[loading,setLoading]=useState(!manualOnly),[error,setError]=useState('');
  const [commission,setCommission]=useState(null),[commissionError,setCommissionError]=useState('');
  const [details,setDetails]=useState(initialDetails);
  const detailsToggle=useRef(null),dirty=useRef(new Set());
  const detailsId=useId();
  const edit=(field,value)=>{dirty.current.add(field);setDraft(previous=>({...previous,[field]:value}));};
  useEffect(()=>{
+  if(manualOnly)return;
   const controller=new AbortController();
   fetch(`/api/ozon-calculator-context?${new URLSearchParams({project,code:product.code})}`,{credentials:'include',signal:controller.signal})
    .then(async r=>{const data=await r.json();if(!r.ok)throw Error(data.error||'Не удалось загрузить историю РНП');return data;})
@@ -32,7 +35,7 @@ export default function OzonMiniCalculator({project,product,anchor,onClose,embed
    .then(data=>{if(controller.signal.aborted)return;setCommission(data);if(data.percent==null)setCommissionError('У вариантов разные комиссии — укажите вручную');else if(!dirty.current.has('commissionOz'))setDraft(previous=>({...previous,commissionOz:String(data.percent)}));})
    .catch(err=>{if(!controller.signal.aborted)setCommissionError(err.message);});
   return()=>controller.abort();
- },[project,product.code]);
+ },[project,product.code,manualOnly]);
  const calc=ozonEconomics(draft),manual=draft.ozLogisticsMode==='manual';
  const period=context?`${date(context.from)}–${date(context.to)}`:'';
  const source=(field,key)=>{
@@ -60,9 +63,9 @@ export default function OzonMiniCalculator({project,product,anchor,onClose,embed
  };
  const field=(label,key,unit='%',autoKey,hint)=>{
   const manualValue=dirty.current.has(key);
-  const description=manualValue?'Введено вручную для расчёта':autoKey?sourceTitle(autoKey):hint;
+  const description=manualValue?'Введено вручную для расчёта':manualOnly?hint:autoKey?sourceTitle(autoKey):hint;
   return <CalculatorField key={key} embedded={embedded} label={label} unit={unit} value={draft[key]}
-    onChange={value=>edit(key,value)} hint={description} source={autoKey?source(key,autoKey):undefined}
+    onChange={value=>edit(key,value)} hint={description} source={autoKey&&!manualOnly?source(key,autoKey):undefined}
     estimated={autoKey==='cost'&&context?.cost?.uncertain&&!manualValue}/>;
  };
  const tariffNote=commission? `Тариф Ozon · ${commission.percent??'—'}%` : 'Загружаем тариф Ozon…';
@@ -72,8 +75,8 @@ export default function OzonMiniCalculator({project,product,anchor,onClose,embed
   parameters={details&&<CalculatorParameters id={detailsId} embedded={embedded}
    onClose={()=>{setDetails(false);detailsToggle.current?.focus();}}
    commission={<>
-   {field('Комиссия FBO','commissionOz','%',null,commissionError||tariffNote)}
-   {(!embedded||commissionError)&&<div className="oz-mini-note">{commissionError||tariffNote}</div>}
+   {field('Комиссия FBO','commissionOz','%',null,manualOnly?undefined:commissionError||tariffNote)}
+   {!manualOnly&&(!embedded||commissionError)&&<div className="oz-mini-note">{commissionError||tariffNote}</div>}
    </>}
    logistics={<>
    <div className="oz-mini-modes">{[['manual','Итоговая'],['calc','По выкупу']].map(([mode,label])=><button key={mode} aria-pressed={draft.ozLogisticsMode===mode} onClick={()=>edit('ozLogisticsMode',mode)}>{label}</button>)}</div>
@@ -87,14 +90,14 @@ export default function OzonMiniCalculator({project,product,anchor,onClose,embed
    {field('Звёздные товары','starsOz','%',null,'От цены до СПП')}
    {field('Упаковка','packagingOz','₽')}
    </>}/>}>
-   {(!embedded||loading||error)&&<div className="oz-mini-period" title={loading?'Загружаем данные РНП':error||`Средние за ${period}, без текущего дня. Последние даты цены и себестоимости указаны у полей.`}><span>{loading?'Загрузка данных РНП…':error||'Авто из РНП'}</span>{!loading&&!error&&<span>{period}</span>}</div>}
+   {!manualOnly&&(!embedded||loading||error)&&<div className="oz-mini-period" title={loading?'Загружаем данные РНП':error||`Средние за ${period}, без текущего дня. Последние даты цены и себестоимости указаны у полей.`}><span>{loading?'Загрузка данных РНП…':error||'Авто из РНП'}</span>{!loading&&!error&&<span>{period}</span>}</div>}
    <div className="oz-mini-overview">
     <div className="oz-mini-inputs">
    <div className="oz-mini-grid">
     {field('Цена','priceOz','₽','price')}{field('Себестоимость','cost','₽','cost')}
     {field('СПП','sppOz','%','spp')}{field('ДРР','drrOz','%','drr')}
    </div>
-   <div className="oz-mini-after"><span>После СПП</span><output>{String(draft.sppOz).trim()?rub(calc.afterSpp):'—'}</output></div>
+   <div className="oz-mini-after"><span>После СПП</span><output>{String(draft.sppOz??'').trim()?rub(calc.afterSpp):'—'}</output></div>
     </div>
     <CalculatorResults calc={calc} valid={valid} />
    </div>

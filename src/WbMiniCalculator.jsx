@@ -3,17 +3,21 @@ import {ChevronRight} from 'lucide-react';
 import {wbEconomics} from './lib/wbEconomics';
 import CalculatorFrame, {CalculatorField, CalculatorParameters, CalculatorResults, calculatorSourceHint} from './CalculatorFrame';
 const rub=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ru-RU')+' ₽':'—';
-export default function WbMiniCalculator({project,product,anchor,onClose,embedded=false,initialDetails=false}){
- const[draft,setDraft]=useState(()=>({...product})),[details,setDetails]=useState(initialDetails);
+export default function WbMiniCalculator({project,product,anchor,onClose,embedded=false,manualOnly=false,initialDetails=false}){
+ const[draft,setDraft]=useState(()=>manualOnly?{wbLogisticsMode:'manual'}:{...product}),[details,setDetails]=useState(initialDetails);
  const detailsToggle=useRef(null),dirty=useRef(new Set()),detailsId=useId();
- const[context,setContext]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
+ const[context,setContext]=useState(null),[loading,setLoading]=useState(!manualOnly),[error,setError]=useState('');
  const edit=(key,value)=>{dirty.current.add(key);setDraft(previous=>({...previous,[key]:value}));};
- useEffect(()=>{const controller=new AbortController();fetch(`/api/wb-calculator-context?${new URLSearchParams({project,code:product.code})}`,{credentials:'include',signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('Не удалось прочитать РНП WB');return r.json();}).then(data=>{if(controller.signal.aborted)return;setContext(data);setDraft(previous=>{const next={...previous};for(const[key,source]of[['price','price'],['cost','cost'],['spp','spp'],['drr','drr'],['commission','commission'],['logisticsManualWb','logistics']])if(!dirty.current.has(key)&&data[source]?.value!=null){next[key]=String(Math.round(data[source].value*100)/100);if(key==='logisticsManualWb'&&!dirty.current.has('wbLogisticsMode'))next.wbLogisticsMode='manual';}return next;});}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});return()=>controller.abort();},[project,product.code]);
+ useEffect(()=>{
+  if(manualOnly)return;
+  const controller=new AbortController();fetch(`/api/wb-calculator-context?${new URLSearchParams({project,code:product.code})}`,{credentials:'include',signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('Не удалось прочитать РНП WB');return r.json();}).then(data=>{if(controller.signal.aborted)return;setContext(data);setDraft(previous=>{const next={...previous};for(const[key,source]of[['price','price'],['cost','cost'],['spp','spp'],['drr','drr'],['commission','commission'],['logisticsManualWb','logistics']])if(!dirty.current.has(key)&&data[source]?.value!=null){next[key]=String(Math.round(data[source].value*100)/100);if(key==='logisticsManualWb'&&!dirty.current.has('wbLogisticsMode'))next.wbLogisticsMode='manual';}return next;});}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+  return()=>controller.abort();
+ },[project,product.code,manualOnly]);
  const calc=wbEconomics(draft),manual=draft.wbLogisticsMode==='manual';
  const sourceMap={price:'price',cost:'cost',spp:'spp',drr:'drr',commission:'commission',logisticsManualWb:'logistics'};
  const source=key=>{if(dirty.current.has(key))return 'Вручную';if(loading)return '…';const value=context?.[sourceMap[key]];if(value?.value==null)return 'Из карточки';return value.day?value.day.slice(8,10)+'.'+value.day.slice(5,7)+(value.uncertain?' ≈':''):value.days+'/14';};
  const field=(label,key,unit='%',hint)=>{
-  const caption=sourceMap[key]?source(key):undefined;
+  const caption=!manualOnly&&sourceMap[key]?source(key):undefined;
   const details=[calculatorSourceHint(context,sourceMap[key],caption),hint].filter(Boolean).join(' · ');
   return <CalculatorField key={key} embedded={embedded} label={label} unit={unit} value={draft[key]}
     onChange={value=>edit(key,value)} hint={details||undefined} source={caption}
@@ -33,7 +37,7 @@ export default function WbMiniCalculator({project,product,anchor,onClose,embedde
    fees={<>
    {field('Эквайринг','acquiring','%','От цены до СПП')}{field('Налог','taxRate','%','От цены после СПП')}
    </>}/>}>
-   {(!embedded||loading||error)&&<div className="oz-mini-period"><span>{loading?"Загрузка РНП WB…":error||"Авто из РНП WB"}</span>{!embedded&&context&&<span>{context.from.slice(8,10)}.{context.from.slice(5,7)}–{context.to.slice(8,10)}.{context.to.slice(5,7)}</span>}</div>}
+   {!manualOnly&&(!embedded||loading||error)&&<div className="oz-mini-period"><span>{loading?"Загрузка РНП WB…":error||"Авто из РНП WB"}</span>{!embedded&&context&&<span>{context.from.slice(8,10)}.{context.from.slice(5,7)}–{context.to.slice(8,10)}.{context.to.slice(5,7)}</span>}</div>}
    <div className="oz-mini-overview">
     <div className="oz-mini-inputs">
    <div className="oz-mini-grid">{field('Цена','price','₽')}{field('Себестоимость','cost','₽')}{field('СПП','spp')}{field('ДРР','drr')}</div>
