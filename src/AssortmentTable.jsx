@@ -8670,13 +8670,13 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, selected
 
   return (
     <div className="flex min-h-full gap-3 pb-1">
-      {columns.map((col) => { const isStatusGroup = groupBy === "status"; const collapsed = isStatusGroup && (col.key in colsCollapsed ? !!colsCollapsed[col.key] : false); const wideCol = wide && isStatusGroup && !collapsed; const columnId = `${boardId}-${col.key}`; return (
+      {columns.map((col) => { const isStatusGroup = groupBy === "status"; const canCollapse = isStatusGroup || groupBy === "priority"; const collapsed = canCollapse && !!colsCollapsed[col.key]; const wideCol = wide && isStatusGroup && !collapsed; const columnId = `${boardId}-${col.key}`; return (
         <section key={col.key} aria-labelledby={columnId}
           {...dropHandlers(col)}
           className={"flex shrink-0 flex-col rounded-2xl border p-2.5 transition " + (collapsed ? "w-auto self-start" : widePriority ? "min-w-[19rem] flex-1 basis-0 self-start" : wideCol ? "w-[30rem]" : "w-72")}
           style={{ border: `0.5px solid ${overCol === col.key ? "#fdba74" : "#CBCFD8"}`, background: overCol === col.key ? "#fff7ed" : "#F6F7F9" }}>
           <div className={"flex items-center gap-2 px-1 " + (collapsed ? "" : "mb-2")}>
-            {isStatusGroup && <button onClick={() => setColsCollapsed((o) => ({ ...o, [col.key]: !collapsed }))} title={collapsed ? "Раскрыть" : "Свернуть"} className="-ml-0.5 shrink-0 text-neutral-400 transition hover:text-neutral-700"><ChevronRight size={15} className={"transition " + (collapsed ? "" : "rotate-90")} /></button>}
+            {canCollapse && <button type="button" aria-expanded={!collapsed} onClick={() => setColsCollapsed((o) => ({ ...o, [col.key]: !o[col.key] }))} title={collapsed ? "Раскрыть" : "Свернуть"} className="-ml-0.5 shrink-0 text-neutral-400 transition hover:text-neutral-700"><ChevronRight size={15} className={"transition " + (collapsed ? "" : "rotate-90")} /></button>}
             <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: col.color }} />
             <span id={columnId} className="truncate text-xs font-bold uppercase tracking-wide text-neutral-600">{col.name}</span>
             <span className="rounded-full bg-neutral-200/70 px-1.5 text-[11px] font-bold text-neutral-500">{byCol[col.key].length}</span>
@@ -8703,7 +8703,7 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, selected
               {(groupBy === "status" ? byCol[col.key] : byCol[col.key].filter((j) => stageOf(j) !== "done")).map((j) => jobCard(j))}
             </div>
           ))}
-          {!isStatusGroup && (!widePriority || visibleStages.includes("done")) && (() => { const doneJobs = byCol[col.key].filter((j) => stageOf(j) === "done"); if (!widePriority && !doneJobs.length) return null; const open = !!doneOpen[col.key]; return (
+          {!collapsed && !isStatusGroup && (!widePriority || visibleStages.includes("done")) && (() => { const doneJobs = byCol[col.key].filter((j) => stageOf(j) === "done"); if (!widePriority && !doneJobs.length) return null; const open = !!doneOpen[col.key]; return (
             <div {...(widePriority ? dropHandlers(col, "done") : {})} className={"mt-2 border-t border-neutral-200/70 pt-2 " + (overCol === `${col.key}:done` ? "bg-orange-50" : "")}>
               <button type="button" aria-expanded={open} onClick={() => setDoneOpen((o) => ({ ...o, [col.key]: !o[col.key] }))} className="flex w-full items-center gap-1.5 rounded-lg px-1.5 py-1 text-[11px] font-bold uppercase tracking-wide text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-600">
                 <ChevronRight size={13} className={"transition " + (open ? "rotate-90" : "")} />
