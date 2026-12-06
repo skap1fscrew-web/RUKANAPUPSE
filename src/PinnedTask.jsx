@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { ChevronUp, Minus, Paperclip, Plus, X } from "lucide-react";
+import { ChevronUp, Minus, MoveDiagonal2, Paperclip, Plus, X } from "lucide-react";
 import { applyStage, stageOf, STAGES, STAGE_ORDER, uid, withJobHistory } from "./lib/jobState";
 import { stableJson } from "./lib/stableJson";
 
@@ -32,6 +32,9 @@ const PinnedTask = forwardRef(function PinnedTask({ task, cloud, userEmail, serv
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [reload, setReload] = useState(0);
+  const [size, setSize] = useState(null);
+  const panel = useRef(null);
+  const drag = useRef(null);
   const minimize = useRef(null);
   const tab = useRef(null);
   const moveFocus = useRef(false);
@@ -144,6 +147,48 @@ const PinnedTask = forwardRef(function PinnedTask({ task, cloud, userEmail, serv
     else onMinimize();
   }
 
+  function resizePanel(width, height) {
+    const { clientWidth, clientHeight } = panel.current.parentElement;
+    setSize({
+      width: Math.min(clientWidth, Math.max(280, width)),
+      height: Math.min(clientHeight, Math.max(240, height)),
+    });
+  }
+
+  function startResize(event) {
+    if (!event.isPrimary || event.button !== 0) return;
+    event.preventDefault();
+    const { offsetWidth, offsetHeight } = panel.current;
+    const rect = panel.current.getBoundingClientRect();
+    drag.current = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      width: offsetWidth,
+      height: offsetHeight,
+      scaleX: rect.width / offsetWidth,
+      scaleY: rect.height / offsetHeight,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function dragResize(event) {
+    const start = drag.current;
+    if (start?.pointerId !== event.pointerId) return;
+    resizePanel(
+      start.width + (start.x - event.clientX) / start.scaleX,
+      start.height + (start.y - event.clientY) / start.scaleY,
+    );
+  }
+
+  function resizeByKey(event) {
+    const steps = { ArrowLeft: [16, 0], ArrowRight: [-16, 0], ArrowUp: [0, 16], ArrowDown: [0, -16] };
+    const step = steps[event.key];
+    if (!Array.isArray(step)) return;
+    event.preventDefault();
+    resizePanel(panel.current.offsetWidth + step[0], panel.current.offsetHeight + step[1]);
+  }
+
   return (
     <div className="allplugs-app pinned-task-position pointer-events-none fixed inset-3 z-[125] flex items-end justify-end text-[#1E2023]">
       {!expanded ? (
@@ -155,14 +200,19 @@ const PinnedTask = forwardRef(function PinnedTask({ task, cloud, userEmail, serv
           <ChevronUp size={15} className="shrink-0" aria-hidden="true" />
         </button>
       ) : (
-        <section aria-label="Закреплённая задача"
-          className="pinned-task-panel pointer-events-auto flex max-h-full w-[360px] max-w-full flex-col overflow-hidden rounded-xl border border-[#CBCFD8] bg-white shadow-xl"
+        <section ref={panel} aria-label="Закреплённая задача" style={size || undefined}
+          className="pinned-task-panel pointer-events-auto relative flex max-h-full w-[360px] max-w-full flex-col overflow-hidden rounded-xl border border-[#CBCFD8] bg-white shadow-xl"
           onKeyDown={(event) => {
             if (event.key === "Escape" && event.target.tagName !== "SELECT") {
               event.stopPropagation();
               changeExpanded(false);
             }
           }}>
+          <button type="button" aria-label="Изменить размер задачи" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown" title="Изменить размер задачи"
+            className="absolute left-0 top-0 z-10 grid h-5 w-5 touch-none cursor-nwse-resize select-none place-items-center rounded text-[#636877] hover:bg-[#EBEFF3] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2"
+            onPointerDown={startResize} onPointerMove={dragResize} onLostPointerCapture={() => { drag.current = null; }} onKeyDown={resizeByKey}>
+            <MoveDiagonal2 size={12} aria-hidden="true" />
+          </button>
           <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[#E0E3EA] bg-[#F6F7F9] px-3 py-2">
             <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold">Задача
               <Paperclip size={14} className="order-first text-[#636877]" aria-hidden="true" />
@@ -183,8 +233,8 @@ const PinnedTask = forwardRef(function PinnedTask({ task, cloud, userEmail, serv
               ) : <p role="status">Загружаем задачу…</p>}
             </div>
           ) : (
-            <form className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-3" onSubmit={save}>
-              <fieldset disabled={locked} className="min-w-0 space-y-3">
+            <form className="flex min-h-0 grow flex-col gap-3 overflow-y-auto overscroll-contain p-3" onSubmit={save}>
+              <fieldset disabled={locked} className="flex min-w-0 grow flex-col gap-3">
                 <input aria-label="Название задачи" required value={draft.title} onChange={(event) => setField("title", event.target.value)}
                   className="w-full rounded-lg bg-transparent py-1 text-xl font-semibold tracking-tight" />
                 <div className="grid grid-cols-2 gap-2.5">
@@ -217,12 +267,12 @@ const PinnedTask = forwardRef(function PinnedTask({ task, cloud, userEmail, serv
                   <button type="button" className="mt-1.5 inline-flex items-center gap-1 rounded-md py-1 text-xs font-semibold text-[#636877] hover:text-[#1E2023]"
                     onClick={() => setField("checklist", [...draft.checklist, { id: uid(), text: "", done: false }])}><Plus size={14} /> Добавить пункт</button>
                 </fieldset>
-                <label className="grid gap-1 text-xs font-semibold text-[#636877]">Заметки
-                  <textarea value={draft.note} onChange={(event) => setField("note", event.target.value)} className={inputClass + " min-h-[54px] resize-y"} placeholder="Добавить заметку" rows={2} />
+                <label className="flex grow flex-col gap-1 text-xs font-semibold text-[#636877]">Заметки
+                  <textarea value={draft.note} onChange={(event) => setField("note", event.target.value)} className={inputClass + " min-h-[54px] grow resize-y"} placeholder="Добавить заметку" rows={2} />
                 </label>
               </fieldset>
               {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-              <footer className="flex flex-wrap items-center justify-between gap-2">
+              <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2">
                 <div role="status" className="text-xs text-[#636877]">
                   {loading ? "Обновляем задачу…" : serverReadOnly === null ? "Проверяем доступ к редактированию…" : serverReadOnly ? "Только чтение" : saved ? "Сохранено" : dirty ? "Есть несохранённые изменения" : ""}
                   {error && !busy && <button type="button" onClick={reloadTask} className="block rounded-md py-1 underline">Загрузить актуальную версию</button>}
