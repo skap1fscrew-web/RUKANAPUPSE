@@ -33,8 +33,9 @@ export async function collectOzonAvailability(cfg,products,{fetcher=fetch,pause=
  const catalogue=[];let cursor='';const seen=new Set();let total;
  for(let page=0;page<1000;page++){
   const data=(await call('/v3/product/list',{filter:{visibility:'ALL'},limit:1000,last_id:cursor})).result;
-  if(!Array.isArray(data?.items)||!Number.isInteger(data.total))throw Error('CATALOGUE_RESPONSE');
-  total=data.total;catalogue.push(...data.items);if(catalogue.length===total)break;
+  const count=data?.total_items??data?.total;
+  if(!Array.isArray(data?.items)||!Number.isInteger(count)||count<0)throw Error('CATALOGUE_RESPONSE');
+  total=count;catalogue.push(...data.items);if(catalogue.length===total)break;
   if(catalogue.length>total||!data.items.length||!data.last_id||seen.has(data.last_id))throw Error('CATALOGUE_CURSOR');
   seen.add(data.last_id);cursor=data.last_id;await pause(1100);
  }

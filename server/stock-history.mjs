@@ -29,8 +29,9 @@ export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep,s
  const catalogue=[];let cursor='';const cursors=new Set();let total;
  for(let page=0;page<1000;page++){
   const data=(await call('/v3/product/list',{filter:{visibility:'ALL'},limit:1000,last_id:cursor})).result;
-  if(!Array.isArray(data?.items)||!Number.isFinite(Number(data.total)))throw new Error('OZON_INVALID_CATALOGUE');
-  total=Number(data.total);catalogue.push(...data.items);
+  const count=data?.total_items??data?.total;
+  if(!Array.isArray(data?.items)||count==null||!Number.isInteger(Number(count))||Number(count)<0)throw new Error('OZON_INVALID_CATALOGUE');
+  total=Number(count);catalogue.push(...data.items);
   if(catalogue.length>=total)break;
   if(!data.items.length||!data.last_id||cursors.has(data.last_id))throw new Error('OZON_INCOMPLETE_CATALOGUE');
   cursor=data.last_id;cursors.add(cursor);

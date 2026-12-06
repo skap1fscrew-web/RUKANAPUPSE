@@ -28,7 +28,7 @@ test('WB: полный нулевой остаток отличается от �
  const fail=await collectWbAvailability(['test'],[{code:'01'}],snapshot,{fetcher:async(...args)=>args[0].endsWith('/warehouses')?new Response('',{status:403}):base(...args),pause:async()=>{}});assert.equal(fail.items['01'].state,'unknown');
 });
 test('Полный каталог Ozon обнаруживает товар, которого ещё нет в сервисе',async()=>{
- const r=await collectOzonAvailability({clientId:'1',apiKey:'test'},[],{pause:async()=>{},fetcher:async url=>url.endsWith('/v3/product/list')?Response.json({result:{total:1,items:[{product_id:10}]}}):Response.json({items:[{...selling,id:10,offer_id:'00001_XL',name:'Название',primary_image:['https://example.com/a.jpg']}]})});
+ const r=await collectOzonAvailability({clientId:'1',apiKey:'test'},[],{pause:async()=>{},fetcher:async url=>url.endsWith('/v3/product/list')?Response.json({result:{total_items:1,items:[{product_id:10}]}}):Response.json({items:[{...selling,id:10,offer_id:'00001_XL',name:'Название',primary_image:['https://example.com/a.jpg']}]})});
  assert.equal(r.items['00001'].state,'sale');assert.equal(r.discovered[0].name,'Название');assert.equal(r.discovered[0].image,'https://example.com/a.jpg');
 });
 test('WB обнаруживает новые карточки и не использует просроченный положительный снимок',async()=>{
