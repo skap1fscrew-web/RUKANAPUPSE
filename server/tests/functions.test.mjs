@@ -31,3 +31,51 @@ test('Собранные обработчики исполняются в Node �
   }
  }finally{globalThis.fetch=original;}
 });
+test('oz-sum разделяет доступный складской остаток и остаток FBO с резервом',async(t)=>{
+ const {default:handler}=await import('../functions/oz-sum.mjs');
+ let analyticsResponse=Response.json({items:[
+  {sku:10,warehouse_id:7,warehouse_name:'РФЦ',offer_id:'06264',available_stock_count:26},
+ ]});
+ const paths=[];
+ t.mock.method(globalThis,'fetch',async(url)=>{
+  const path=new URL(url).pathname;
+  paths.push(path);
+  switch(path){
+   case '/v3/posting/fbo/list': return Response.json({postings:[]});
+   case '/v4/posting/fbs/list': return Response.json({result:{postings:[]}});
+   case '/v1/returns/list': return Response.json({returns:[]});
+   case '/v5/product/info/prices': return Response.json({items:[{offer_id:'06264',price:{price:1000}}]});
+   case '/v3/product/list': return Response.json({result:{total_items:1,items:[{product_id:1}]}});
+   case '/v3/product/info/list': return Response.json({items:[{
+    id:1,offer_id:'06264',sku:10,stocks:{stocks:[
+     {source:'fbo',present:29,reserved:2},{source:'fbs',present:40,reserved:0},
+    ]},
+   }]});
+   case '/v1/analytics/stocks': return analyticsResponse.clone();
+   default: assert.fail('Неожиданный запрос '+path);
+  }
+ });
+ const load=async()=>await (await handler(new Request('https://internal/functions/v1/oz-sum',{
+  method:'POST',body:JSON.stringify({clientId:'1',apiKey:'mock',includeBuyouts:false}),
+ }))).json();
+ const complete=await load();
+ assert.equal(complete.stockCoverage.available,true);
+ assert.equal(complete.stockCoverage.stock,true);
+ assert.equal(complete.stock.n,26);
+ assert.equal(complete.stock.sum,26000);
+ assert.deepEqual(complete.stock.byWh,{'РФЦ':26});
+ assert.equal(complete.stockOnHand['06264'],29);
+
+ analyticsResponse=Response.json({items:[{sku:10,warehouse_id:7,offer_id:'06264'}]});
+ const failed=await load();
+ assert.equal(failed.ordersComplete,true);
+ assert.equal(failed.stockCoverage.available,false);
+ assert.equal(failed.stockCoverage.stock,false);
+ assert.equal(failed.stock,null);
+
+ analyticsResponse=Response.json({items:[{sku:10,warehouse_id:7,offer_id:'06264',available_stock_count:0}]});
+ const empty=await load();
+ assert.equal(empty.stockCoverage.available,true);
+ assert.equal(empty.stock.n,0);
+ assert.equal(paths.includes('/v2/analytics/stock_on_warehouses'),false);
+});

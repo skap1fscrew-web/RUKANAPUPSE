@@ -10116,8 +10116,8 @@ function SummaryTab({ project, ozAccount, products = [], wbOrders = {}, way = nu
       <div className="min-w-0 flex-1">
         <div className="text-xs font-bold text-neutral-500">{title}</div>
         <div className="flex flex-wrap items-baseline gap-x-3">
-          <span className="text-2xl font-extrabold tabular-nums" style={{ color }}>{qty.toLocaleString("ru-RU")} <span className="text-xs font-semibold text-neutral-400">шт</span></span>
-          <span className="text-lg font-extrabold tabular-nums text-neutral-800">{fmtMoney(sum)}</span>
+          <span className="text-2xl font-extrabold tabular-nums" style={{ color }}>{qty == null ? "—" : <>{qty.toLocaleString("ru-RU")} <span className="text-xs font-semibold text-neutral-400">шт</span></>}</span>
+          {sum != null && <span className="text-lg font-extrabold tabular-nums text-neutral-800">{fmtMoney(sum)}</span>}
         </div>
       </div>
     </div>
@@ -10184,7 +10184,8 @@ function SummaryTab({ project, ozAccount, products = [], wbOrders = {}, way = nu
   const ozDrr = ozTotR > 0 && ozTotA > 0 ? Math.round(ozTotA / ozTotR * 1000) / 10 : null;
   const ozTime = oz && oz.updatedAt ? new Date(oz.updatedAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : "";
   const ozBy = (w) => w && w.items ? Object.entries(w.items).map(([n, v]) => [n, v.n, v.sum]).sort((a, b) => b[2] - a[2] || b[1] - a[1]) : [];
-  const ozWayTo = (oz && oz.way && oz.way.to) || { n: 0, sum: 0 }, ozWayFrom = (oz && oz.way && oz.way.from) || { n: 0, sum: 0 }, ozStock = (oz && oz.stock) || { n: 0, sum: 0 };
+  const ozWayTo = (oz && oz.way && oz.way.to) || { n: 0, sum: 0 }, ozWayFrom = (oz && oz.way && oz.way.from) || { n: 0, sum: 0 };
+  const ozStock = (oz?.stockCoverage?.available ?? oz?.stockCoverage?.stock) ? oz.stock : null;
   const ozParts = (() => {
     const m = new Map();
     for (const d of days) { const pr = (ozOrders[d.key] || {}).p || {}; for (const [nm, n] of Object.entries(pr)) m.set(nm, (m.get(nm) || 0) + n); }
@@ -10218,7 +10219,7 @@ function SummaryTab({ project, ozAccount, products = [], wbOrders = {}, way = nu
         <div className="flex flex-wrap items-stretch gap-3">
           <WayTile icon="🚚" title="В пути до покупателя" qty={ozWayTo.n} sum={ozWayTo.sum} color="#005bff" bg="#e0ebff" by={ozBy(ozWayTo)} />
           <WayTile icon="↩️" title="В пути от покупателя" qty={ozWayFrom.n} sum={ozWayFrom.sum} color="#ea580c" bg="#ffedd5" by={ozBy(ozWayFrom)} />
-          <WayTile icon="📦" title="Остатки на складах Озон" qty={ozStock.n} sum={ozStock.sum} color="#4f46e5" bg="#e0e7ff" by={ozBy(ozStock)} />
+          <WayTile icon="📦" title="Остатки на складах Озон" qty={ozStock?.n} sum={ozStock?.sum} color="#4f46e5" bg="#e0e7ff" by={ozBy(ozStock)} />
           {refreshBtn}
         </div>
         <div className="grid gap-3 lg:grid-cols-[1.9fr_1fr]">
@@ -10266,7 +10267,7 @@ function SummaryTab({ project, ozAccount, products = [], wbOrders = {}, way = nu
             <h3 className="mb-2 text-sm font-extrabold text-neutral-900">В пути · остатки</h3>
             <Line2 name="🚚 к покупателю" color="transparent" val={`${(wayTot.to + ozWayTo.n).toLocaleString("ru-RU")} шт · ${fmtMoney(wayTot.toSum + ozWayTo.sum)}`} />
             <Line2 name="↩️ от покупателя" color="transparent" val={`${(wayTot.from + ozWayFrom.n).toLocaleString("ru-RU")} шт · ${fmtMoney(wayTot.fromSum + ozWayFrom.sum)}`} />
-            <Line2 name="📦 на складах" color="transparent" val={`${(wayTot.st + ozStock.n).toLocaleString("ru-RU")} шт · ${fmtMoney(wayTot.stSum + ozStock.sum)}`} />
+            <Line2 name="📦 на складах" color="transparent" val={ozReady && !ozStock ? "—" : `${(wayTot.st + (ozStock?.n ?? 0)).toLocaleString("ru-RU")} шт · ${fmtMoney(wayTot.stSum + (ozStock?.sum ?? 0))}`} />
             <div className="mt-3 text-[11px] text-neutral-400">WB и Озон суммируются; отдельно по кабинету — переключатель сверху. {ozReady ? (ozMsg || "") : "Озон не подключён (Настройки → Озон)."}</div>
           </div>
         </div>

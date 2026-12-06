@@ -3,6 +3,7 @@
 // Деплой: supabase functions deploy oz-sum --no-verify-jwt
 
 import { aggregateBuyouts } from "./buyouts";
+import { collectStocks } from "../../../server/stock-history.mjs";
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 
 const cors = {
@@ -91,7 +92,7 @@ serve(async (req) => {
     const dailyProducts: Record<string, Record<string, { orders: number; orderSum: number }>> = {};
     const priceBy: Record<string, number> = {};
     const way = { to: bag(), from: bag() };
-    const stockCoverage = { stock: false, to: ordersComplete, from: false };
+    const stockCoverage = { stock: false, available: false, to: ordersComplete, from: false };
     const addTo = (w: Bag, name: string, offer: unknown, q: number, sum: number) => {
       w.n += q; w.sum += sum;
       const it = w.items[name] || (w.items[name] = { n: 0, sum: 0 }); it.n += q; it.sum += sum;
@@ -164,31 +165,43 @@ serve(async (req) => {
     } catch (e) { notes.push((e as Error).message); }
 
     // ---- остатки на складах Озон ----
-    const stock = { ...bag(), byWh: {} as Record<string, number> };
+    let stock: (Bag & { byWh: Record<string, number> }) | null = null;
     const stockOnHand: Record<string, number> = Object.create(null);
-    let reservationsComplete = true;
     try {
-      for (let off = 0, i = 0; i < 30; i++, off += 1000) {
-        const j = await post("/v2/analytics/stock_on_warehouses", { limit: 1000, offset: off, warehouse_type: "ALL" });
-        const rows: Any[] = j?.result?.rows;
-        if (!Array.isArray(rows)) throw new Error("Остатки Озон: неполный ответ");
-        for (const r of rows) {
-          if (r.free_to_sell_amount == null || !Number.isFinite(Number(r.free_to_sell_amount))) throw new Error("Остатки Озон: нет количества");
-          const q = num(r.free_to_sell_amount);
-          const reserved = Number(r.reserved_amount), code = codeOf(r.item_code);
-          if (r.reserved_amount == null || !Number.isFinite(reserved) || ((q || reserved) && !code)) reservationsComplete = false;
-          else if (code) stockOnHand[code] = (stockOnHand[code] || 0) + q + reserved;
-          if (!q) continue;
-          const price = priceBy[String(r.item_code)] || priceBy[String(r.sku)] || 0;
-          const wh = String(r.warehouse_name || "Склад"); stock.byWh[wh] = (stock.byWh[wh] || 0) + q;
-          addTo(stock, String(r.item_name || r.item_code || "Товар").slice(0, 80), r.item_code, q, price * q);
+      const report = await collectStocks("ozon", { clientId: H["Client-Id"], apiKey: H["Api-Key"] }, { signal: req.signal });
+      const available = { ...bag(), byWh: {} as Record<string, number> };
+      for (const row of report.rows) {
+        const quantity = row.available_stock_count;
+        if (!Number.isInteger(quantity) || quantity < 0 || !codeOf(row.offer_id)) {
+          throw new Error("неполный ответ склада");
         }
-        if (rows.length < 1000) { stockCoverage.stock = reservationsComplete; break; }
-        if (i === 29) throw new Error("Остатки Озон: неполная выгрузка");
+        if (!quantity) continue;
+        const price = priceBy[String(row.offer_id)] || priceBy[String(row.sku)] || 0;
+        const warehouse = String(row.warehouse_name || "Склад");
+        available.byWh[warehouse] = (available.byWh[warehouse] || 0) + quantity;
+        addTo(available, String(row.name || row.offer_id).slice(0, 80), row.offer_id, quantity, price * quantity);
       }
-    } catch (e) { errors.push((e as Error).message); }
+      stock = available;
+      stockCoverage.available = true;
 
-    const nothing = !Object.keys(orders).length && !way.to.n && !stock.n;
+      // present в каталоге включает резерв. Берём только FBO, без остатков продавца FBS.
+      for (const item of report.products) {
+        const code = codeOf(item.offer_id);
+        const quantities = item.stocks?.stocks;
+        if (!code || !Array.isArray(quantities)) throw new Error("нет данных FBO из каталога");
+        for (const row of quantities) {
+          if (row.source !== "fbo") continue;
+          if (!Number.isInteger(row.present) || !Number.isInteger(row.reserved) ||
+              row.present < 0 || row.reserved < 0 || row.reserved > row.present) {
+            throw new Error("нет подтверждённого остатка FBO с резервом");
+          }
+          stockOnHand[code] = (stockOnHand[code] || 0) + row.present;
+        }
+      }
+      stockCoverage.stock = true;
+    } catch (e) { errors.push("Остатки Озон: " + (e as Error).message.replace(/^HTTP_(\d{3})$/, "HTTP $1")); }
+
+    const nothing = !Object.keys(orders).length && !way.to.n && !stock?.n;
     if (nothing && errors.length && errors.every((e) => /\b(401|403)\b/.test(e))) return json({ error: "Озон отклонил ключ: " + errors[0] }, 502);
     let buyouts: Record<string, Record<string, number>> | null = null;
     try {
