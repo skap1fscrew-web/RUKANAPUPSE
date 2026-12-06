@@ -7752,7 +7752,7 @@ function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, tas
   const toggleSecDone = (id) => setSecDone((c) => { const n = { ...c, [id]: !c[id] }; try { localStorage.setItem("rnp-gantt-showdone", JSON.stringify(n)); } catch {} return n; });
   const [groupBy, setGroupBy] = useState(() => { const g = lsGet("rnp.kanbanGroup", "status"); return g === "label" ? "status" : g; }); // status | priority
   const [kanbanSort, setKanbanSort] = useState(() => lsGet("rnp.kanbanSort", "created")); // created | priority
-  const [kanbanWide, setKanbanWide] = useState(() => lsGet("rnp.kanbanWide", false)); // широкий вид столбцов (2 подколонки по приоритету)
+  const [kanbanWide, setKanbanWide] = useState(() => lsGet("rnp.kanbanWide", false));
   const [fltPrio, setFltPrio] = useState([]);
   const [fltMark, setFltMark] = useState([]); // метки (мультивыбор): urgent|edu|long|__none
   const [fltStatus, setFltStatus] = useState([]); // статусы (мультивыбор): wait|progress|done
@@ -7857,11 +7857,9 @@ function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, tas
                 <div className="my-1 h-px bg-neutral-100" />
                 <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-neutral-400">Сортировка карточек</div>
                 {[["created", "По дате добавления"], ["priority", "По приоритету"]].map(([k, lbl]) => <button key={k} onClick={() => { setKanbanSort(k); }} className={"flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-neutral-50 " + (kanbanSort === k ? "font-semibold text-neutral-900" : "text-neutral-600")}>{kanbanSort === k ? <Check size={14} className="text-orange-600" /> : <span className="w-3.5" />}{lbl}{k === "priority" && <span className="ml-auto text-[10px] font-normal text-neutral-400">выс. сверху</span>}</button>)}
-                {groupBy === "status" && <>
-                  <div className="my-1 h-px bg-neutral-100" />
-                  <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-neutral-400">Вид столбцов</div>
-                  {[[false, "Обычный", ""], [true, "Широкий", "2 колонки"]].map(([v, lbl, hint]) => <button key={String(v)} onClick={() => { setKanbanWide(v); }} className={"flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-neutral-50 " + (kanbanWide === v ? "font-semibold text-neutral-900" : "text-neutral-600")}>{kanbanWide === v ? <Check size={14} className="text-orange-600" /> : <span className="w-3.5" />}{lbl}{hint && <span className="ml-auto text-[10px] font-normal text-neutral-400">{hint}</span>}</button>)}
-                </>}
+                <div className="my-1 h-px bg-neutral-100" />
+                <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-neutral-400">Вид столбцов</div>
+                {[[false, "Обычный", ""], [true, "Широкий", "2 колонки"]].map(([v, lbl, hint]) => <button key={String(v)} onClick={() => { setKanbanWide(v); }} aria-pressed={kanbanWide === v} className={"flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-neutral-50 " + (kanbanWide === v ? "font-semibold text-neutral-900" : "text-neutral-600")}>{kanbanWide === v ? <Check size={14} className="text-orange-600" /> : <span className="w-3.5" />}{lbl}{hint && <span className="ml-auto text-[10px] font-normal text-neutral-400">{hint}</span>}</button>)}
               </div></>)}
             </div>
           )}
@@ -8563,6 +8561,8 @@ function ProductTasksView({ jobs, products, onOpen }) {
 }
 
 function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, tags, taskLabels, people = [], products, onOpen, onAddJob, onUpdateJob }) {
+  const boardId = useId();
+  const widePriority = wide && groupBy === "priority";
   const todayStr = isoYMD(new Date());
   const personById = Object.fromEntries((people || []).map((p) => [p.id, p]));
   const dragRef = useRef(null);
@@ -8609,14 +8609,48 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, tags, ta
     return (jobIdx.get(b.id) ?? 0) - (jobIdx.get(a.id) ?? 0);
   });
   sortedJobs.forEach((j) => { const c = columns.find((c) => c.match(j)); if (c) byCol[c.key].push(j); });
-  const moveJob = (id, col) => { const j = jobs.find((x) => x.id === id); if (j && !col.match(j)) onUpdateJob({ ...j, ...col.preset }); };
+  const moveJob = (id, col, stage) => {
+    const job = jobs.find((item) => item.id === id);
+    if (!job) return;
+    if (stage) {
+      if (!col.match(job) || stageOf(job) !== stage) onUpdateJob(applyStage({ ...job, ...col.preset }, stage));
+    } else if (!col.match(job)) {
+      onUpdateJob({ ...job, ...col.preset });
+    }
+  };
+  function finishDrag() {
+    dragRef.current = null;
+    setOverCol(null);
+  }
+  function dropHandlers(col, stage) {
+    const target = stage ? `${col.key}:${stage}` : col.key;
+    return {
+      onDragOver(event) {
+        if (!dragRef.current) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setOverCol(target);
+      },
+      onDragLeave(event) {
+        if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+        setOverCol((current) => current === target ? null : current);
+      },
+      onDrop(event) {
+        if (!dragRef.current) return;
+        event.preventDefault();
+        event.stopPropagation();
+        moveJob(dragRef.current, col, stage);
+        finishDrag();
+      },
+    };
+  }
   const [doneOpen, setDoneOpen] = useState({});
   const jobCard = (j) => { const prod = prodById[j.productId]; const jtags = (Array.isArray(j.tags) ? j.tags : []).map((id) => tagById[id]).filter(Boolean); const cl = Array.isArray(j.checklist) ? j.checklist : []; const cdone = cl.filter((c) => c.done).length; const open_ = !j.done && stageOf(j) !== "done" && !!j.date; const over = open_ && j.date < todayStr; const tdy = open_ && j.date === todayStr; const bright = over || tdy;  const overDays = over ? Math.round((new Date(todayStr) - new Date(j.date)) / 86400000) : 0; const tone = over ? { bg: "#EA2A5D", bd: "#EA2A5D" } : tdy ? { bg: "#FF6633", bd: "#FF6633" } : j.priority === "high" ? { bg: "#fef2f2", bd: "#fca5a5" } : j.priority === "med" ? { bg: "#fffbeb", bd: "#fcd34d" } : { bg: PRIORITIES.low.bg, bd: "#CBCFD8" }; return (
-    <div key={j.id} draggable onDragStart={() => { dragRef.current = j.id; }} onClick={() => onOpen(j)} className="cursor-pointer rounded-xl p-2.5 transition hover:shadow-sm" style={{ background: tone.bg, border: `${!bright && j.priority !== "high" && j.priority !== "med" ? "0.5px" : "1px"} solid ${tone.bd}` }}>
+    <div key={j.id} draggable onDragStart={() => { dragRef.current = j.id; }} onDragEnd={finishDrag} onClick={() => onOpen(j)} className="cursor-pointer rounded-xl p-2.5 transition hover:shadow-sm" style={{ background: tone.bg, border: `${!bright && j.priority !== "high" && j.priority !== "med" ? "0.5px" : "1px"} solid ${tone.bd}` }}>
       <div className={"mb-2 min-w-0 [overflow-wrap:anywhere] text-sm font-semibold leading-snug " + (j.done ? "text-neutral-400 line-through" : bright ? "text-white" : "text-neutral-800")}>{(markIcon(j.mark) ? markIcon(j.mark) + " " : "") + (stripProdSuffix(j.title, prod && prod.name) || "Без названия")}</div>
       <div className={"grid h-[22px] grid-cols-[1fr_auto_1fr] items-center gap-1.5" + (bright ? " [&_svg]:stroke-white [&_svg]:opacity-90" : "")}>
         <div className="flex min-w-0 items-center gap-1.5 justify-self-start">
-          {groupBy !== "status" && (stageOf(j) === "done" ? <StageIcon j={j} /> : <StIcon st={stageOf(j)} />)}
+          {groupBy !== "status" && !widePriority && (stageOf(j) === "done" ? <StageIcon j={j} /> : <StIcon st={stageOf(j)} />)}
           {cl.length > 0 && <span className={"inline-flex items-center gap-1 text-[11px] font-semibold " + (bright ? "text-white" : cdone === cl.length ? "text-green-600" : "text-neutral-400")}><ListChecks size={12} />{cdone}/{cl.length}</span>}
           {prod && <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] font-semibold text-neutral-500">{prod.code || "товар"}</span>}
         </div>
@@ -8631,21 +8665,37 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, tags, ta
 
   return (
     <div className="flex min-h-full gap-3 pb-1">
-      {columns.map((col) => { const isDoneCol = groupBy === "status"; const collapsed = isDoneCol && (col.key in colsCollapsed ? !!colsCollapsed[col.key] : false); const wideCol = wide && groupBy === "status" && !collapsed; return (
-        <div key={col.key}
-          onDragOver={(e) => { e.preventDefault(); setOverCol(col.key); }}
-          onDragLeave={() => setOverCol((o) => (o === col.key ? null : o))}
-          onDrop={(e) => { e.preventDefault(); moveJob(dragRef.current, col); dragRef.current = null; setOverCol(null); }}
-          className={"flex shrink-0 flex-col rounded-2xl border p-2.5 transition " + (collapsed ? "w-auto self-start" : (wideCol ? "w-[30rem]" : "w-72"))}
+      {columns.map((col) => { const isStatusGroup = groupBy === "status"; const collapsed = isStatusGroup && (col.key in colsCollapsed ? !!colsCollapsed[col.key] : false); const wideCol = wide && isStatusGroup && !collapsed; const columnId = `${boardId}-${col.key}`; return (
+        <section key={col.key} aria-labelledby={columnId}
+          {...dropHandlers(col)}
+          className={"flex shrink-0 flex-col rounded-2xl border p-2.5 transition " + (collapsed ? "w-auto self-start" : widePriority ? "min-w-[19rem] flex-1 basis-0 self-start" : wideCol ? "w-[30rem]" : "w-72")}
           style={{ border: `0.5px solid ${overCol === col.key ? "#fdba74" : "#CBCFD8"}`, background: overCol === col.key ? "#fff7ed" : "#F6F7F9" }}>
           <div className={"flex items-center gap-2 px-1 " + (collapsed ? "" : "mb-2")}>
-            {isDoneCol && <button onClick={() => setColsCollapsed((o) => ({ ...o, [col.key]: !collapsed }))} title={collapsed ? "Раскрыть" : "Свернуть"} className="-ml-0.5 shrink-0 text-neutral-400 transition hover:text-neutral-700"><ChevronRight size={15} className={"transition " + (collapsed ? "" : "rotate-90")} /></button>}
+            {isStatusGroup && <button onClick={() => setColsCollapsed((o) => ({ ...o, [col.key]: !collapsed }))} title={collapsed ? "Раскрыть" : "Свернуть"} className="-ml-0.5 shrink-0 text-neutral-400 transition hover:text-neutral-700"><ChevronRight size={15} className={"transition " + (collapsed ? "" : "rotate-90")} /></button>}
             <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: col.color }} />
-            <span className="truncate text-xs font-bold uppercase tracking-wide text-neutral-600">{col.name}</span>
+            <span id={columnId} className="truncate text-xs font-bold uppercase tracking-wide text-neutral-600">{col.name}</span>
             <span className="rounded-full bg-neutral-200/70 px-1.5 text-[11px] font-bold text-neutral-500">{byCol[col.key].length}</span>
             {!collapsed && <button onClick={() => onAddJob({ ...col.preset })} title="Добавить задачу" className="ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-neutral-400 transition hover:bg-neutral-200/70 hover:text-neutral-700"><Plus size={15} /></button>}
           </div>
-          {!collapsed && (wideCol ? (
+          {!collapsed && (widePriority ? (
+            <div className="grid min-h-[64px] grid-cols-2 gap-2 border-t border-[#E0E3EA] pt-1.5">
+              {STAGE_ORDER.slice(0, -1).map((stage) => {
+                const stageJobs = byCol[col.key].filter((job) => stageOf(job) === stage);
+                const stageId = `${columnId}-${stage}`;
+                return (
+                  <section key={stage} aria-labelledby={stageId} {...dropHandlers(col, stage)}
+                    className={"min-w-0 rounded-md " + (stage === "progress" ? "border-l border-[#E0E3EA] pl-2 " : "") + (overCol === `${col.key}:${stage}` ? "bg-orange-50" : "")}>
+                    <div className="mb-1.5 flex flex-wrap items-center gap-1">
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-sm" style={{ background: STAGES[stage].color }} />
+                      <span id={stageId} className="text-[11px] font-semibold text-[#636877]">{STAGES[stage].label}</span>
+                      <span className="rounded-full bg-neutral-200/70 px-1.5 text-[11px] font-semibold text-neutral-500">{stageJobs.length}</span>
+                    </div>
+                    <div className="flex min-h-[40px] flex-col gap-2">{stageJobs.map(jobCard)}</div>
+                  </section>
+                );
+              })}
+            </div>
+          ) : wideCol ? (
             <div className="flex min-h-[40px] gap-2">
               <div className="flex min-w-0 flex-1 flex-col gap-2">{byCol[col.key].filter((j) => j.priority !== "high").map((j) => jobCard(j))}</div>
               <div className="flex min-w-0 flex-1 flex-col gap-2">{byCol[col.key].filter((j) => j.priority === "high").map((j) => jobCard(j))}</div>
@@ -8655,13 +8705,18 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, tags, ta
               {(groupBy === "status" ? byCol[col.key] : byCol[col.key].filter((j) => stageOf(j) !== "done")).map((j) => jobCard(j))}
             </div>
           ))}
-          {groupBy !== "status" && (() => { const doneJobs = byCol[col.key].filter((j) => stageOf(j) === "done"); if (!doneJobs.length) return null; const open = !!doneOpen[col.key]; return (
-            <div className="mt-2 border-t border-neutral-200/70 pt-2">
-              <button onClick={() => setDoneOpen((o) => ({ ...o, [col.key]: !o[col.key] }))} className="flex w-full items-center gap-1.5 rounded-lg px-1.5 py-1 text-[11px] font-bold uppercase tracking-wide text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-600"><ChevronRight size={13} className={"transition " + (open ? "rotate-90" : "")} /> Выполненные <span className="rounded-full bg-neutral-200/70 px-1.5 text-[11px] font-bold text-neutral-500">{doneJobs.length}</span></button>
+          {!isStatusGroup && (() => { const doneJobs = byCol[col.key].filter((j) => stageOf(j) === "done"); if (!widePriority && !doneJobs.length) return null; const open = !!doneOpen[col.key]; return (
+            <div {...(widePriority ? dropHandlers(col, "done") : {})} className={"mt-2 border-t border-neutral-200/70 pt-2 " + (overCol === `${col.key}:done` ? "bg-orange-50" : "")}>
+              <button type="button" aria-expanded={open} onClick={() => setDoneOpen((o) => ({ ...o, [col.key]: !o[col.key] }))} className="flex w-full items-center gap-1.5 rounded-lg px-1.5 py-1 text-[11px] font-bold uppercase tracking-wide text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-600">
+                <ChevronRight size={13} className={"transition " + (open ? "rotate-90" : "")} />
+                {widePriority && <span className="h-1.5 w-1.5 shrink-0 rounded-sm" style={{ background: STAGES.done.color }} />}
+                {widePriority ? STAGES.done.label : "Выполненные"}
+                <span className="rounded-full bg-neutral-200/70 px-1.5 text-[11px] font-bold text-neutral-500">{doneJobs.length}</span>
+              </button>
               {open && <div className="mt-2 flex flex-col gap-2">{doneJobs.map((j) => jobCard(j))}</div>}
             </div>
           ); })()}
-        </div>
+        </section>
       ); })}
     </div>
   );
