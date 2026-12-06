@@ -4,6 +4,17 @@
 html, body, #root { height: 100%; }
 body { margin: 0; }
 
+.pinned-task-position {
+  font-family: "Manrope", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pinned-task-panel { animation: pinnedTaskRise 180ms ease-out; }
+  @keyframes pinnedTaskRise {
+    from { transform: translateY(10px); }
+    to { transform: translateY(0); }
+  }
+}
+
 .product-identity { --product-identity-line-height: 1.125em; }
 .product-identity-code,
 .product-identity-name {

@@ -1,6 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { supabase, isTimeweb } from "./lib/supabase";
+import { createProjectCloud } from "./lib/cloud";
 import AssortmentTable from "./AssortmentTable";
+import PinnedTask from "./PinnedTask";
 
 export default function App() {
   const [serverReadOnly, setServerReadOnly] = useState(isTimeweb ? null : false);
@@ -17,15 +19,6 @@ export default function App() {
     });
     return () => { active = false; };
   }, []);
-  const [project, setProject] = useState(() => {
-    try { return localStorage.getItem("allplugs.project") === "droprise" ? "droprise" : "melori"; } catch { return "melori"; }
-  });
-  const [projectTab, setProjectTab] = useState(null);
-  function changeProject(next, tab) {
-    setProjectTab(tab);
-    try { localStorage.setItem("allplugs.project", next); } catch {}
-    setProject(next);
-  }
   const [session, setSession] = useState(undefined);
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -35,7 +28,63 @@ export default function App() {
   if (isTimeweb && new URLSearchParams(window.location.search).has("reset")) return <PasswordReset />;
   if (session === undefined) return <div className="flex min-h-screen items-center justify-center text-neutral-400">Загрузка…</div>;
   if (!session) return <Login />;
-  return <AssortmentTable key={project} initialTab={projectTab} project={project} onProjectChange={changeProject} userEmail={session.user.email} onSignOut={() => supabase.auth.signOut()} serverReadOnly={serverReadOnly} />;
+  return <Workspace key={session.user.id || session.user.email} userEmail={session.user.email} serverReadOnly={serverReadOnly} />;
+}
+
+function Workspace({ userEmail, serverReadOnly }) {
+  const [project, setProject] = useState(() => {
+    try { return localStorage.getItem("allplugs.project") === "droprise" ? "droprise" : "melori"; } catch { return "melori"; }
+  });
+  const [projectTab, setProjectTab] = useState(null);
+  const [pinnedTask, setPinnedTask] = useState(null);
+  const [expanded, setExpanded] = useState(false);
+  const clouds = useMemo(() => ({
+    melori: createProjectCloud("melori"),
+    droprise: createProjectCloud("droprise"),
+  }), []);
+  const taskBoard = useRef(null);
+  const taskDock = useRef(null);
+
+  function changeProject(next, tab) {
+    setProjectTab(tab);
+    try { localStorage.setItem("allplugs.project", next); } catch {}
+    setProject(next);
+  }
+
+  function unpinTask() {
+    if (taskDock.current?.canUnpin() === false) return;
+    setExpanded(false);
+    setPinnedTask(null);
+  }
+
+  function togglePinnedTask(job) {
+    if (pinnedTask?.project === project && pinnedTask.id === job.id) {
+      unpinTask();
+      return;
+    }
+    if (taskDock.current?.canUnpin() === false) return;
+    setExpanded(false);
+    setPinnedTask({ project, id: job.id, title: job.title });
+  }
+
+  return (
+    <>
+      <AssortmentTable key={project} initialTab={projectTab} project={project} onProjectChange={changeProject} userEmail={userEmail}
+        onSignOut={() => supabase.auth.signOut()} serverReadOnly={serverReadOnly} projectCloud={clouds[project]} taskBoardRef={isTimeweb ? taskBoard : undefined}
+        pinnedTaskId={pinnedTask?.project === project ? pinnedTask.id : undefined} onMinimizePinnedTask={() => setExpanded(false)}
+        onTogglePinnedTask={isTimeweb ? togglePinnedTask : undefined} />
+      {pinnedTask && (
+        <PinnedTask key={pinnedTask.project + ":" + pinnedTask.id} ref={taskDock} task={pinnedTask}
+          cloud={clouds[pinnedTask.project]} userEmail={userEmail} serverReadOnly={serverReadOnly} expanded={expanded}
+          onExpand={() => {
+            if (taskBoard.current?.project === pinnedTask.project) taskBoard.current.closeEditor(pinnedTask.id);
+            setExpanded(true);
+          }}
+          onMinimize={() => setExpanded(false)} onUnpin={unpinTask}
+          prepare={() => taskBoard.current?.project === pinnedTask.project ? taskBoard.current.flushJob(pinnedTask.id) : undefined} />
+      )}
+    </>
+  );
 }
 
 function Login() {

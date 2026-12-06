@@ -9,6 +9,7 @@ export function projectTables(project = "melori") {
 export function createProjectCloud(project = "melori") {
   const tables = projectTables(project);
   const queue = new Map();
+  const jobListeners = new Set();
   function write(key, action) {
     const pending = (queue.get(key) || Promise.resolve()).catch(() => {}).then(action);
     queue.set(key, pending);
@@ -65,7 +66,22 @@ export function createProjectCloud(project = "melori") {
     return supabase.from(tables.jobs).delete().eq("id", id);
   }
 
+  async function fetchJob(id) {
+    const { data, error } = await supabase.from(tables.jobs).select("data").eq("id", id).maybeSingle();
+    if (error) throw error;
+    return data?.data ?? null;
+  }
+
+  async function updateJob(id, previous, job) {
+    const { data, error } = await supabase.from(tables.jobs)
+      .update({ data: job }).eq("id", id).eq("data", previous).select("data").maybeSingle();
+    if (error) throw error;
+    if (data?.data) for (const listener of jobListeners) listener(data.data);
+    return data?.data ?? null;
+  }
+
   function subscribe({ onProduct, onProductDelete, onSetting, onJob, onJobDelete }) {
+    if (onJob) jobListeners.add(onJob);
     const ch = supabase.channel("rnp-realtime-" + project)
       .on("postgres_changes", { event: "*", schema: "public", table: tables.products }, (payload) => {
         if (payload.eventType === "DELETE") { if (payload.old?.id) onProductDelete(payload.old.id); }
@@ -82,7 +98,10 @@ export function createProjectCloud(project = "melori") {
       if (payload.new?.key === "profiles") onSetting("profiles", payload.new.value);
     });
     ch.subscribe();
-    return () => supabase.removeChannel(ch);
+    return () => {
+      jobListeners.delete(onJob);
+      return supabase.removeChannel(ch);
+    };
   }
 
 
@@ -96,6 +115,8 @@ export function createProjectCloud(project = "melori") {
     upsertProduct: (row) => write("product:" + row.id, () => upsertProduct(row)),
     deleteProductRow: (id) => write("product:" + id, () => deleteProductRow(id)),
     upsertJobRow: (row) => write("job:" + row.id, () => upsertJobRow(row)),
+    fetchJob: (id) => write("job:" + id, () => fetchJob(id)),
+    updateJob: (id, previous, job) => write("job:" + id, () => updateJob(id, previous, job)),
     deleteJobRow: (id) => write("job:" + id, () => deleteJobRow(id)),
     upsertSetting: (key, value) => write("setting:" + key, () => upsertSetting(key, value)),
   };

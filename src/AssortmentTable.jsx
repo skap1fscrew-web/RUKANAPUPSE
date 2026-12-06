@@ -23,12 +23,13 @@ import ReconciliationBoard from "./ReconciliationBoard";
 import OzonMiniCalculator from "./OzonMiniCalculator";
 import ProductCardCalculator from "./ProductCardCalculator";
 import { createProjectCloud } from "./lib/cloud";
+import { applyStage, mkLog, stageOf, STAGES, STAGE_ORDER, uid, withJobHistory } from "./lib/jobState";
 import { stableJson } from "./lib/stableJson";
 import ProjectSwitch from "./ProjectSwitch";
 import "./PurchasesBoard.css";
 import allplugsLogo from "./logo.png";
 import {
-  Bot, SlidersHorizontal,
+  Bot, SlidersHorizontal, Pin,
   Plus, Trash2, Archive, ImagePlus, Settings2, X, Check, Download,
   ChevronRight, ChevronDown, ChevronUp, Minus, ArrowRight, ArrowLeftRight, Copy, ExternalLink, Paperclip, Pencil,
   PanelRightOpen, Target, Focus, Calculator, ChevronLeft, Flag, AlertTriangle, GitBranch, ArrowUpRight, ZoomIn, ZoomOut, Maximize2, Minimize2, Undo2, Redo2, Square, CalendarPlus, Wand2, ListChecks, LayoutTemplate, Repeat, Users, Star, Filter, GripVertical, Columns3, List as ListIcon, Calendar as CalendarIcon, GanttChart, ClipboardCheck, PackagePlus, Megaphone, ShoppingCart, Box, FileText, Eye, EyeOff, History, Search, CalendarCheck, Camera, LogOut, User,
@@ -49,11 +50,6 @@ function AiToggle({ value, onChange }) {
 /* ----------------------------------------------------------------------------
    Конфигурация
 ---------------------------------------------------------------------------- */
-
-const uid = () =>
-  typeof crypto !== "undefined" && crypto.randomUUID
-    ? crypto.randomUUID()
-    : `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
 // Затраты одной записи: обычные cost-поля + сумма включённого условного выкупа.
 function calcRecordCost(fields, e) {
@@ -99,17 +95,6 @@ const KANBAN_DEFAULT = [
   { id: "doing", name: "В работе", color: "#f59e0b" },
   { id: "done", name: "Готово", color: "#10b981" },
 ];
-// Статусы задачи (этап работы)
-const STAGES = {
-  wait: { label: "Ожидает", color: "#94a3b8", bg: "#f1f5f9" },
-  progress: { label: "В процессе", color: "#c77d1a", bg: "#fff4e5" },
-  done: { label: "Готово", color: "#059669", bg: "#ecfdf5" },
-};
-const STAGE_ORDER = ["wait", "progress", "done"];
-// текущий статус задачи (с миграцией из флага done)
-const stageOf = (j) => (j && STAGES[j.stage]) ? j.stage : (j && j.done ? "done" : "wait");
-// применить статус к задаче, синхронизируя флаг done (для Ганта/Календаря)
-const applyStage = (j, stage) => ({ ...j, stage, done: stage === "done" });
 // тип задачи-джоба: purchase | project | product (операционные живут отдельно в opTypes).
 // по умолчанию выводим из привязок: партия → закупки, товар → товар, иначе — проектная.
 const JOB_TYPES = {
@@ -130,30 +115,6 @@ function stripProdSuffix(title, name) {
 // ---- Метки проектных задач (эмодзи, по умолчанию без метки) ----
 const JOB_MARKS = [["urgent", "⚡️"], ["edu", "🎓"], ["long", "🔨"]];
 const markIcon = (m) => { const f = JOB_MARKS.find((x) => x[0] === m); return f ? f[1] : ""; };
-
-// ---- Логи задач: запись событий (история внутри карточки) ----
-const JOB_LOG_MAX = 500; // хранить последние N событий на задачу
-const mkLog = (kind, extra, by) => ({ id: uid(), ts: new Date().toISOString(), kind, by: by === undefined ? null : by, ...(extra || {}) });
-function diffJobEvents(prev, next, by) {
-  const ev = [];
-  if (!prev) { ev.push(mkLog("created", {}, by)); return ev; }
-  const sp = stageOf(prev), sn = stageOf(next);
-  if (sp !== sn) {
-    if (sn === "done") ev.push(mkLog("done", {}, by));
-    else if (sp === "done") ev.push(mkLog("reopen", { to: sn }, by));
-    else ev.push(mkLog("status", { from: sp, to: sn }, by));
-  }
-  if ((prev.priority || "") !== (next.priority || "")) ev.push(mkLog("prio", { to: next.priority || "" }, by));
-  if ((prev.assignee || "") !== (next.assignee || "")) ev.push(mkLog("assignee", { to: next.assignee || "" }, by));
-  if ((prev.date || "") !== (next.date || "")) ev.push(mkLog("date", { to: next.date || "" }, by));
-  const pc = Array.isArray(prev.checklist) ? prev.checklist : [];
-  const nc = Array.isArray(next.checklist) ? next.checklist : [];
-  const pMap = Object.fromEntries(pc.map((c) => [c.id, c]));
-  const nMap = Object.fromEntries(nc.map((c) => [c.id, c]));
-  nc.forEach((c) => { const old = pMap[c.id]; if (old && !old.done && c.done && (c.text || "").trim()) ev.push(mkLog("sub_done", { text: c.text, cid: c.id }, by)); });
-  pc.forEach((c) => { if (!nMap[c.id] && (c.text || "").trim()) ev.push(mkLog("sub_del", { text: c.text }, by)); });
-  return ev;
-}
 
 // Критерии аналитики карточки (общие для всех карточек, настраиваются)
 const ANALYTICS_CRIT_DEFAULT = [
@@ -1048,8 +1009,8 @@ const SubjectsDatalist = memo(function SubjectsDatalist({ subjects }) {
 
 const BATCH_ARCHIVE_PREFIX = "purchaseBatchArchive:";
 
-export default function AssortmentTable({ userEmail = null, onSignOut, project = "melori", onProjectChange, initialTab = null, serverReadOnly = false }) {
-  const { fetchAll, upsertProduct, deleteProductRow, upsertSetting, upsertJobRow, deleteJobRow, subscribe } = useMemo(() => createProjectCloud(project), [project]);
+export default function AssortmentTable({ userEmail = null, onSignOut, project = "melori", onProjectChange, initialTab = null, serverReadOnly = false, projectCloud, taskBoardRef, pinnedTaskId, onTogglePinnedTask, onMinimizePinnedTask }) {
+  const { fetchAll, upsertProduct, deleteProductRow, upsertSetting, upsertJobRow, deleteJobRow, subscribe } = useMemo(() => projectCloud ?? createProjectCloud(project), [project, projectCloud]);
   const [projectLoadError, setProjectLoadError] = useState("");
   const [switchingProject, setSwitchingProject] = useState(false);
   const projectStorageKey = (key) => project === "melori" ? key : project + ":" + key;
@@ -1075,7 +1036,11 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const [trashOpen, setTrashOpen] = useState(false);
   const [trashSec, setTrashSec] = useState("jobs"); // раздел корзины при открытии
   const [undoDel, setUndoDel] = useState(null); // {id,title,kind} — плашка «Вернуть»; kind: job | product | function
-  const [jobEditor, setJobEditor] = useState(null); // {id?...} открытое окно задачи
+  const [jobEditor, setJobEditorState] = useState(null);
+  function setJobEditor(job) {
+    if (job?.id && job.id === pinnedTaskId && job.type !== "op") onMinimizePinnedTask?.();
+    setJobEditorState(job);
+  }
   const meRef = useRef(userEmail); meRef.current = userEmail; // автор ручных правок в логах задач — логин авторизованного пользователя
   const [rnpStartDate, setRnpStartDate] = useState(() => {
     const d = new Date(); d.setDate(d.getDate() - 3); return d.toISOString().slice(0, 10);
@@ -1331,6 +1296,28 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   };
   const listSettingsRef = useRef({ bloggerDB: [], razdachDB: [], purchases: [], purchaseBatches: [], jobs: [], opTypes: [], subjects: [], customDBs: [], dbColumns: {} });
   listSettingsRef.current = { bloggerDB, razdachDB, purchases, purchaseBatches, jobs, opTypes, subjects, customDBs, dbColumns };
+
+  useLayoutEffect(() => {
+    if (!taskBoardRef || !loaded) return;
+    taskBoardRef.current = {
+      project,
+      closeEditor(id) {
+        setJobEditorState((job) => job?.id === id && job.type !== "op" ? null : job);
+      },
+      async flushJob(id) {
+        const job = listSettingsRef.current.jobs.find((item) => item.id === id);
+        if (!job || job.deletedAt || job.type === "op" || serverReadOnly !== false) return;
+        const value = JSON.stringify(job);
+        if (syncedJobsRef.current[id] === value) return;
+        const { error } = await upsertJobRow(job);
+        if (error) throw error;
+        syncedJobsRef.current[id] = value;
+        if (desiredJobsRef.current[id] === value) dirtyJobsRef.current.delete(id);
+        persistPendingJobs();
+      },
+    };
+    return () => { taskBoardRef.current = null; };
+  }, [taskBoardRef, project, loaded, serverReadOnly, upsertJobRow]);
 
   // UI-настройки (личные) — localStorage
   useEffect(() => {
@@ -1817,9 +1804,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     const i = js.findIndex((j) => j.id === job.id);
     const prev = i === -1 ? null : js[i];
     if (prev && prev.deletedAt) return js; // задача в корзине — правки (в т.ч. запоздалый автосейв редактора) не воскрешают её
-    const events = diffJobEvents(prev, job, meRef.current || null); // автор ручной правки — текущий пользователь (или «Вы»)
-    const baseLog = (prev && Array.isArray(prev.log) ? prev.log : (Array.isArray(job.log) ? job.log : [])); // лог ведём от сохранённого — автосейв по клавише не теряет события
-    const nextJob = events.length ? { ...job, log: [...baseLog, ...events].slice(-JOB_LOG_MAX) } : { ...job, log: baseLog };
+    const nextJob = withJobHistory(prev, job, meRef.current || null);
     if (i === -1) return [...js, nextJob];
     const c = js.slice(); c[i] = nextJob; return c;
   });
@@ -3234,6 +3219,8 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
       {jobEditor && (
         <JobEditor
           job={jobEditor}
+          pinned={jobEditor.id === pinnedTaskId}
+          onPin={onTogglePinnedTask && !jobEditor._new && jobEditor.type !== "op" && liveJobs.some((job) => job.id === jobEditor.id) ? onTogglePinnedTask : undefined}
           maps={(strategy && strategy.maps) || []}
           onOpenWork={(w) => { if (w.kind === "map") { if (!((strategy && strategy.maps) || []).some((m) => m.id === w.ref)) return; setStrategy((cur) => ({ ...cur, activeId: w.ref })); } setWorkWin(w); }}
           onCreateMap={(name) => { const m = makeTemplatedMap("mind", name); setStrategy((cur) => ({ ...cur, maps: [...((cur && cur.maps) || []), m], activeId: m.id })); return m.id; }}
@@ -9439,7 +9426,7 @@ const TASK_SIZES_MEM = {}; // размер окна запоминается о�
 const taskSizeGet = (id) => { if (!id) return 0; const m = TASK_SIZES_MEM[id]; if (m === 1 || m === 2) return m; const o = lsGet("rnp.taskSizes", {}); const v = o && o[id]; return v === 1 || v === 2 ? v : 0; };
 const taskSizeSet = (id, v) => { if (!id) return; TASK_SIZES_MEM[id] = v; const o = { ...(lsGet("rnp.taskSizes", {}) || {}) }; if (v) o[id] = v; else delete o[id]; const k = Object.keys(o); if (k.length > 300) k.slice(0, k.length - 300).forEach((x) => delete o[x]); lsSet("rnp.taskSizes", o); };
 const WS_BLOCKS = [["agents", "ИИ-агенты"], ["duties", "Функционал"], ["strategy", "Карты"]]; // блоки сервиса, доступные в «Рабочей среде» задачи
-function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], taskLabels, taskTags = [], people = [], products, opTypes, batches = [], onChange, onDelete, onDuplicate, onOpenProduct, onClose }) {
+function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], taskLabels, taskTags = [], people = [], products, opTypes, batches = [], onChange, onDelete, onDuplicate, onOpenProduct, onClose, pinned, onPin }) {
   const [j, setJ] = useState(job);
   const [size, setSize] = useState(() => taskSizeGet(job && job.id)); // размер окна задачи: 0 обычный · 1 широкий · 2 на весь экран
   const expanded = size >= 1, big = size === 2;
@@ -9675,6 +9662,13 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
               <button onClick={() => setShowLog((v) => !v)} title={showLog ? "К деталям" : "История"} className={"rounded-md p-1 transition " + (showLog ? "bg-sky-50 text-sky-600" : "text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700")}><History size={17} /></button>
               <span className="mx-0.5 h-4 w-px self-center bg-neutral-200" />
             </>}
+            {onPin && (
+              <button type="button" onClick={() => onPin(j)} aria-label="Закрепить задачу" aria-pressed={pinned}
+                title={pinned ? "Открепить задачу" : "Закрепить в правом нижнем углу"}
+                className={"rounded-md p-1 transition " + (pinned ? "bg-[#ECE9FC] text-[#5E43A0]" : "bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200 hover:text-[#1E2023]")}>
+                <Pin size={17} fill={pinned ? "currentColor" : "none"} />
+              </button>
+            )}
             <button onClick={() => setSize((v) => (v + 1) % 3)} title={big ? "Обычный размер" : size === 1 ? "На весь экран" : "Шире"} className="rounded-md p-1 text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-700">{big ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button>
             {!job._new && <button onClick={() => onDelete(j.id)} title="Удалить задачу" className="rounded-md p-1 text-neutral-400 transition hover:bg-red-50 hover:text-red-600"><Trash2 size={18} /></button>}
             <button onClick={onClose} title="Закрыть" className="rounded-md p-1 text-neutral-400 hover:bg-neutral-100"><X size={18} /></button>
