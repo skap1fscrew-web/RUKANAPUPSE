@@ -2526,6 +2526,12 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   }
   const myProfile = (profiles || []).find((p) => (p.email || "").toLowerCase() === String(userEmail || "").toLowerCase()) || null;
   const patchMyProfile = (patch) => { if (!myProfile) return; setProfiles((list) => list.map((p) => (p.id === myProfile.id ? { ...p, ...patch } : p))); };
+  const newManualJob = (preset) => ({
+    id: uid(), title: "", date: null, start: null, done: false, labelId: null, productId: null,
+    priority: "low", assignee: myProfile?.id ?? null, tags: [], stage: "wait",
+    note: "", checklist: [], createdAt: isoYMD(new Date()), ...preset,
+  });
+  const openNewJob = (preset) => setJobEditor({ ...newManualJob(preset), _new: true });
 
   return (
     <div
@@ -3165,7 +3171,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             jobs={liveJobs}
             people={profiles}
             onOpenJob={(job) => setJobEditor({ ...job })}
-            onAddJob={(preset) => setJobEditor({ id: uid(), title: "", date: null, start: null, done: false, labelId: null, productId: null, priority: "low", assignee: null, tags: [], stage: "wait", note: "", checklist: [], createdAt: isoYMD(new Date()), _new: true, ...preset })}
+            onAddJob={openNewJob}
           />
         )}
 
@@ -3190,7 +3196,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             opDone={opDone}
             onToggleDone={toggleOpDone}
             onEditOp={(op) => setJobEditor({ id: op.id, type: "op", title: op.name, ai: !!op.ai, recur: op.recur, assignee: op.assignee || null, tags: [], checklist: [], note: op.note || "", date: null, start: null, stage: "wait", done: false })}
-            onAddJob={(preset) => setJobEditor({ id: uid(), title: "", date: null, start: null, done: false, labelId: null, productId: null, priority: "low", assignee: null, tags: [], stage: "wait", note: "", checklist: [], createdAt: isoYMD(new Date()), _new: true, ...preset })}
+            onAddJob={openNewJob}
             onOpen={(job) => setJobEditor({ ...job })}
           />
         )}
@@ -3340,7 +3346,11 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             onSetName={(v) => updateProduct(cp.id, "name", v)}
             onSetTasks={(tasks) => setProductTasks(cp.id, tasks)}
             allJobs={liveJobs}
-            onCardAddTask={(title) => { const t = String(title || "").trim(); if (!t) return; upsertJob({ id: uid(), title: t.slice(0, 200), type: "product", productId: cp.id, date: null, start: null, done: false, priority: "low", assignee: null, tags: [], stage: "wait", note: "", checklist: [], createdAt: isoYMD(new Date()) }); }}
+            onCardAddTask={(title) => {
+              const text = String(title || "").trim();
+              if (!text) return;
+              upsertJob(newManualJob({ title: text.slice(0, 200), type: "product", productId: cp.id }));
+            }}
             onOpenJob={(job) => setJobEditor({ ...job })}
             onUpdateJob={upsertJob}
             onSizesSet={(arr) => setSizes(cp.id, arr)}
@@ -3522,7 +3532,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           }
           return out.sort((x, y) => String(y.date).localeCompare(String(x.date)));
         } : null;
-        const createDbTask = (title) => upsertJob({ id: uid(), title, date: null, start: null, done: false, labelId: null, productId: null, priority: "low", assignee: null, tags: [], stage: "wait", note: "Из базы", checklist: [], createdAt: isoYMD(new Date()) });
+        const createDbTask = (title) => upsertJob(newManualJob({ title, note: "Из базы" }));
         return (
           <RefDB
             key={active}
