@@ -7906,7 +7906,7 @@ function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, tas
 
       <div className="min-h-0 flex-1 overflow-auto px-3 pb-3 sm:px-4 sm:pb-4">
         {focusMode ? <FocusView jobs={jobs} opTypes={opTypes} opDone={opDone} onToggleDone={onToggleDone} onEditOp={onEditOp} products={products} people={people} batches={batches} onOpenBatch={onOpenBatch} myId={myId} now={now} onUpdateJob={onUpdateJob} onOpen={onOpen} onAddJob={onAddJob} focusLine={focusLine} onFocusLine={onFocusLine} />
-          : view === "kanban" ? <KanbanBoard jobs={fJobs} groupBy={groupBy} sortBy={kanbanSort} wide={kanbanWide} tags={taskTags} taskLabels={taskLabels} people={people} products={products} onOpen={onOpen} onAddJob={onAddJob} onUpdateJob={onUpdateJob} />
+          : view === "kanban" ? <KanbanBoard jobs={fJobs} groupBy={groupBy} sortBy={kanbanSort} wide={kanbanWide} selectedPriorities={fltPrio} selectedStages={fltStatus} tags={taskTags} taskLabels={taskLabels} people={people} products={products} onOpen={onOpen} onAddJob={onAddJob} onUpdateJob={onUpdateJob} />
           : view === "prod" ? <ProductTasksView jobs={fJobs} products={products} onOpen={onOpen} />
           : view === "today" ? <OpTodayView opTypes={opTypesF} opDone={opDone} onToggleDone={onToggleDone} people={people} now={now} onEditOp={onEditOp} />
           : <GanttBoard onPrevM={prevM} onNextM={nextM} jobs={fJobs} products={products} batches={batches} people={people} opTypes={opTypesF} opDone={opDone} onToggleDone={onToggleDone} onEditOp={onEditOp} ym={ym} todayStr={todayStr} labelColor={labelColor} onAddJob={onAddJob} onOpen={onOpen} onUpdateJob={onUpdateJob} onlyType={fltType} secDone={secDone} toggleSecDone={toggleSecDone} />}
@@ -8560,9 +8560,11 @@ function ProductTasksView({ jobs, products, onOpen }) {
   );
 }
 
-function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, tags, taskLabels, people = [], products, onOpen, onAddJob, onUpdateJob }) {
+function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, selectedPriorities = [], selectedStages = [], tags, taskLabels, people = [], products, onOpen, onAddJob, onUpdateJob }) {
   const boardId = useId();
   const widePriority = wide && groupBy === "priority";
+  const visibleStages = selectedStages.length ? selectedStages : STAGE_ORDER;
+  const activeStages = STAGE_ORDER.filter((stage) => stage !== "done" && visibleStages.includes(stage));
   const todayStr = isoYMD(new Date());
   const personById = Object.fromEntries((people || []).map((p) => [p.id, p]));
   const dragRef = useRef(null);
@@ -8589,6 +8591,9 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, tags, ta
       { key: "med", name: "Средний", color: PRIORITIES.med.color, match: (j) => j.priority === "med", preset: { priority: "med" } },
       { key: "low", name: "Низкий", color: PRIORITIES.low.color, match: (j) => j.priority === "low", preset: { priority: "low" } },
     ];
+  }
+  if (widePriority && selectedPriorities.length) {
+    columns = columns.filter((col) => selectedPriorities.includes(col.key));
   }
   const byCol = Object.fromEntries(columns.map((c) => [c.key, []]));
   // сортировка карточек внутри колонок (при сортировке по приоритету сначала задачи со сроком, самые срочные выше): по дате добавления (новые сверху) или по приоритету (высокий сверху);
@@ -8650,7 +8655,7 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, tags, ta
       <div className={"mb-2 min-w-0 [overflow-wrap:anywhere] text-sm font-semibold leading-snug " + (j.done ? "text-neutral-400 line-through" : bright ? "text-white" : "text-neutral-800")}>{(markIcon(j.mark) ? markIcon(j.mark) + " " : "") + (stripProdSuffix(j.title, prod && prod.name) || "Без названия")}</div>
       <div className={"grid h-[22px] grid-cols-[1fr_auto_1fr] items-center gap-1.5" + (bright ? " [&_svg]:stroke-white [&_svg]:opacity-90" : "")}>
         <div className="flex min-w-0 items-center gap-1.5 justify-self-start">
-          {groupBy !== "status" && !widePriority && (stageOf(j) === "done" ? <StageIcon j={j} /> : <StIcon st={stageOf(j)} />)}
+          {groupBy !== "status" && (stageOf(j) === "done" ? <StageIcon j={j} /> : <StIcon st={stageOf(j)} />)}
           {cl.length > 0 && <span className={"inline-flex items-center gap-1 text-[11px] font-semibold " + (bright ? "text-white" : cdone === cl.length ? "text-green-600" : "text-neutral-400")}><ListChecks size={12} />{cdone}/{cl.length}</span>}
           {prod && <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] font-semibold text-neutral-500">{prod.code || "товар"}</span>}
         </div>
@@ -8678,23 +8683,16 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, tags, ta
             {!collapsed && <button onClick={() => onAddJob({ ...col.preset })} title="Добавить задачу" className="ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-neutral-400 transition hover:bg-neutral-200/70 hover:text-neutral-700"><Plus size={15} /></button>}
           </div>
           {!collapsed && (widePriority ? (
-            <div className="grid min-h-[64px] grid-cols-2 gap-2 border-t border-[#E0E3EA] pt-1.5">
-              {STAGE_ORDER.slice(0, -1).map((stage) => {
-                const stageJobs = byCol[col.key].filter((job) => stageOf(job) === stage);
-                const stageId = `${columnId}-${stage}`;
-                return (
-                  <section key={stage} aria-labelledby={stageId} {...dropHandlers(col, stage)}
-                    className={"min-w-0 rounded-md " + (stage === "progress" ? "border-l border-[#E0E3EA] pl-2 " : "") + (overCol === `${col.key}:${stage}` ? "bg-orange-50" : "")}>
-                    <div className="mb-1.5 flex flex-wrap items-center gap-1">
-                      <span className="h-1.5 w-1.5 shrink-0 rounded-sm" style={{ background: STAGES[stage].color }} />
-                      <span id={stageId} className="text-[11px] font-semibold text-[#636877]">{STAGES[stage].label}</span>
-                      <span className="rounded-full bg-neutral-200/70 px-1.5 text-[11px] font-semibold text-neutral-500">{stageJobs.length}</span>
-                    </div>
-                    <div className="flex min-h-[40px] flex-col gap-2">{stageJobs.map(jobCard)}</div>
+            activeStages.length > 0 && (
+              <div className="flex min-h-[40px] gap-2">
+                {activeStages.map((stage) => (
+                  <section key={stage} aria-label={STAGES[stage].label} {...dropHandlers(col, stage)}
+                    className={"flex min-w-0 flex-1 flex-col gap-2 rounded-md " + (overCol === `${col.key}:${stage}` ? "bg-orange-50" : "")}>
+                    {byCol[col.key].filter((job) => stageOf(job) === stage).map(jobCard)}
                   </section>
-                );
-              })}
-            </div>
+                ))}
+              </div>
+            )
           ) : wideCol ? (
             <div className="flex min-h-[40px] gap-2">
               <div className="flex min-w-0 flex-1 flex-col gap-2">{byCol[col.key].filter((j) => j.priority !== "high").map((j) => jobCard(j))}</div>
@@ -8705,7 +8703,7 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, tags, ta
               {(groupBy === "status" ? byCol[col.key] : byCol[col.key].filter((j) => stageOf(j) !== "done")).map((j) => jobCard(j))}
             </div>
           ))}
-          {!isStatusGroup && (() => { const doneJobs = byCol[col.key].filter((j) => stageOf(j) === "done"); if (!widePriority && !doneJobs.length) return null; const open = !!doneOpen[col.key]; return (
+          {!isStatusGroup && (!widePriority || visibleStages.includes("done")) && (() => { const doneJobs = byCol[col.key].filter((j) => stageOf(j) === "done"); if (!widePriority && !doneJobs.length) return null; const open = !!doneOpen[col.key]; return (
             <div {...(widePriority ? dropHandlers(col, "done") : {})} className={"mt-2 border-t border-neutral-200/70 pt-2 " + (overCol === `${col.key}:done` ? "bg-orange-50" : "")}>
               <button type="button" aria-expanded={open} onClick={() => setDoneOpen((o) => ({ ...o, [col.key]: !o[col.key] }))} className="flex w-full items-center gap-1.5 rounded-lg px-1.5 py-1 text-[11px] font-bold uppercase tracking-wide text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-600">
                 <ChevronRight size={13} className={"transition " + (open ? "rotate-90" : "")} />
