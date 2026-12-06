@@ -8673,7 +8673,7 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, selected
       {columns.map((col) => { const isStatusGroup = groupBy === "status"; const canCollapse = isStatusGroup || groupBy === "priority"; const collapsed = canCollapse && !!colsCollapsed[col.key]; const wideCol = wide && isStatusGroup && !collapsed; const columnId = `${boardId}-${col.key}`; return (
         <section key={col.key} aria-labelledby={columnId}
           {...dropHandlers(col)}
-          className={"flex shrink-0 flex-col rounded-2xl border p-2.5 transition " + (collapsed ? "w-auto self-start" : widePriority ? "min-w-[19rem] flex-1 basis-0 self-start" : wideCol ? "w-[30rem]" : "w-72")}
+          className={"flex shrink-0 flex-col rounded-2xl border p-2.5 transition " + (collapsed ? "w-auto self-start" : widePriority ? "w-[calc((100%-1.5rem)/3)] min-w-[19rem] self-start" : wideCol ? "w-[30rem]" : "w-72")}
           style={{ border: `0.5px solid ${overCol === col.key ? "#fdba74" : "#CBCFD8"}`, background: overCol === col.key ? "#fff7ed" : "#F6F7F9" }}>
           <div className={"flex items-center gap-2 px-1 " + (collapsed ? "" : "mb-2")}>
             {canCollapse && <button type="button" aria-expanded={!collapsed} onClick={() => setColsCollapsed((o) => ({ ...o, [col.key]: !o[col.key] }))} title={collapsed ? "Раскрыть" : "Свернуть"} className="-ml-0.5 shrink-0 text-neutral-400 transition hover:text-neutral-700"><ChevronRight size={15} className={"transition " + (collapsed ? "" : "rotate-90")} /></button>}
