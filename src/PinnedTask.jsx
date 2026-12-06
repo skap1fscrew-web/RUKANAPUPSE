@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { ChevronUp, Minus, MoveDiagonal2, Paperclip, Plus, X } from "lucide-react";
+import { ChevronUp, Minus, Paperclip, Plus, X } from "lucide-react";
 import { applyStage, stageOf, STAGES, STAGE_ORDER, uid, withJobHistory } from "./lib/jobState";
 import { stableJson } from "./lib/stableJson";
 
@@ -208,11 +208,9 @@ const PinnedTask = forwardRef(function PinnedTask({ task, cloud, userEmail, serv
               changeExpanded(false);
             }
           }}>
-          <button type="button" aria-label="Изменить размер задачи" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown" title="Изменить размер задачи"
-            className="absolute left-0 top-0 z-10 grid h-5 w-5 touch-none cursor-nwse-resize select-none place-items-center rounded text-[#636877] hover:bg-[#EBEFF3] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2"
-            onPointerDown={startResize} onPointerMove={dragResize} onLostPointerCapture={() => { drag.current = null; }} onKeyDown={resizeByKey}>
-            <MoveDiagonal2 size={12} aria-hidden="true" />
-          </button>
+          <button type="button" aria-label="Изменить размер задачи" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+            className="absolute left-0 top-0 z-10 h-5 w-5 touch-none cursor-nwse-resize select-none rounded focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2"
+            onPointerDown={startResize} onPointerMove={dragResize} onLostPointerCapture={() => { drag.current = null; }} onKeyDown={resizeByKey} />
           <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[#E0E3EA] bg-[#F6F7F9] px-3 py-2">
             <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold">Задача
               <Paperclip size={14} className="order-first text-[#636877]" aria-hidden="true" />
