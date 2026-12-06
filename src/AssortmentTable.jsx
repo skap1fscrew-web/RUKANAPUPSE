@@ -29,7 +29,7 @@ import ProjectSwitch from "./ProjectSwitch";
 import "./PurchasesBoard.css";
 import allplugsLogo from "./logo.png";
 import {
-  Bot, SlidersHorizontal, Pin,
+  Bot, SlidersHorizontal,
   Plus, Trash2, Archive, ImagePlus, Settings2, X, Check, Download,
   ChevronRight, ChevronDown, ChevronUp, Minus, ArrowRight, ArrowLeftRight, Copy, ExternalLink, Paperclip, Pencil,
   PanelRightOpen, Target, Focus, Calculator, ChevronLeft, Flag, AlertTriangle, GitBranch, ArrowUpRight, ZoomIn, ZoomOut, Maximize2, Minimize2, Undo2, Redo2, Square, CalendarPlus, Wand2, ListChecks, LayoutTemplate, Repeat, Users, Star, Filter, GripVertical, Columns3, List as ListIcon, Calendar as CalendarIcon, GanttChart, ClipboardCheck, PackagePlus, Megaphone, ShoppingCart, Box, FileText, Eye, EyeOff, History, Search, CalendarCheck, Camera, LogOut, User,
@@ -9665,8 +9665,8 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
             {onPin && (
               <button type="button" onClick={() => onPin(j)} aria-label="Закрепить задачу" aria-pressed={pinned}
                 title={pinned ? "Открепить задачу" : "Закрепить в правом нижнем углу"}
-                className={"rounded-md p-1 transition " + (pinned ? "bg-[#ECE9FC] text-[#5E43A0]" : "bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200 hover:text-[#1E2023]")}>
-                <Pin size={17} fill={pinned ? "currentColor" : "none"} />
+                className={"rounded-md p-1 transition " + (pinned ? "bg-[#ECE9FC] text-[#5E43A0]" : "text-neutral-400 hover:bg-[#EDF0F4] hover:text-[#1E2023]")}>
+                <Paperclip size={17} aria-hidden="true" />
               </button>
             )}
             <button onClick={() => setSize((v) => (v + 1) % 3)} title={big ? "Обычный размер" : size === 1 ? "На весь экран" : "Шире"} className="rounded-md p-1 text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-700">{big ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button>

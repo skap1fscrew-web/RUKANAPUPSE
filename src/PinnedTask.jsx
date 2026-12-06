@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { ChevronUp, ListChecks, Minus, Pin, Plus, X } from "lucide-react";
+import { ChevronUp, ListChecks, Minus, Paperclip, Plus, X } from "lucide-react";
 import { applyStage, stageOf, STAGES, STAGE_ORDER, uid, withJobHistory } from "./lib/jobState";
 import { stableJson } from "./lib/stableJson";
 
@@ -165,7 +165,7 @@ const PinnedTask = forwardRef(function PinnedTask({ task, cloud, userEmail, serv
           }}>
           <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[#E0E3EA] bg-[#F6F7F9] px-3 py-2">
             <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold">Задача
-              <Pin size={14} className="order-first text-[#636877]" aria-hidden="true" />
+              <Paperclip size={14} className="order-first text-[#636877]" aria-hidden="true" />
               <span className="rounded-md bg-[#ECE9FC] px-2 py-1 text-xs text-[#5E43A0]">{projectName}</span>
             </div>
             <div className="flex shrink-0 items-center gap-0.5">
