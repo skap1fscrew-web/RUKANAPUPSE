@@ -6,8 +6,9 @@ import CalculatorFrame, {CalculatorField, CalculatorParameters, CalculatorResult
 const rub=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ru-RU')+' ₽':'—';
 const date=day=>day?day.slice(8,10)+'.'+day.slice(5,7):'';
 const inputValue=n=>n==null?'':String(Math.round(n*100)/100);
+const savedFeeLimits={brandPromotionOz:100,starsOz:100,packagingOz:Infinity};
 
-export default function OzonMiniCalculator({project,product,anchor,onClose,onSaveBrandPromotion,embedded=false,manualOnly=false,initialDetails=false}) {
+export default function OzonMiniCalculator({project,product,anchor,onClose,onSaveProductFee,embedded=false,manualOnly=false,initialDetails=false}) {
  const [draft,setDraft]=useState(()=>manualOnly
   ? {ozLogisticsMode:'manual'}
   : {...product,priceOz:'',cost:'',sppOz:'',drrOz:'',logisticsManualOz:'',ozLogisticsMode:'manual'});
@@ -19,11 +20,12 @@ export default function OzonMiniCalculator({project,product,anchor,onClose,onSav
  const edit=(field,value)=>{
   dirty.current.add(field);
   setDraft(previous=>({...previous,[field]:value}));
-  if(field==='brandPromotionOz'&&!manualOnly&&onSaveBrandPromotion){
-   const rate=value.trim();
-   const number=Number(rate.replace(',','.'));
-   if(Number.isFinite(number)&&number>=0&&number<=100&&rate!==String(product.brandPromotionOz??'')){
-    onSaveBrandPromotion(rate);
+  const limit=savedFeeLimits[field];
+  if(limit!==undefined&&!manualOnly&&onSaveProductFee){
+   const savedValue=value.trim();
+   const amount=Number(savedValue.replace(',','.'));
+   if(Number.isFinite(amount)&&amount>=0&&amount<=limit&&savedValue!==String(product[field]??'')){
+    onSaveProductFee(field,savedValue);
    }
   }
  };
