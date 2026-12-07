@@ -10960,7 +10960,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                         const ownText = hasOwn ? `${Number(own.value).toLocaleString("ru-RU")} шт.` : "нет данных";
                         const marketText = hasMarket ? `${Number(market.value).toLocaleString("ru-RU")} шт.` : "нет данных";
                         const title = `Наш склад: ${ownText}. Склады ${marketplaceLabel}: ${marketText}.${uncertain ? " Остаток предварительный." : ""}${uncertain && marketplace !== "ym" && market.source ? " " + market.source + "." : ""}`;
-                        return <td key={d.key} title={title} data-uncertain={uncertain || undefined} style={{padding:0,height:27,textAlign:"center",fontWeight:600,fontSize:12,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value == null ? "—" : (uncertain ? "≈ " : "") + value.toLocaleString("ru-RU")}</td>;
+                        return <td key={d.key} title={title} data-uncertain={uncertain || undefined} style={{padding:0,height:27,textAlign:"center",fontWeight:600,fontSize:12,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value == null ? "—" : value.toLocaleString("ru-RU")}</td>;
                       }
                       if(marketplace==="ym"&&RNP_AUTOMATIC_ROWS.includes(t.id)&&t.id!=="inventoryCost"){
                         const day=ymDay(d.key),item=day?.items?.[p.code],known=day?.complete;let value=null,uncertain=false,title="",percent=["priceDisc","drr","roiForecast","adCtr","redemptionForecast"].includes(t.id),approx=false;
