@@ -3326,7 +3326,10 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         if (!product) return null;
         if(cardCalculator.marketplace === "ym" && project !== "droprise")return null;
         const CalculatorPanel = cardCalculator.marketplace === "ym" ? YandexMiniCalculator : cardCalculator.marketplace === "wb" ? WbMiniCalculator : OzonMiniCalculator;
-        return <CalculatorPanel key={project + ":" + product.id + ":" + cardCalculator.marketplace} project={project} product={withConst(product)} anchor={cardCalculator.anchor} onClose={() => setCardCalculator(null)} />;
+        return <CalculatorPanel key={project + ":" + product.id + ":" + cardCalculator.marketplace} project={project}
+          product={withConst(product)} anchor={cardCalculator.anchor}
+          onSaveBrandPromotion={cardCalculator.marketplace === "ozon" ? value => updateProduct(product.id, "brandPromotionOz", value) : undefined}
+          onClose={() => setCardCalculator(null)} />;
       })()}
 
       {cardModal && (() => {

@@ -7,7 +7,7 @@ const rub=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ru-RU')+' â‚½':'â€
 const date=day=>day?day.slice(8,10)+'.'+day.slice(5,7):'';
 const inputValue=n=>n==null?'':String(Math.round(n*100)/100);
 
-export default function OzonMiniCalculator({project,product,anchor,onClose,embedded=false,manualOnly=false,initialDetails=false}) {
+export default function OzonMiniCalculator({project,product,anchor,onClose,onSaveBrandPromotion,embedded=false,manualOnly=false,initialDetails=false}) {
  const [draft,setDraft]=useState(()=>manualOnly
   ? {ozLogisticsMode:'manual'}
   : {...product,priceOz:'',cost:'',sppOz:'',drrOz:'',logisticsManualOz:'',ozLogisticsMode:'manual'});
@@ -16,7 +16,17 @@ export default function OzonMiniCalculator({project,product,anchor,onClose,embed
  const [details,setDetails]=useState(initialDetails);
  const detailsToggle=useRef(null),dirty=useRef(new Set());
  const detailsId=useId();
- const edit=(field,value)=>{dirty.current.add(field);setDraft(previous=>({...previous,[field]:value}));};
+ const edit=(field,value)=>{
+  dirty.current.add(field);
+  setDraft(previous=>({...previous,[field]:value}));
+  if(field==='brandPromotionOz'&&!manualOnly&&onSaveBrandPromotion){
+   const rate=value.trim();
+   const number=Number(rate.replace(',','.'));
+   if(Number.isFinite(number)&&number>=0&&number<=100&&rate!==String(product.brandPromotionOz??'')){
+    onSaveBrandPromotion(rate);
+   }
+  }
+ };
  useEffect(()=>{
   if(manualOnly)return;
   const controller=new AbortController();
