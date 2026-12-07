@@ -74,7 +74,7 @@ export default function CalculatorFrame({ embedded, title, label = title, produc
           <h3>{title}</h3>
           <button type="button" className="oz-mini-icon" aria-label="Закрыть калькулятор" onClick={close}><X size={14} /></button>
         </header>
-        <div className="oz-mini-sub" title={product.name}>{product.code} · {product.name}</div>
+        {product.code && <div className="oz-mini-sub">{product.code}</div>}
       </>}
       {children}
     </div>
@@ -85,7 +85,7 @@ export default function CalculatorFrame({ embedded, title, label = title, produc
   const { stacked, ...panelStyle } = position;
   return createPortal(
     <section ref={panel} className={"oz-mini" + (stacked ? " oz-mini-stacked" : "")}
-      role="dialog" aria-label={label + " · " + product.code}
+      role="dialog" aria-label={product.code ? label + " · " + product.code : label}
       style={{ ...panelStyle, "--oz-mini-max-height": position.maxHeight + "px" }}>
       {content}
     </section>,
