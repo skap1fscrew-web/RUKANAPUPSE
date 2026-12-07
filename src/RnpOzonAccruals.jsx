@@ -84,8 +84,8 @@ export function RnpOzonSalesPrice({item,report,error}) {
     (sales ? 'Нет полной суммы продаж или количества проданных штук в начислениях' :
       report?.items && !report.incomplete ? 'За день нет подтверждённых продаж по начислениям' :
         error ? 'История начислений временно недоступна' : 'Нет подтверждённых данных о продажах за эту дату');
-  return <span className="font-semibold text-[#636877]" title={title}>
-    {available ? (approximate ? '≈ ' : '') + price.format(average) : '—'}
+  return <span className="font-semibold text-[#636877]" data-uncertain={approximate || undefined} title={title}>
+    {available ? price.format(average) : '—'}
   </span>;
 }
 
@@ -114,10 +114,10 @@ export function RnpOzonProfit({item,report,error,showRoi=false}) {
     'Себестоимость проданных товаров ' + rubles(costCents),
   ];
   if (cost) details.push(`${units} шт. · ${exactPrice.format(cost.unit)} ₽/шт. · себестоимость от ${dateFormat.format(new Date(cost.day+'T12:00:00Z'))}`);
-  const qualifier = approximate ? '≈ ' : '';
+  if (approximate) details.push('Предварительный расчёт');
   return <span className={'rnp-ozon-profit-value font-semibold ' + tone(totalCents)}
-    title={`ЧП ${qualifier}${rubles(totalCents)}. ${details.join('. ')}`}>
-    {qualifier + format(price,totalCents) + ' ₽'}
+    data-uncertain={approximate || undefined} title={`ЧП ${rubles(totalCents)}. ${details.join('. ')}.`}>
+    {format(price,totalCents) + ' ₽'}
   </span>;
 }
 
@@ -129,16 +129,18 @@ export function RnpOzonAccrualCell({item,known,day,report,error,expanded,popupId
   }
   const {amountCents} = item || zero;
   const pending = waitingForAccruals(item,report);
-  const approximate = report.incomplete || report.preliminary;
+  const approximate = !pending && (report.incomplete || report.preliminary);
   const title = pending ? 'Подтверждённых начислений по товару пока нет' :
     exactAmount(amountCents) + (report.preliminary ? ' · данные на текущий момент' : '') +
       (report.incomplete ? ' · часть начислений дня требует уточнения' : '');
   return <button type="button" className={'rnp-ozon-accrual-trigger h-full min-h-[26px] w-full whitespace-nowrap px-0.5 text-[11px] font-semibold ' + tone(amountCents)}
-    title={title} aria-label={`Начисления за ${date}, ${title}`} aria-expanded={expanded}
+    data-uncertain={approximate || undefined} title={title} aria-label={`Начисления за ${date}, ${title}`} aria-expanded={expanded}
     aria-haspopup="dialog" aria-controls={expanded ? popupId : undefined} onClick={event => onOpen(event.currentTarget)}>
-    {pending ? '—' : (approximate ? '≈ ' : '') + format(compact,amountCents)}
+    {pending ? '—' : format(compact,amountCents)}
   </button>;
 }
+
+const isTaxApproximate = report => report.preliminary || report.taxIncomplete;
 
 function taxStatus(item,report) {
   if (report.backfillIssue) return `Дозагрузка Ozon за день требует сверки (${report.backfillIssue}).`;
@@ -162,11 +164,12 @@ export function RnpOzonTaxCell({item,known,report,error,day,expanded,popupId,onO
   const tax = item?.tax;
   const detail = taxStatus(item,report);
   const date = dateFormat.format(new Date(day+'T12:00:00Z'));
-  const qualifier = report.preliminary || report.taxIncomplete ? '≈ ' : '';
-  const amount = tax ? qualifier + format(price,tax.totalCents) + ' ₽' : '—';
-  const hint = tax ? [qualifier + exactPrice.format(tax.totalCents/100) + ' ₽',detail].filter(Boolean).join(' · ') : detail;
+  const approximate = !!tax && isTaxApproximate(report);
+  const amount = tax ? format(price,tax.totalCents) + ' ₽' : '—';
+  const hint = tax ? [exactPrice.format(tax.totalCents/100) + ' ₽',
+    report.preliminary ? 'Данные на текущий момент' : '',detail].filter(Boolean).join(' · ') : detail;
   return <button type="button" className="rnp-ozon-accrual-trigger flex h-full min-h-[26px] w-full items-center justify-center whitespace-nowrap px-0.5 py-0.5 text-[11px] font-semibold leading-tight text-[#636877]"
-    title={hint} aria-label={`Налоги за ${date}, ${hint}`} aria-expanded={expanded}
+    data-uncertain={approximate || undefined} title={hint} aria-label={`Налоги за ${date}, ${hint}`} aria-expanded={expanded}
     aria-haspopup="dialog" aria-controls={expanded ? popupId : undefined} onClick={event=>onOpen(event.currentTarget)}>
     {amount}
   </button>;
@@ -197,7 +200,7 @@ function TaxBreakdown({item,report}) {
         ['Доля от реализации',null],
       ].map(([label,cents])=><div key={label} className={'flex justify-between gap-3 ' + (label === 'Итого' ? 'border-t border-[#E0E3EA] pt-1.5 font-semibold' : '')}>
         <dt>{label}</dt>
-        <dd className="shrink-0 tabular-nums">{cents == null ? (tax.share == null ? '—' : percent.format(tax.share)) : exactPrice.format(cents/100) + ' ₽'}</dd>
+        <dd className="shrink-0 tabular-nums" data-uncertain={label === 'Итого' && isTaxApproximate(report) || undefined}>{cents == null ? (tax.share == null ? '—' : percent.format(tax.share)) : exactPrice.format(cents/100) + ' ₽'}</dd>
       </div>)}
     </dl>}
     {detail && <p className="text-xs text-[#636877]">{detail}</p>}
@@ -290,7 +293,8 @@ export function RnpOzonAccrualPopover({id,anchor,product,day,report,item,onClose
               onClick={close}><X size={15} aria-hidden="true" /></button>
           </div>
           {showTax ? <TaxBreakdown item={item} report={report} /> : <>
-          <div className={'text-base font-extrabold tabular-nums ' + tone(amountCents)}>{pending ? '—' : exactAmount(amountCents)}</div>
+          <div className={'text-base font-extrabold tabular-nums ' + tone(amountCents)}
+            data-uncertain={!pending && (report.incomplete || report.preliminary) || undefined}>{pending ? '—' : exactAmount(amountCents)}</div>
           {Object.keys(lines).length ? (
             <div className="divide-y divide-[#E0E3EA] overflow-hidden rounded-lg border border-[#E0E3EA] text-xs">
               {Object.entries(groups).map(([key,label]) => {

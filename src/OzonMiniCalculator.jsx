@@ -45,7 +45,7 @@ export default function OzonMiniCalculator({project,product,anchor,onClose,embed
   if(key==='price'&&item?.min!==item?.max&&item?.day&&item?.value==null)return `${date(item.day)} · разные цены`;
   if(item?.value==null)return 'Нет данных';
   if(key==='price')return date(item.day);
-  if(key==='cost')return `${date(item.day)}${item.uncertain?' ≈':''}`;
+  if(key==='cost')return date(item.day);
   return `${item.days}/14`;
  };
  const sourceTitle=key=>{

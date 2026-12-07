@@ -142,8 +142,9 @@ body { margin: 0; }
 .product-detail-restyled .uppercase.tracking-wide > svg {
   display: none;
 }
+[data-uncertain="true"],
 .allplugs-rnp-table tbody td[data-uncertain="true"],
-.allplugs-rnp-table tbody td > span[data-uncertain="true"] {
+.allplugs-rnp-table tbody td > [data-uncertain="true"] {
   color: #C76B6B !important;
 }
 .allplugs-rnp-table tbody td[style*="sticky"]:has(> span.px-2\.5),

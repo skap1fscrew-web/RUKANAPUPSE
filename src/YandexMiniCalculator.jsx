@@ -21,7 +21,7 @@ export default function YandexMiniCalculator({project,product,anchor,onClose,emb
  useEffect(()=>{if(manualOnly||loading||dirty.current.has('commissionYm')||!(Number(draft.priceYm)>0))return;const timer=setTimeout(()=>void tariff(draft.priceYm),600);return()=>clearTimeout(timer);},[draft.priceYm,loading,manualOnly]);
  const calc=yandexEconomics(draft),valid=calc.valid&&['priceYm','cost','sppYm','drrYm','commissionYm','acquiringYm','taxRateYm'].every(k=>draft[k]!=null&&String(draft[k]).trim()!==''&&Number.isFinite(Number(String(draft[k]).replace(',','.')))),manual=draft.ymLogisticsMode==='manual';
  const sourceMap={priceYm:'price',cost:'cost',sppYm:'spp',drrYm:'drr',commissionYm:'commission',logisticsManualYm:'logistics'};
- const source=key=>{if(dirty.current.has(key))return 'Вручную';if(loading)return '…';const value=context?.[sourceMap[key]];if(value?.value==null)return 'Из карточки';return value.day?value.day.slice(8,10)+'.'+value.day.slice(5,7)+(value.uncertain?' ≈':''):value.days+'/14';};
+ const source=key=>{if(dirty.current.has(key))return 'Вручную';if(loading)return '…';const value=context?.[sourceMap[key]];if(value?.value==null)return 'Из карточки';return value.day?value.day.slice(8,10)+'.'+value.day.slice(5,7):value.days+'/14';};
  const field=(label,key,unit='%',hint)=>{
   const caption=!manualOnly&&sourceMap[key]?source(key):undefined;
   const details=[calculatorSourceHint(context,sourceMap[key],caption),hint].filter(Boolean).join(' · ');

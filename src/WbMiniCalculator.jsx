@@ -15,7 +15,7 @@ export default function WbMiniCalculator({project,product,anchor,onClose,embedde
  },[project,product.code,manualOnly]);
  const calc=wbEconomics(draft),manual=draft.wbLogisticsMode==='manual';
  const sourceMap={price:'price',cost:'cost',spp:'spp',drr:'drr',commission:'commission',logisticsManualWb:'logistics'};
- const source=key=>{if(dirty.current.has(key))return 'Вручную';if(loading)return '…';const value=context?.[sourceMap[key]];if(value?.value==null)return 'Из карточки';return value.day?value.day.slice(8,10)+'.'+value.day.slice(5,7)+(value.uncertain?' ≈':''):value.days+'/14';};
+ const source=key=>{if(dirty.current.has(key))return 'Вручную';if(loading)return '…';const value=context?.[sourceMap[key]];if(value?.value==null)return 'Из карточки';return value.day?value.day.slice(8,10)+'.'+value.day.slice(5,7):value.days+'/14';};
  const field=(label,key,unit='%',hint)=>{
   const caption=!manualOnly&&sourceMap[key]?source(key):undefined;
   const details=[calculatorSourceHint(context,sourceMap[key],caption),hint].filter(Boolean).join(' · ');

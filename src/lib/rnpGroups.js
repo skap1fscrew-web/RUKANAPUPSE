@@ -81,7 +81,7 @@ export function makeRnpGroups(products, metrics, marketplace, custom, abcSetting
     const reasons = new Map(ranked.map(({id, value}) => {
       if (definition.reason) return [id, definition.reason(value)];
       const spec = RNP_GROUP_METRICS[metric];
-      const prefix = {roi: 'ROI ', stock: 'Остаток ', age: 'Без смены цены ≥ ', cover: 'Запас ≈ ', drr: 'ДРРвз '}[metric];
+      const prefix = {roi: 'ROI ', stock: 'Остаток ', age: 'Без смены цены ≥ ', cover: 'Запас ', drr: 'ДРРвз '}[metric];
       return [id, `${prefix}${groupNumber(value, spec.digits)}${spec.suffix}`];
     }));
     const unknown = unavailable ? linked.length : values.filter(({value}) => value == null).length;
