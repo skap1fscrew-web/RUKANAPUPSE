@@ -1,6 +1,6 @@
 import {logisticsPerSale} from './logistics-history.mjs';
 import {loadYandexRnp,loadYandexCalculatorContext} from './yandex-rnp.mjs';
-import {loadWbRnp} from './wb-rnp.mjs';
+import {loadWbRnp,loadWbRnpAccruals} from './wb-rnp.mjs';
 import {loadWbCalculatorContext} from './wb-economics-history.mjs';
 import {fetchOzonCommission} from './ozon-tariff.mjs';
 import {fetchYandexCommission} from './yandex-tariff.mjs';
@@ -85,6 +85,11 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
     if(!['droprise','melori'].includes(project)||!validOzonRnpAccrualRange(from,to))throw new ApiError(400,'Некорректный проект или период начислений');
     const result=await loadOzonRnpAccruals(pool,project,from,to);
     return json(url.searchParams.get('profit')==='1' ? await addOzonRnpProfit(pool,project,from,to,result) : result);
+   }
+   if(path==='/api/wb-rnp-accruals'&&request.method==='GET'){
+    const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to');
+    if(!['droprise','melori'].includes(project)||!validOzonRnpAccrualRange(from,to))throw new ApiError(400,'Некорректный проект или период начислений');
+    return json(await loadWbRnpAccruals(pool,project,from,to,url.searchParams.get('profit')==='1'));
    }
    if(path==='/api/product-sales-history'&&request.method==='GET'){
     const code=url.searchParams.get('code')?.trim();

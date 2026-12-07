@@ -4,10 +4,12 @@ export const RNP_OZON_SALES_PRICE = "ozonSalesPrice";
 export const RNP_OZON_TAX = "ozonTax";
 export const RNP_OZON_PROFIT = "ozonProfit";
 export const RNP_OZON_ROI = "ozonRoi";
+export const RNP_FINANCE_ROWS = [RNP_OZON_ROI, RNP_OZON_ACCRUALS, RNP_OZON_SALES_PRICE, RNP_OZON_TAX, RNP_OZON_PROFIT];
+
 
 const primaryGroups = [
   ["orders", "orderSum"],
-  [RNP_OZON_ROI, RNP_OZON_ACCRUALS, RNP_OZON_SALES_PRICE, RNP_OZON_TAX, RNP_OZON_PROFIT],
+  RNP_FINANCE_ROWS,
   ["priceBefore", "priceAfter", "priceDisc"],
   ["internal", "drr", "adViews", "adClicks", "adCtr"],
   RNP_STOCK_METRICS,
@@ -23,14 +25,19 @@ const definitions = [
 ];
 const defaultRows = [...RNP_AUTOMATIC_ROWS, ...promotion];
 
-export function normalizeRnpRowSettings(saved, legacyRows) {
+export function normalizeRnpRowSettings(saved, legacyRows, marketplace) {
   const legacy = Array.isArray(legacyRows) ? [...new Set(legacyRows.filter(id => id !== "promo"))] : null;
   const usesLegacyDefaults = legacy && legacy.length === RNP_AUTOMATIC_ROWS.length &&
     RNP_AUTOMATIC_ROWS.every(id => legacy.includes(id));
   const list = (value, fallback = []) => Array.isArray(value)
     ? [...new Set(value.filter(id => typeof id === "string" && id !== "promo"))] : fallback;
+  const visible = list(saved?.visible, !legacy || usesLegacyDefaults ? [...defaultRows] : legacy);
+  if (marketplace === "wb" && saved?.wbFinancialRowsVersion !== 1) {
+    for (const id of RNP_FINANCE_ROWS) if (!visible.includes(id)) visible.push(id);
+  }
   return {
-    visible: list(saved?.visible, !legacy || usesLegacyDefaults ? [...defaultRows] : legacy),
+    visible,
+    ...(marketplace === "wb" ? {wbFinancialRowsVersion:1} : {}),
     hiddenGroups: list(saved?.hiddenGroups),
     order: list(saved?.order),
     expanded: list(saved?.expanded),

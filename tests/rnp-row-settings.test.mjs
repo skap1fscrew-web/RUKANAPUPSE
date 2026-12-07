@@ -36,3 +36,12 @@ test("Старые пользовательские настройки сохр�
   assert.deepEqual(shown[0].tasks.map(task=>task.id),["sales"]);
   assert.deepEqual(configured.expanded,[RNP_OZON_ROI]);
 });
+
+test("У WB появляется финансовая группа, дальнейшие настройки строк сохраняются", () => {
+  const configured = normalizeRnpRowSettings({visible:["orders","sales"]},null,"wb");
+  const groups = getVisibleRnpGroups(getRnpMetricGroups(tasks,[]),configured);
+  assert.deepEqual(groups.find(group => group.id === RNP_OZON_ROI).tasks.map(task => task.id),
+    [RNP_OZON_ROI,"ozonAccruals","ozonSalesPrice","ozonTax","ozonProfit","sales"]);
+  const visible = configured.visible.filter(id => id !== "ozonTax");
+  assert.deepEqual(normalizeRnpRowSettings({...configured,visible},null,"wb").visible,visible);
+});

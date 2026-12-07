@@ -29,35 +29,37 @@ async function loadCostsBefore(pool,project,codes,day) {
   return new Map(rows.map(({code,day,item,uncertain}) => [code,unitCost(day,{items:{[code]:item},uncertain},code)]));
 }
 
-function profitFor(item,report,cost,day) {
+function profitFor(item,report,cost,day,signedCosts) {
+  if (signedCosts && item.incomplete) return {unavailable:'Часть операций по товару требует сверки'};
   const noConfirmedTax = item.tax == null;
   const hasTaxOperations = item.salesWithCoinvestmentCents !== undefined || item.sales ||
-    item.lines.realization || item.lines.compensation;
-  if (noConfirmedTax && (hasTaxOperations || report.incomplete || report.taxIncomplete)) {
+    item.lines.realization || (signedCosts ? item.returns : item.lines.compensation);
+  if (noConfirmedTax && (hasTaxOperations || (!signedCosts && report.incomplete) || report.taxIncomplete)) {
     return {unavailable:'Нет подтверждённой суммы налога'};
   }
-  const units = item.sales ? item.sales.units : 0;
-  if (!Number.isSafeInteger(units) || units < 0) return {unavailable:'Нет подтверждённого количества продаж'};
-  if (units > 0 && !cost) return {unavailable:'Нет себестоимости за эту или более раннюю дату'};
+  const units = signedCosts ? item.costUnits : (item.sales ? item.sales.units : 0);
+  if (!Number.isSafeInteger(units) || (!signedCosts && units < 0)) return {unavailable:'Нет подтверждённого количества продаж'};
+  if (units !== 0 && !cost) return {unavailable:'Нет себестоимости за эту или более раннюю дату'};
   const taxCents = item.tax?.totalCents ?? 0;
-  const costCents = units ? Math.round(cost.unit * units * 100) : 0;
+  const costCents = units ? Math.sign(units) * Math.round(cost.unit * Math.abs(units) * 100) : 0;
   const totalCents = item.amountCents - taxCents - costCents;
   if (![item.amountCents,taxCents,costCents,totalCents].every(Number.isSafeInteger)) {
     return {unavailable:'Не удалось сверить суммы ЧП'};
   }
   return {
-    totalCents,taxCents,costCents,units,cost:units ? cost : null,
+    totalCents,taxCents,costCents,units,cost:units && cost ? cost : null,
     roi:costCents > 0 ? totalCents / costCents : null,
     approximate:!!(report.preliminary || report.incomplete || report.taxIncomplete ||
+      (signedCosts && (item.accrualsEstimated || item.returns > 0 || (item.tax && report.taxEstimated))) ||
       (units && (cost.approximate || cost.day !== day))),
   };
 }
 
-export async function addOzonRnpProfit(pool,project,from,to,result) {
+export async function addOzonRnpProfit(pool,project,from,to,result,{signedCosts=false} = {}) {
   const days = Object.entries(result.days).filter(([,report]) => !report.unavailable && Object.keys(report.items).length);
   if (!days.length) return result;
   const sales = days.flatMap(([day,report]) => Object.entries(report.items)
-    .filter(([,item]) => item.tax && item.sales?.units > 0).map(([code]) => [day,code]));
+    .filter(([,item]) => item.tax && (signedCosts ? item.costUnits !== 0 && Number.isSafeInteger(item.costUnits) : item.sales?.units > 0)).map(([code]) => [day,code]));
   const history = sales.length ? (await loadInventoryCostHistory(pool,project,from,to)).days : {};
   const datedCosts = Object.entries(history).sort(([a],[b]) => b.localeCompare(a));
   const availableCost = (day,code) => {
@@ -72,7 +74,7 @@ export async function addOzonRnpProfit(pool,project,from,to,result) {
   const earlierCosts = await loadCostsBefore(pool,project,missing,from);
   for (const [day,report] of days) {
     for (const [code,item] of Object.entries(report.items)) {
-      item.profit = profitFor(item,report,availableCost(day,code) ?? earlierCosts.get(code),day);
+      item.profit = profitFor(item,report,availableCost(day,code) ?? earlierCosts.get(code),day,signedCosts);
     }
   }
   return result;

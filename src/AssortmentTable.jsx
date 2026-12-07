@@ -2,8 +2,8 @@ import RnpTableScroll from './RnpTableScroll';
 import RnpMarketplaceSwitch from './RnpMarketplaceSwitch';
 import RnpProductGroups from './RnpProductGroups';
 import RnpRowSettings from './RnpRowSettings';
-import {RNP_AUTOMATIC_ROWS,RNP_STOCK_METRICS,RNP_OZON_ACCRUALS,RNP_OZON_SALES_PRICE,RNP_OZON_TAX,RNP_OZON_PROFIT,RNP_OZON_ROI,getRnpMetricGroups,getVisibleRnpGroups,normalizeRnpRowSettings} from './lib/rnpRowSettings';
-import {RnpOzonAccrualCell,RnpOzonAccrualPopover,RnpOzonProfit,RnpOzonSalesPrice,RnpOzonTaxCell,rnpOzonAccrualItem,useOzonRnpAccruals} from './RnpOzonAccruals';
+import {RNP_AUTOMATIC_ROWS,RNP_FINANCE_ROWS,RNP_STOCK_METRICS,RNP_OZON_ACCRUALS,RNP_OZON_SALES_PRICE,RNP_OZON_TAX,RNP_OZON_PROFIT,RNP_OZON_ROI,getRnpMetricGroups,getVisibleRnpGroups,normalizeRnpRowSettings} from './lib/rnpRowSettings';
+import {RnpOzonAccrualCell,RnpOzonAccrualPopover,RnpOzonProfit,RnpOzonSalesPrice,RnpOzonTaxCell,rnpOzonAccrualItem,useRnpAccruals} from './RnpOzonAccruals';
 import TaxSettings from './TaxSettings';
 import {groupMetrics, makeRnpGroups, RNP_ABC_PREFIX, rnpAbcKey, shiftRnpDay, unchangedPriceDays, validCustomGroup} from './lib/rnpGroups';
 import {OWN_WAREHOUSES, scopedMsStock, cardStockSources} from './lib/projectStock';
@@ -10350,14 +10350,14 @@ function loadRnpOverviewRows() {
   if (Array.isArray(previousGrouped)) return [...new Set([...previousGrouped,RNP_OZON_ACCRUALS,RNP_OZON_SALES_PRICE,RNP_OZON_TAX,RNP_OZON_PROFIT,RNP_OZON_ROI])];
   const previous = lsGet("rnp.ovRows.v6", [...lsGet("rnp.ovRows.v5", [...lsGet("rnp.ovRows.v4", [...lsGet("rnp.ovRows.v3", [...lsGet("rnp.ovRows.v2", [...lsGet("rnp.ovRows", RNP_AUTOMATIC_ROWS), "stock"]), "ownStock"]), "logistics"]), "redemptionForecast"]), "inventoryCost"]);
   const withTotal = RNP_STOCK_METRICS.some(id => previous.includes(id)) ? [...previous, "totalStock"] : previous;
-  return [...new Set([...withTotal,RNP_OZON_ACCRUALS,RNP_OZON_SALES_PRICE,RNP_OZON_TAX,RNP_OZON_PROFIT,RNP_OZON_ROI])];
+  return [...new Set([...withTotal,...RNP_FINANCE_ROWS])];
 }
 
 const RNP_ROW_SETTINGS_EVENT = "allplugs:rnp-row-settings";
 
-function readRnpRowSettings(key) {
+function readRnpRowSettings(key, marketplace) {
   const saved = lsGet(key, null);
-  if (saved) return normalizeRnpRowSettings(saved);
+  if (saved) return normalizeRnpRowSettings(saved, null, marketplace);
   const legacy = loadRnpOverviewRows();
   for (const [flag, ids] of [
     ["roiForecastRowAdded", ["roiForecast"]],
@@ -10368,7 +10368,7 @@ function readRnpRowSettings(key) {
   ]) {
     if (!lsGet("rnp." + flag, false)) legacy.push(...ids);
   }
-  return normalizeRnpRowSettings(null, legacy);
+  return normalizeRnpRowSettings(null, legacy, marketplace);
 }
 
 function RnpProductImage({ src, onOpen }) {
@@ -10402,8 +10402,8 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const showFund = marketplace === "ym" ? false : fundColumns[project] ?? true;
   const rowSettingsKey = `${project}:${marketplace}:rnp.rowSettings.v1`;
   const [savedRowSettings, setSavedRowSettings] = useState({});
-  const rowSettings = useMemo(() => savedRowSettings[rowSettingsKey] ?? readRnpRowSettings(rowSettingsKey),
-    [savedRowSettings, rowSettingsKey]);
+  const rowSettings = useMemo(() => savedRowSettings[rowSettingsKey] ?? readRnpRowSettings(rowSettingsKey, marketplace),
+    [savedRowSettings, rowSettingsKey, marketplace]);
   useEffect(() => {
     const sync = event => {
       if (event.detail.key !== rowSettingsKey) return;
@@ -10411,7 +10411,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
     };
     const syncTab = event => {
       if (event.key !== rowSettingsKey) return;
-      setSavedRowSettings(previous => ({...previous,[rowSettingsKey]:readRnpRowSettings(rowSettingsKey)}));
+      setSavedRowSettings(previous => ({...previous,[rowSettingsKey]:readRnpRowSettings(rowSettingsKey, marketplace)}));
     };
     window.addEventListener(RNP_ROW_SETTINGS_EVENT, sync);
     window.addEventListener("storage", syncTab);
@@ -10419,7 +10419,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
       window.removeEventListener(RNP_ROW_SETTINGS_EVENT, sync);
       window.removeEventListener("storage", syncTab);
     };
-  }, [rowSettingsKey]);
+  }, [rowSettingsKey, marketplace]);
   const changeRowSettings = update => {
     const settings = update(rowSettings);
     setSavedRowSettings(previous => ({...previous,[rowSettingsKey]:settings}));
@@ -10481,13 +10481,14 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const end = new Date(); end.setHours(0, 0, 0, 0); end.setDate(end.getDate() + endOff);
   const start = new Date(end); start.setDate(start.getDate() - (SPAN - 1));
   const dayList = buildDays(iso(start), SPAN);
-  const showOzonMetric = id => marketplace === "ozon" && !rowSettings.hiddenGroups.includes(RNP_OZON_ROI) && rowSettings.visible.includes(id);
-  const showOzonAccruals = showOzonMetric(RNP_OZON_ACCRUALS);
-  const showOzonSalesPrice = showOzonMetric(RNP_OZON_SALES_PRICE);
-  const showOzonTax = showOzonMetric(RNP_OZON_TAX);
-  const showOzonProfit = showOzonMetric(RNP_OZON_PROFIT) || showOzonMetric(RNP_OZON_ROI);
-  const accrualScope = showOzonAccruals || showOzonTax ? `${project}:${iso(start)}:${iso(end)}:${showOzonAccruals}:${showOzonTax}` : null;
-  const accrualHistory = useOzonRnpAccruals(showOzonAccruals || showOzonSalesPrice || showOzonTax || showOzonProfit,project,iso(start),iso(end),showOzonProfit);
+  const hasFinancialRows = marketplace === "ozon" || marketplace === "wb";
+  const showFinancialMetric = id => hasFinancialRows && !rowSettings.hiddenGroups.includes(RNP_OZON_ROI) && rowSettings.visible.includes(id);
+  const showAccruals = showFinancialMetric(RNP_OZON_ACCRUALS);
+  const showSalesPrice = showFinancialMetric(RNP_OZON_SALES_PRICE);
+  const showTax = showFinancialMetric(RNP_OZON_TAX);
+  const showProfit = showFinancialMetric(RNP_OZON_PROFIT) || showFinancialMetric(RNP_OZON_ROI);
+  const accrualScope = showAccruals || showTax ? `${marketplace}:${project}:${iso(start)}:${iso(end)}:${showAccruals}:${showTax}` : null;
+  const accrualHistory = useRnpAccruals(showAccruals || showSalesPrice || showTax || showProfit,marketplace,project,iso(start),iso(end),showProfit);
   useEffect(closeAccrual,[accrualScope,closeAccrual]);
   const lastClosedDay = shiftRnpDay(historyDay(), -1);
   const groupDay = iso(end) < lastClosedDay ? iso(end) : lastClosedDay;
@@ -10603,7 +10604,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const dow = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
   const statusColor = (name) => (statuses.find((x) => x.name === name) || {}).color || "#a3a3a3";
   const availableTasks = [
-    ...(marketplace === "ozon" ? [
+    ...(hasFinancialRows ? [
       { id:RNP_OZON_ACCRUALS, label:"Начисления", kind:"ozonAccruals" },
       { id:RNP_OZON_SALES_PRICE, label:"Ср. цена продаж", kind:"ozonSalesPrice" },
       { id:RNP_OZON_TAX, label:"Налоги", kind:"ozonTax" },
@@ -10935,7 +10936,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                         : <span className={"px-2.5" + (detail ? " pl-[23px]" : "")}>{t.label}</span>)}
                     </td>
                     {t ? dayList.map((d) => {
-                      if ([RNP_OZON_ACCRUALS,RNP_OZON_SALES_PRICE,RNP_OZON_TAX,RNP_OZON_PROFIT,RNP_OZON_ROI].includes(t.id)) {
+                      if (RNP_FINANCE_ROWS.includes(t.id)) {
                         const report = accrualHistory.days[d.key];
                         const item = rnpOzonAccrualItem(report,p.code);
                         const known = report && !report.unavailable && accrualHistory.codes.has(String(p.code ?? "").split("_")[0]);

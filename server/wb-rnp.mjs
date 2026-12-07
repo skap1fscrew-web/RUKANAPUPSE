@@ -1,3 +1,5 @@
+import {addWbAccrualRow, buildWbAccrualHistory, newWbAccrual, wbAccrualFields, WB_ACCRUALS_VERSION} from './wb-rnp-accruals.mjs';
+import {taxEntities} from './tax-entities.mjs';
 import {refreshWbRoi} from './wb-economics-history.mjs';
 import {historyDay,isFrozenDay} from './history-policy.mjs';
 import {isDeepStrictEqual} from 'node:util';
@@ -11,9 +13,21 @@ const save=async(pool,table,key,value)=>pool.query(`insert into ${table}(key,val
 async function wbRequest(fetcher,url,token,body){const r=await fetcher(url,{method:body?'POST':'GET',headers:{Authorization:token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(60000)});if(r.status===204)return null;if(!r.ok)throw Error('WB_HTTP_'+r.status);return r.json();}
 export function financeDays(rows){
  const days={},units={};const seen=new Set();
- for(const row of rows){if(seen.has(row.rrdId))continue;seen.add(row.rrdId);const day=String(row.rrDate||'').slice(0,10),nm=String(row.nmId||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!nm||nm==='0'||row.currency!=='RUB')continue;
-  const entry=days[day]||=( {items:{},complete:true,source:'WB Finance daily · rrDate'} );
-  const item=entry.items[nm]||={expenseCents:0,units:0,commissionWeight:0,commissionSum:0};
+ for (const row of rows) {
+  if (seen.has(row.rrdId)) continue;
+  seen.add(row.rrdId);
+  const day = String(row.rrDate || '').slice(0,10);
+  const nm = String(row.nmId || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || row.currency !== 'RUB') continue;
+  const entry = days[day] ??= {items:{},complete:true,source:'WB Finance daily · rrDate',accrualsVersion:WB_ACCRUALS_VERSION};
+  if (!/^\d+$/.test(nm) || Number(nm) === 0) {
+    if (['forPay','deliveryService','paidStorage','deduction','paidAcceptance','penalty','additionalPayment'].some(field => Number(row[field]))) {
+      entry.hasUnallocatedCharges = true;
+    }
+    continue;
+  }
+  const item = entry.items[nm] ??= {expenseCents:0,units:0,commissionWeight:0,commissionSum:0,accruals:newWbAccrual()};
+  addWbAccrualRow(item.accruals,row);
   if(finite(row.deliveryService)&&Number(row.deliveryService)!==0){item.expenseCents+=Math.round(Number(row.deliveryService)*100);const id=row.srid||row.shkId;if(id){const key=day+':'+nm;const set=units[key]||=new Map();set.set(String(id),Math.max(set.get(String(id))||0,Number(row.deliveryAmount)||0,Number(row.returnAmount)||0));}}
   if(row.docTypeName==='Продажа'&&Number(row.quantity)>0&&Number(row.retailPriceWithDisc)>0&&finite(row.commissionPercent)){const weight=Number(row.retailPriceWithDisc)*Number(row.quantity);item.commissionWeight+=weight;item.commissionSum+=weight*Number(row.commissionPercent);}
  }
@@ -23,7 +37,7 @@ export function financeDays(rows){
 export async function collectWbFinance(token,from,to,{fetcher=fetch,wait=pause}={}){
  const rows=[];let cursor=0;
  for(let page=0;page<100;page++){
-  const data=await wbRequest(fetcher,'https://finance-api.wildberries.ru/api/finance/v1/sales-reports/detailed',token,{dateFrom:from,dateTo:to,period:'daily',limit:100000,rrdId:cursor,fields:['rrdId','rrDate','currency','nmId','deliveryService','deliveryAmount','returnAmount','srid','shkId','docTypeName','quantity','retailPriceWithDisc','commissionPercent']});
+  const data=await wbRequest(fetcher,'https://finance-api.wildberries.ru/api/finance/v1/sales-reports/detailed',token,{dateFrom:from,dateTo:to,period:'daily',limit:100000,rrdId:cursor,fields:['rrdId','rrDate','currency','nmId','deliveryService','deliveryAmount','returnAmount','srid','shkId','docTypeName','quantity','retailPriceWithDisc','commissionPercent',...wbAccrualFields]});
   if(data===null)return financeDays(rows);
   if(!Array.isArray(data)||!data.length)throw Error('WB_FINANCE_INCOMPLETE');
   const next=Number(data.at(-1).rrdId);if(!Number.isSafeInteger(next)||next<=cursor)throw Error('WB_FINANCE_CURSOR');cursor=next;rows.push(...data);await wait(61000);
@@ -50,21 +64,64 @@ export async function saveWbAdvertisingSpend(pool,table,incoming,today){
  for(const[key,value]of [['wbAdSpend',spend],['wbAdMeta',meta]])if(!isDeepStrictEqual(prior[key]||{},value))await client.query(`insert into ${table}(key,value) values($1,$2::jsonb) on conflict(key) do update set value=excluded.value,updated_at=now()`,[key,JSON.stringify(value)]);await client.query('commit');
  }catch(error){await client.query('rollback');throw error;}finally{client.release();}
 }
-async function saveDays(pool,table,prefix,incoming,today){for(const[day,value]of Object.entries(incoming)){const old=await read(pool,table,prefix+day);if(isFrozenDay(day,today)&&old?.complete)continue;await save(pool,table,prefix+day,{...value,checkedAt:stamp()});}}
+async function saveDays(pool,table,prefix,incoming,today) {
+ for (const [day,value] of Object.entries(incoming)) {
+  const old = await read(pool,table,prefix+day);
+  if (isFrozenDay(day,today) && old?.complete) {
+   if (!value.accrualsVersion || old.accrualsVersion === value.accrualsVersion) continue;
+   const items = {...old.items};
+   for (const [nm,item] of Object.entries(value.items)) {
+    items[nm] = items[nm] ? {...items[nm],accruals:item.accruals} : item;
+   }
+   await save(pool,table,prefix+day,{...value,items,checkedAt:old.checkedAt});
+   continue;
+  }
+  await save(pool,table,prefix+day,{...value,checkedAt:stamp()});
+ }
+}
+async function loadWbProducts(pool,project) {
+ const table = project === 'melori' ? 'products' : 'droprise_products';
+ const {rows} = await pool.query(`select data from ${table}`);
+ return rows.map(({data}) => data).filter(p => !p.deletedAt && /^\d+$/.test(String(p.wb || '')));
+}
 export async function refreshWbRnp(pool,project,{fetcher=fetch,wait=pause,now=new Date(),forecastLimit=2}={}){
- const table=tableFor(project),today=historyDay(now),productTable=project==='melori'?'products':'droprise_products';
+ const table=tableFor(project),today=historyDay(now);
+ const owner = taxEntities.find(({wb}) => wb?.project === project);
+ const ownerSurname = owner?.name.split(' ')[1];
  const settings=Object.fromEntries((await pool.query(`select key,value from ${table} where key in ('wbApiKey','wbAdKey')`)).rows.map(x=>[x.key,x.value]));const tokens=[...new Set([settings.wbApiKey,settings.wbAdKey].filter(x=>typeof x==='string'&&x))];if(!tokens.length)return;
  const sync=await read(pool,table,'wbRnpSync')||{};
- let token;for(const candidate of tokens){try{const seller=await wbRequest(fetcher,'https://common-api.wildberries.ru/api/v1/seller-info',candidate);if(!seller?.name?.includes(project==='droprise'?'Капитин':'Чатова'))throw Error('WB_ACCOUNT_MISMATCH');token=candidate;break;}catch(error){if(error.message==='WB_ACCOUNT_MISMATCH')throw error;}}
+ let token;for(const candidate of tokens){try{const seller=await wbRequest(fetcher,'https://common-api.wildberries.ru/api/v1/seller-info',candidate);if(!ownerSurname || !seller?.name?.includes(ownerSurname))throw Error('WB_ACCOUNT_MISMATCH');token=candidate;break;}catch(error){if(error.message==='WB_ACCOUNT_MISMATCH')throw error;}}
  if(!token)throw Error('WB_CREDENTIALS');
- const ready=key=>!sync[key]?.nextAt||Date.now()>=sync[key].nextAt||(key==='advertising'&&sync[key]?.checkedAt&&!sync[key]?.error&&sync[key]?.spendVersion!==1);
- for(const[type,prefix,collector,from,to]of[['finance','wbFinanceDay:',collectWbFinance,shift(today,-28),shift(today,-1)],['advertising','wbFunnelDay:',collectWbAdvertising,shift(today,-14),today]]){
-  if(!ready(type))continue;
-  try{const first=(await pool.query(`select key from ${table} where key like $1 limit 1`,[prefix+'%'])).rows.length===0;const start=first?from:shift(today,-7);const values=await collector(type==='advertising'?(settings.wbAdKey||token):token,start,to,{fetcher,wait});await saveDays(pool,table,prefix,values,today);if(type==='advertising')await saveWbAdvertisingSpend(pool,table,values,today);sync[type]={checkedAt:stamp(),nextAt:Date.now()+6*3600000,...(type==='advertising'?{spendVersion:1}:{})};}
-  catch(error){sync[type]={error:/^[A-Z_0-9]+$/.test(error.message)?error.message:'WB_COLLECTION_FAILED',nextAt:Date.now()+15*60000};}
+ const versions = {finance:{accrualsVersion:WB_ACCRUALS_VERSION},advertising:{spendVersion:1}};
+ const ready = key => {
+  const prior = sync[key];
+  if (!prior?.nextAt || Date.now() >= prior.nextAt) return true;
+  return !!prior.checkedAt && !prior.error &&
+    Object.entries(versions[key] ?? {}).some(([field,version]) => prior[field] !== version);
+ };
+ for (const [type,prefix,collector,from,to] of [
+  ['finance','wbFinanceDay:',collectWbFinance,shift(today,-28),shift(today,-1)],
+  ['advertising','wbFunnelDay:',collectWbAdvertising,shift(today,-14),today],
+ ]) {
+  if (!ready(type)) continue;
+  try {
+   const first = (await pool.query(`select key from ${table} where key like $1 limit 1`,[prefix+'%'])).rows.length === 0;
+   const backfill = type === 'finance' && sync.finance?.accrualsVersion !== WB_ACCRUALS_VERSION;
+   const start = first || backfill ? from : shift(today,-7);
+   const tokenForReport = type === 'advertising' ? settings.wbAdKey || token : token;
+   const values = await collector(tokenForReport,start,to,{fetcher,wait});
+   await saveDays(pool,table,prefix,values,today);
+   if (type === 'advertising') await saveWbAdvertisingSpend(pool,table,values,today);
+   sync[type] = {checkedAt:stamp(),nextAt:Date.now()+6*3600000,...versions[type]};
+  } catch (error) {
+   sync[type] = {
+    error:/^[A-Z_0-9]+$/.test(error.message) ? error.message : 'WB_COLLECTION_FAILED',
+    nextAt:Date.now()+15*60000,
+   };
+  }
   await save(pool,table,'wbRnpSync',sync);
  }
- const products=(await pool.query(`select data from ${productTable}`)).rows.map(x=>x.data).filter(p=>!p.deletedAt&&/^\d+$/.test(String(p.wb||''))),ids=[...new Set(products.map(p=>Number(p.wb)))];if(!ids.length)return;
+ const products=await loadWbProducts(pool,project),ids=[...new Set(products.map(p=>Number(p.wb)))];if(!ids.length)return;
  await refreshWbRoi(pool,project,{today});
  let count=0;if(!ready('forecast'))return;
  for(const window of [7,28])for(let day=today;day>=shift(today,-13)&&count<forecastLimit;day=shift(day,-1)){
@@ -75,3 +132,8 @@ export async function refreshWbRnp(pool,project,{fetcher=fetch,wait=pause,now=ne
 }
 export function startWbRnp(pool){let running=false;const tick=async()=>{if(running)return;running=true;let c;try{c=await pool.connect();if(!(await c.query('select pg_try_advisory_lock(74380931) as locked')).rows[0].locked)return;for(const project of ['droprise','melori']){try{await refreshWbRnp(pool,project);}catch{console.error('wb_rnp_failed',project);}}}catch{console.error('wb_rnp_worker_failed');}finally{if(c){await c.query('select pg_advisory_unlock(74380931)').catch(()=>{});c.release();}running=false;}};void tick();const timer=setInterval(()=>void tick(),60000);timer.unref();return()=>clearInterval(timer);}
 export async function loadWbRnp(pool,project,from,to,window=7){const table=tableFor(project),rows=(await pool.query(`select key,value from ${table} where (key between $1 and $2) or (key between $3 and $4) or (key between $5 and $6) or (key between $7 and $8) or key='wbRnpSync'`,['wbFinanceDay:'+from,'wbFinanceDay:'+to,'wbFunnelDay:'+from,'wbFunnelDay:'+to,`wbForecast:${window}:`+from,`wbForecast:${window}:`+to,'wbRoiDay:'+from,'wbRoiDay:'+to])).rows,days={};let sync={};for(const row of rows){if(row.key==='wbRnpSync'){sync=row.value;continue;}const day=row.key.slice(-10);if(day>historyDay())continue;const entry=days[day]||={};entry[row.key.startsWith('wbFinance')?'finance':row.key.startsWith('wbFunnel')?'advertising':row.key.startsWith('wbRoi')?'roi':'forecast']=row.value;}return{days,sync};}
+
+export async function loadWbRnpAccruals(pool,project,from,to,showProfit) {
+ const [history,products] = await Promise.all([loadWbRnp(pool,project,from,to),loadWbProducts(pool,project)]);
+ return buildWbAccrualHistory(pool,project,from,to,history,products,showProfit);
+}

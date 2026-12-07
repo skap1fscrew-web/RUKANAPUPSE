@@ -1,7 +1,7 @@
 export const taxEntities = [
   {id:'moskvin', name:'ИП Москвин Андрей', marketplaces:'Дропрайс · Ozon, Яндекс Маркет', ozon:{project:'droprise',accountId:'738786'}},
-  {id:'kapitin', name:'ИП Капитин Сергей', marketplaces:'Дропрайс · Wildberries'},
-  {id:'chatova', name:'ИП Чатова Наталия', marketplaces:'Мелори · Wildberries, Ozon, Яндекс Маркет', ozon:{project:'melori',accountId:'2175209'}},
+  {id:'kapitin', name:'ИП Капитин Сергей', marketplaces:'Дропрайс · Wildberries', wb:{project:'droprise'}},
+  {id:'chatova', name:'ИП Чатова Наталия', marketplaces:'Мелори · Wildberries, Ozon, Яндекс Маркет', ozon:{project:'melori',accountId:'2175209'}, wb:{project:'melori'}},
 ];
 
 export const taxRegimes = {

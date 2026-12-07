@@ -27,8 +27,8 @@ const exactAmount = cents => format(exact,cents) + ' ₽';
 const tone = cents => cents > 0 ? 'text-[#087A5A]' : cents < 0 ? 'text-[#AD4C42]' : 'text-[#636877]';
 const waitingForAccruals = (item,report) => !item && (report.incomplete || report.preliminary || !!report.notices?.length);
 
-export function useOzonRnpAccruals(enabled,project,from,to,showProfit) {
-  const scope = enabled ? `${project}:${from}:${to}:${showProfit}` : null;
+export function useRnpAccruals(enabled,marketplace,project,from,to,showProfit) {
+  const scope = enabled ? `${marketplace}:${project}:${from}:${to}:${showProfit}` : null;
   const [history,setHistory] = useState(null);
   useEffect(() => {
     if (!scope) return;
@@ -42,7 +42,7 @@ export function useOzonRnpAccruals(enabled,project,from,to,showProfit) {
       try {
         const params = new URLSearchParams({project,from,to});
         if (showProfit) params.set('profit','1');
-        const response = await fetch('/api/ozon-rnp-accruals?' + params,
+        const response = await fetch(`/api/${marketplace}-rnp-accruals?` + params,
           {credentials:'include',signal:controller.signal});
         if (!response.ok) throw new Error('ACCRUAL_HISTORY');
         const result = await response.json();
@@ -61,7 +61,7 @@ export function useOzonRnpAccruals(enabled,project,from,to,showProfit) {
       controller.abort();
       clearTimeout(timer);
     };
-  },[scope,project,from,to,showProfit]);
+  },[scope,marketplace,project,from,to,showProfit]);
   return history?.scope === scope ? history : empty;
 }
 
@@ -74,12 +74,13 @@ export function rnpOzonAccrualItem(report,code) {
 export function RnpOzonSalesPrice({item,report,error}) {
   const sales = item?.sales;
   const available = sales?.cents > 0 && sales.units > 0;
-  const approximate = available && (report.preliminary || report.incomplete);
+  const incompleteSales = report?.marketplace === 'wb' ? item?.salesIncomplete : report?.incomplete;
+  const approximate = available && (report.preliminary || incompleteSales);
   const average = available ? sales.cents / sales.units / 100 : null;
   const title = available ? [
     `Продажи по начислениям: ${exactPrice.format(sales.cents / 100)} ₽ / ${sales.units.toLocaleString('ru-RU')} шт. = ${exactPrice.format(average)} ₽`,
     report.preliminary ? 'Данные на текущий момент' : '',
-    report.incomplete ? 'Часть начислений дня требует уточнения' : '',
+    incompleteSales ? 'Часть начислений дня требует уточнения' : '',
   ].filter(Boolean).join('. ') : report?.unavailable ||
     (sales ? 'Нет полной суммы продаж или количества проданных штук в начислениях' :
       report?.items && !report.incomplete ? 'За день нет подтверждённых продаж по начислениям' :
@@ -100,7 +101,7 @@ export function RnpOzonProfit({item,report,error,showRoi=false}) {
   const rubles = cents => format(exactPrice,cents) + ' ₽';
   if (showRoi) {
     if (!Number.isFinite(roi)) {
-      return <span className="text-[#636877]" title={units ? 'Себестоимость проданных товаров равна 0 ₽' : 'За день нет проданных товаров'}>—</span>;
+      return <span className="text-[#636877]" title={units > 0 ? 'Себестоимость проданных товаров равна 0 ₽' : 'За день нет положительной себестоимости продаж'}>—</span>;
     }
     const value = roiPercent.format(roi).replace('-','−');
     return <span className="font-semibold" data-uncertain={approximate || undefined}
@@ -129,10 +130,10 @@ export function RnpOzonAccrualCell({item,known,day,report,error,expanded,popupId
   }
   const {amountCents} = item || zero;
   const pending = waitingForAccruals(item,report);
-  const approximate = !pending && (report.incomplete || report.preliminary);
+  const approximate = !pending && (report.incomplete || report.preliminary || item?.accrualsEstimated);
   const title = pending ? 'Подтверждённых начислений по товару пока нет' :
     exactAmount(amountCents) + (report.preliminary ? ' · данные на текущий момент' : '') +
-      (report.incomplete ? ' · часть начислений дня требует уточнения' : '');
+      (report.incomplete || item?.accrualsEstimated ? ' · часть начислений дня требует уточнения' : '');
   return <button type="button" className={'rnp-ozon-accrual-trigger h-full min-h-[26px] w-full whitespace-nowrap px-0.5 text-[11px] font-semibold ' + tone(amountCents)}
     data-uncertain={approximate || undefined} title={title} aria-label={`Начисления за ${date}, ${title}`} aria-expanded={expanded}
     aria-haspopup="dialog" aria-controls={expanded ? popupId : undefined} onClick={event => onOpen(event.currentTarget)}>
@@ -140,17 +141,19 @@ export function RnpOzonAccrualCell({item,known,day,report,error,expanded,popupId
   </button>;
 }
 
-const isTaxApproximate = report => report.preliminary || report.taxIncomplete;
+const isTaxApproximate = report => report.preliminary || report.taxIncomplete || report.taxEstimated;
 
 function taxStatus(item,report) {
   if (report.backfillIssue) return `Дозагрузка Ozon за день требует сверки (${report.backfillIssue}).`;
+  const wb = report.marketplace === 'wb';
   if (!report.taxSettings) {
     const hint = 'Укажите режим и ставки за месяц в настройках «Налоговые ставки».';
     const sales = item?.salesWithCoinvestmentCents;
     return sales == null ? hint : `Продажи с учётом соинвеста ${exactPrice.format(sales/100)} ₽. ${hint}`;
   }
-  if (!['usn-income','ausn-income'].includes(report.taxSettings.regime)) return 'Расчёт в РНП Ozon доступен для УСН и АУСН «Доходы».';
-  if (item?.salesWithCoinvestmentCents === null || (item?.lines.realization && !item?.tax)) return 'В истории пока нет подтверждённой суммы продаж с соинвестом.';
+  if (!['usn-income','ausn-income'].includes(report.taxSettings.regime)) return 'Расчёт в РНП доступен для УСН и АУСН «Доходы».';
+  if (wb && item?.incomplete) return 'Часть операций по товару требует сверки.';
+  if (!wb && (item?.salesWithCoinvestmentCents === null || (item?.lines.realization && !item?.tax))) return 'В истории пока нет подтверждённой суммы продаж с соинвестом.';
   if (report.taxIncomplete) return 'Часть операций дня требует сверки.';
   if (!item?.tax) return 'За день нет подтверждённых продаж, возвратов или товарных компенсаций.';
   return '';
@@ -191,7 +194,7 @@ function TaxBreakdown({item,report}) {
     {tax && <dl className="space-y-1.5 text-xs">
       {[
         ['Реализация за вычетом возвратов',tax.realizationCents],
-        ['Продажи с учётом соинвеста',tax.salesCents],
+        ...(report.marketplace === 'wb' ? [] : [['Продажи с учётом соинвеста',tax.salesCents]]),
         ...(tax.compensationCents ? [['Товарные компенсации',tax.compensationCents]] : []),
         ['Исходящий НДС',tax.vatCents],
         ['База налога',tax.baseCents],
@@ -204,8 +207,8 @@ function TaxBreakdown({item,report}) {
       </div>)}
     </dl>}
     {detail && <p className="text-xs text-[#636877]">{detail}</p>}
-    {tax && <p className="text-xs text-[#636877]">Оценка по товарным начислениям Ozon.</p>}
-    {report.preliminary && <p className="text-xs text-[#636877]">Данные за текущий день могут измениться.</p>}
+    {tax && <p className="text-xs text-[#636877]">Оценка по товарным начислениям {report.marketplace === 'wb' ? 'WB на дату отчёта' : 'Ozon'}.</p>}
+    {report.preliminary && <p className="text-xs text-[#636877]">{report.marketplace === 'wb' ? 'Дневной отчёт может обновляться.' : 'Данные за текущий день могут измениться.'}</p>}
   </>;
 }
 
@@ -286,7 +289,7 @@ export function RnpOzonAccrualPopover({id,anchor,product,day,report,item,onClose
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <h3 id={id+'-title'} className="text-sm font-bold">{showTax ? 'Налоги' : 'Начисления'} за {date}</h3>
-              <p className="mt-0.5 text-xs text-[#636877]">{product.code} · Ozon</p>
+              <p className="mt-0.5 text-xs text-[#636877]">{product.code} · {report.marketplace === 'wb' ? 'WB' : 'Ozon'}</p>
             </div>
             <button type="button" ref={closeButton} aria-label={showTax ? 'Закрыть детализацию налогов' : 'Закрыть детализацию начислений'}
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#636877] hover:bg-[#EDF0F4]"
@@ -294,7 +297,7 @@ export function RnpOzonAccrualPopover({id,anchor,product,day,report,item,onClose
           </div>
           {showTax ? <TaxBreakdown item={item} report={report} /> : <>
           <div className={'text-base font-extrabold tabular-nums ' + tone(amountCents)}
-            data-uncertain={!pending && (report.incomplete || report.preliminary) || undefined}>{pending ? '—' : exactAmount(amountCents)}</div>
+            data-uncertain={!pending && (report.incomplete || report.preliminary || item?.accrualsEstimated) || undefined}>{pending ? '—' : exactAmount(amountCents)}</div>
           {Object.keys(lines).length ? (
             <div className="divide-y divide-[#E0E3EA] overflow-hidden rounded-lg border border-[#E0E3EA] text-xs">
               {Object.entries(groups).map(([key,label]) => {
@@ -317,7 +320,8 @@ export function RnpOzonAccrualPopover({id,anchor,product,day,report,item,onClose
               })}
             </div>
           ) : <p className="text-xs text-[#636877]">{pending ? 'Подтверждённых начислений по товару пока нет.' : 'За этот день начислений по товару нет.'}</p>}
-          {report.preliminary && <p className="text-xs text-[#636877]">Данные за текущий день могут измениться.</p>}
+          {report.preliminary && <p className="text-xs text-[#636877]">{report.marketplace === 'wb' ? 'Дневной отчёт может обновляться.' : 'Данные за текущий день могут измениться.'}</p>}
+          {item?.advertisingEstimated && <p className="text-xs text-[#636877]">Расходы на продвижение взяты из статистики кампаний WB.</p>}
           {report.notices?.map(notice => <p key={notice} className="text-xs text-[#636877]">{notice}</p>)}
           </>}
         </div>

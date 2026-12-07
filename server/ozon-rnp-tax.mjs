@@ -29,9 +29,10 @@ const sum = lines => Object.values(lines ?? {}).reduce((total, cents) => total +
 
 export function ozonIncomeTax(item, settings) {
   if (!settings || !Number.isSafeInteger(item.salesWithCoinvestmentCents)) return null;
-  const salesCents = item.salesWithCoinvestmentCents;
-  const compensationCents = sum(item.lines.compensation);
-  const realizationCents = sum(item.lines.realization);
+  return estimateIncomeTax(item.salesWithCoinvestmentCents, sum(item.lines.compensation), sum(item.lines.realization), settings);
+}
+
+export function estimateIncomeTax(salesCents, compensationCents, realizationCents, settings) {
   const incomeCents = salesCents + compensationCents;
   const vatCents = signedRound(incomeCents * settings.vatRate / (100 + settings.vatRate));
   const baseCents = incomeCents - vatCents;
