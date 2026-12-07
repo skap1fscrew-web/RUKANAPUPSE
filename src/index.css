@@ -112,7 +112,7 @@ body { margin: 0; }
   color: #646C7C !important;
 }
 .allplugs-rnp-table tbody td input,
-.allplugs-rnp-table tbody td > span {
+.allplugs-rnp-table tbody td > span:where(:not(.rnp-ozon-profit-value)) {
   color: #646C7C !important;
 }
 .allplugs-rnp-table tbody td.rnp-order-heat {
@@ -142,7 +142,8 @@ body { margin: 0; }
 .product-detail-restyled .uppercase.tracking-wide > svg {
   display: none;
 }
-.allplugs-rnp-table tbody td[data-uncertain="true"] {
+.allplugs-rnp-table tbody td[data-uncertain="true"],
+.allplugs-rnp-table tbody td > span[data-uncertain="true"] {
   color: #C76B6B !important;
 }
 .allplugs-rnp-table tbody td[style*="sticky"]:has(> span.px-2\.5),
