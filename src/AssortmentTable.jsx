@@ -2,7 +2,8 @@ import RnpTableScroll from './RnpTableScroll';
 import RnpMarketplaceSwitch from './RnpMarketplaceSwitch';
 import RnpProductGroups from './RnpProductGroups';
 import RnpRowSettings from './RnpRowSettings';
-import {RNP_AUTOMATIC_ROWS,RNP_FINANCE_ROWS,RNP_STOCK_METRICS,RNP_OZON_ACCRUALS,RNP_OZON_SALES_PRICE,RNP_OZON_TAX,RNP_OZON_PROFIT,RNP_OZON_ROI,getRnpMetricGroups,getVisibleRnpGroups,normalizeRnpRowSettings} from './lib/rnpRowSettings';
+import { RNP_COMMENT_PREFIX, RnpCommentCell, RnpCommentEditor, rnpCommentKey } from './RnpComment';
+import {RNP_AUTOMATIC_ROWS,RNP_COMMENT_ROW,RNP_FINANCE_ROWS,RNP_STOCK_METRICS,RNP_OZON_ACCRUALS,RNP_OZON_SALES_PRICE,RNP_OZON_TAX,RNP_OZON_PROFIT,RNP_OZON_ROI,getRnpMetricGroups,getVisibleRnpGroups,normalizeRnpRowSettings} from './lib/rnpRowSettings';
 import {RnpOzonAccrualCell,RnpOzonAccrualPopover,RnpOzonProfit,RnpOzonSalesPrice,RnpOzonTaxCell,rnpOzonAccrualItem,useRnpAccruals} from './RnpOzonAccruals';
 import TaxSettings from './TaxSettings';
 import {groupMetrics, makeRnpGroups, RNP_ABC_PREFIX, rnpAbcKey, shiftRnpDay, unchangedPriceDays, validCustomGroup} from './lib/rnpGroups';
@@ -1025,6 +1026,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const [purchaseBatches, setPurchaseBatches] = useState([]); // блок «Закупки» — партии [{id,name,status,cny,usd,cargo,items:[{id,productId,priceCny,qty}]}]
   const [batchArchive, setBatchArchive] = useState({});
   const [rnpAbc, setRnpAbc] = useState({});
+  const [rnpComments, setRnpComments] = useState({});
   const [archiveSaving, setArchiveSaving] = useState(false);
   const workingPurchaseBatches = useMemo(() => purchaseBatches.filter((batch) => !batchArchive[batch.id]), [purchaseBatches, batchArchive]);
   const archivedPurchaseBatches = useMemo(() => purchaseBatches
@@ -1355,6 +1357,8 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           .filter(([key, value]) => key.startsWith(BATCH_ARCHIVE_PREFIX) && typeof value === "string")
           .map(([key, value]) => [key.slice(BATCH_ARCHIVE_PREFIX.length), value])));
         setRnpAbc(Object.fromEntries(Object.entries(settings).filter(([key]) => key.startsWith(RNP_ABC_PREFIX))));
+        setRnpComments(Object.fromEntries(Object.entries(settings)
+          .filter(([key, value]) => key.startsWith(RNP_COMMENT_PREFIX) && typeof value === "string")));
         // Задачи: из таблицы jobs, если там есть строки; иначе фолбэк на старый блоб settings.jobs (до миграции).
         const loadedJobs = (Array.isArray(jobRows) && jobRows.length) ? jobRows : (Array.isArray(settings.jobs) ? settings.jobs : []);
         syncedJobsRef.current = {}; loadedJobs.forEach((j) => { if (j && j.id) syncedJobsRef.current[j.id] = JSON.stringify(j); });
@@ -1709,6 +1713,9 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           setBatchArchive((current) => ({ ...current, [key.slice(BATCH_ARCHIVE_PREFIX.length)]: value }));
         }
         else if (key.startsWith(RNP_ABC_PREFIX)) setRnpAbc((current) => ({ ...current, [key]: value }));
+        else if (key.startsWith(RNP_COMMENT_PREFIX) && typeof value === "string") {
+          setRnpComments(current => ({ ...current, [key]: value }));
+        }
         else if (key === "bloggerDB") setBloggerDB(value);
         else if (key === "razdachDB") setRazdachDB(value);
         else if (key === "defaultTasks") setDefaultTasks(value || []);
@@ -1907,6 +1914,14 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     }
   };
   const setRnpAbcForMarket = loaded && serverReadOnly === false ? saveRnpAbc : undefined;
+  const saveRnpComment = async (marketplace, id, day, value) => {
+    const key = rnpCommentKey(marketplace, id, day);
+    const { error } = await upsertSetting(key, value);
+    if (error) throw error;
+    syncedRef.current.settings[key] = stableJson(value);
+    setRnpComments(current => ({ ...current, [key]: value }));
+  };
+  const setRnpCommentForMarket = loaded && serverReadOnly === false ? saveRnpComment : undefined;
   const canChangeBatchArchive = loaded && serverReadOnly === false && !archiveSaving;
   const setBatchArchived = async (id, archived) => {
     const batch = purchaseBatches.find((item) => item.id === id);
@@ -3202,7 +3217,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         )}
 
         {activeTab === "summary" && <SummaryTab project={project} ozAccount={ozCfg?.clientId} products={products} wbOrders={wbOrders} way={wbWay} wayLoading={wayLoading} wayMsg={wayMsg} onRefreshWay={fetchWbWay} oz={ozData} ozAd={ozAd} ozReady={!!(ozCfg && ozCfg.clientId && ozCfg.apiKey)} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} />}
-        {activeTab === "rnp" && <RnpOverview ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} wbOrdersMeta={wbOrdersMeta} wbOrdSumMeta={wbOrdSumMeta} purchaseBatches={purchaseBatches} onOpen={(id, options) => { setCardUnitOpen(!!options?.unit); setCardModal(id); }} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} abcSettings={rnpAbc} onSetAbc={setRnpAbcForMarket} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
+        {activeTab === "rnp" && <RnpOverview ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} wbOrdersMeta={wbOrdersMeta} wbOrdSumMeta={wbOrdSumMeta} purchaseBatches={purchaseBatches} onOpen={(id, options) => { setCardUnitOpen(!!options?.unit); setCardModal(id); }} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} abcSettings={rnpAbc} onSetAbc={setRnpAbcForMarket} comments={rnpComments} onSaveComment={setRnpCommentForMarket} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
 
         {activeTab === "strategy" && blockEl("strategy")}
 
@@ -3339,7 +3354,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           <CardTasksModal
             key={cp.id + ":" + cardUnitOpen}
             initialUnitOpen={cardUnitOpen}
-            renderRnp={(onClose) => (<RnpOverview singleProduct onClose={onClose} ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={[withConst(cp)]} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={() => {}} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} abcSettings={rnpAbc} onSetAbc={setRnpAbcForMarket} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />)}
+            renderRnp={(onClose) => (<RnpOverview singleProduct onClose={onClose} ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={[withConst(cp)]} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={() => {}} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} abcSettings={rnpAbc} onSetAbc={setRnpAbcForMarket} comments={rnpComments} onSaveComment={setRnpCommentForMarket} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />)}
             onCloseExpanded={() => setCardCalculator(null)}
             project={project}
             msData={msData} msReady={!!(msCfg && msCfg.token)} msLoading={msLoading} onFetchMs={() => { fetchMs(); }} ozStockData={ozData} wbWayData={wbWay}
@@ -10381,7 +10396,7 @@ function RnpProductImage({ src, onOpen }) {
 
 const RNP_PRODUCT_ACTION = "flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition";
 
-function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, wbOrdersMeta = {}, wbOrdSumMeta = {}, purchaseBatches = [], onOpen, onOpenCalculator, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds, abcSettings, onSetAbc, onClose }) {
+function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, wbOrdersMeta = {}, wbOrdSumMeta = {}, purchaseBatches = [], onOpen, onOpenCalculator, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds, abcSettings, onSetAbc, comments, onSaveComment, onClose }) {
   const [marketplace, setMarketplace] = useState(() => ((project === "droprise" ? ["wb","ozon","ym"] : ["wb","ozon"]).includes(lsGet(project + ":rnp.marketplace", "wb")) ? lsGet(project + ":rnp.marketplace", "wb") : "wb"));
   useEffect(() => lsSet(project + ":rnp.marketplace", marketplace), [project, marketplace]);
   useLayoutEffect(()=>{if(project!=="droprise"&&marketplace==="ym")setMarketplace("wb");},[project,marketplace]);
@@ -10429,6 +10444,11 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const [accrualSelection,setAccrualSelection] = useState(null);
   const closeAccrual = useCallback(() => setAccrualSelection(null),[]);
   const accrualPopupId = useId();
+  const [commentSelection, setCommentSelection] = useState(null);
+  const closeComment = useCallback(anchor => {
+    setCommentSelection(current => current?.anchor === anchor ? null : current);
+  }, []);
+  const commentPopupId = useId();
   const [metricExpansion, setMetricExpansion] = useState({});
   const [marketAvailability,setMarketAvailability]=useState({});
   const [saleFilters,setSaleFilters]=useState({});
@@ -10436,6 +10456,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const [groupSelections, setGroupSelections] = useState({});
   const [customGroups, setCustomGroups] = useState({});
   const groupScope = `${project}:${marketplace}`;
+  const commentScope = `${groupScope}:${endOff}:${todayISO}`;
   const customSetting = `${project}:rnp.customGroup`;
   const customRule = customGroups[project] ?? lsGet(customSetting, null);
   const customGroup = validCustomGroup(customRule) ? customRule : null;
@@ -10604,6 +10625,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const dow = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
   const statusColor = (name) => (statuses.find((x) => x.name === name) || {}).color || "#a3a3a3";
   const availableTasks = [
+    { id: RNP_COMMENT_ROW, label: "Комментарий", kind: "comment" },
     ...(hasFinancialRows ? [
       { id:RNP_OZON_ACCRUALS, label:"Начисления", kind:"ozonAccruals" },
       { id:RNP_OZON_SALES_PRICE, label:"Ср. цена продаж", kind:"ozonSalesPrice" },
@@ -10709,6 +10731,12 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const grouping = activeGroup && activeGroup.id !== "all";
   const productsById = grouping ? new Map(filteredProducts.map(product => [product.id, product])) : null;
   const list = grouping ? activeGroup.ids.map(id => productsById.get(id)) : filteredProducts;
+  const activeComment = commentSelection?.scope === commentScope &&
+    shownGroups.some(group => group.id === RNP_COMMENT_ROW) &&
+    list.some(product => product.id === commentSelection.productId) ? commentSelection : null;
+  useEffect(() => {
+    if (commentSelection && !activeComment) closeComment(commentSelection.anchor);
+  }, [activeComment, commentSelection, closeComment]);
   const accrualProduct = accrualSelection?.scope === accrualScope && list.find(product => product.id === accrualSelection.productId);
   const selectedAccrualDay = accrualProduct && accrualHistory.days[accrualSelection.day];
   const abcMenuProduct = abcMenu && list.find(product => product.id === abcMenu.productId);
@@ -10936,6 +10964,21 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                         : <span className={"px-2.5" + (detail ? " pl-[23px]" : "")}>{t.label}</span>)}
                     </td>
                     {t ? dayList.map((d) => {
+                      if (t.id === RNP_COMMENT_ROW) {
+                        const key = rnpCommentKey(marketplace, p.id, d.key);
+                        const todayBorder = d.key === todayISO;
+                        return <td key={d.key} style={{padding:0,height:27,borderBottom:"1px solid #E0E3EA",
+                          borderLeft:"1px solid " + (todayBorder ? "#1E2023" : "#E0E3EA"),borderRight:todayBorder ? "1px solid #1E2023" : undefined}}>
+                          <RnpCommentCell day={d.key} text={comments[key] ?? ""} editable={Boolean(onSaveComment)}
+                            expanded={activeComment?.key === key} popupId={commentPopupId}
+                            onOpen={anchor => {
+                              closeAccrual();
+                              setCommentSelection(current => current?.anchor === anchor ? null : {
+                                anchor, key, day: d.key, productId: p.id, scope: commentScope,
+                              });
+                            }} />
+                        </td>;
+                      }
                       if (RNP_FINANCE_ROWS.includes(t.id)) {
                         const report = accrualHistory.days[d.key];
                         const item = rnpOzonAccrualItem(report,p.code);
@@ -11110,6 +11153,9 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
       product={accrualProduct} day={accrualSelection.day} report={selectedAccrualDay}
       item={rnpOzonAccrualItem(selectedAccrualDay,accrualProduct.code) ?? undefined} onClose={closeAccrual}
       showTax={accrualSelection.metric === RNP_OZON_TAX} />}
+    {activeComment && <RnpCommentEditor key={activeComment.key} id={commentPopupId} anchor={activeComment.anchor}
+      day={activeComment.day} text={comments[activeComment.key] ?? ""} onClose={closeComment}
+      onSave={onSaveComment ? value => onSaveComment(marketplace, activeComment.productId, activeComment.day, value) : undefined} />}
     </div>
   );
 }

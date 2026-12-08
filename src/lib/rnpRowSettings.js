@@ -4,6 +4,7 @@ export const RNP_OZON_SALES_PRICE = "ozonSalesPrice";
 export const RNP_OZON_TAX = "ozonTax";
 export const RNP_OZON_PROFIT = "ozonProfit";
 export const RNP_OZON_ROI = "ozonRoi";
+export const RNP_COMMENT_ROW = "comment";
 export const RNP_FINANCE_ROWS = [RNP_OZON_ROI, RNP_OZON_ACCRUALS, RNP_OZON_SALES_PRICE, RNP_OZON_TAX, RNP_OZON_PROFIT];
 
 
@@ -19,7 +20,10 @@ export const RNP_AUTOMATIC_ROWS = [
   ...primaryGroups.flat(), "roiForecast", "logistics", "rating", "redemptionForecast", "sales",
 ];
 const definitions = [
-  ...primaryGroups.map(group => group[0] === RNP_OZON_ROI ? [...group, "sales"] : group),
+  primaryGroups[0],
+  [...RNP_FINANCE_ROWS, "sales"],
+  [RNP_COMMENT_ROW],
+  ...primaryGroups.slice(2),
   ["roiForecast", "logistics", "redemptionForecast"],
   [...promotion, "rating"],
 ];
@@ -32,11 +36,13 @@ export function normalizeRnpRowSettings(saved, legacyRows, marketplace) {
   const list = (value, fallback = []) => Array.isArray(value)
     ? [...new Set(value.filter(id => typeof id === "string" && id !== "promo"))] : fallback;
   const visible = list(saved?.visible, !legacy || usesLegacyDefaults ? [...defaultRows] : legacy);
+  if (saved?.commentRowVersion !== 1 && !visible.includes(RNP_COMMENT_ROW)) visible.push(RNP_COMMENT_ROW);
   if (marketplace === "wb" && saved?.wbFinancialRowsVersion !== 1) {
     for (const id of RNP_FINANCE_ROWS) if (!visible.includes(id)) visible.push(id);
   }
   return {
     visible,
+    commentRowVersion: 1,
     ...(marketplace === "wb" ? {wbFinancialRowsVersion:1} : {}),
     hiddenGroups: list(saved?.hiddenGroups),
     order: list(saved?.order),

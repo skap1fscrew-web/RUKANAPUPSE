@@ -26,13 +26,13 @@ test("Для площадок без фактического ROI выкупы �
 
 test("Старые пользовательские настройки сохраняются, видимость и порядок настраиваются отдельно", () => {
   const legacy = normalizeRnpRowSettings(null,["sales","orders","rating","ab","promo"]);
-  assert.deepEqual(legacy.visible,["sales","orders","rating","ab"]);
-  assert.deepEqual(normalizeRnpRowSettings(null,[]).visible,[]);
+  assert.deepEqual(legacy.visible,["sales","orders","rating","ab","comment"]);
+  assert.deepEqual(normalizeRnpRowSettings(null,[]).visible,["comment"]);
   const groups = getRnpMetricGroups(tasks,[]);
   const order = moveRnpMetricGroup(groups,RNP_OZON_ROI,-1);
   const configured = normalizeRnpRowSettings({...legacy,order,hiddenGroups:["bloggers"],expanded:[RNP_OZON_ROI]});
   const shown = getVisibleRnpGroups(getRnpMetricGroups(tasks,configured.order),configured);
-  assert.deepEqual(shown.map(group => group.id),[RNP_OZON_ROI,"orders","ab"]);
+  assert.deepEqual(shown.map(group => group.id),[RNP_OZON_ROI,"orders","comment","ab"]);
   assert.deepEqual(shown[0].tasks.map(task=>task.id),["sales"]);
   assert.deepEqual(configured.expanded,[RNP_OZON_ROI]);
 });
@@ -44,4 +44,14 @@ test("У WB появляется финансовая группа, дальне
     [RNP_OZON_ROI,"ozonAccruals","ozonSalesPrice","ozonTax","ozonProfit","sales"]);
   const visible = configured.visible.filter(id => id !== "ozonTax");
   assert.deepEqual(normalizeRnpRowSettings({...configured,visible},null,"wb").visible,visible);
+});
+
+test("Строка комментария появляется один раз и её можно скрыть", () => {
+  const migrated = normalizeRnpRowSettings({visible:["orders"],order:["orders"]});
+  assert.deepEqual(migrated.visible,["orders","comment"]);
+  assert.deepEqual(normalizeRnpRowSettings(migrated),migrated);
+  assert.deepEqual(normalizeRnpRowSettings({...migrated,visible:["orders"]}).visible,["orders"]);
+  const groups = getRnpMetricGroups(tasks,[]);
+  const roiIndex = groups.findIndex(group => group.id === RNP_OZON_ROI);
+  assert.equal(groups[roiIndex + 1].id,"comment");
 });
