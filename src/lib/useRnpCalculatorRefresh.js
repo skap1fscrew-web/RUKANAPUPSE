@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { calculatorTariffPrice, loadCalculatorCommission } from "./calculatorCommission";
 
 const contextEndpoint = { ozon: "ozon", wb: "wb", ym: "yandex" };
 
@@ -24,35 +25,64 @@ export function useRnpCalculatorRefresh({ marketplace, project, code, fields, ca
     setLoading(true);
     setResult(null);
     try {
-      const query = new URLSearchParams({ project, code });
-      const response = await fetch(`/api/${contextEndpoint[marketplace]}-calculator-context?${query}`, {
-        credentials: "include", signal: controller.signal,
+      const params = { project, code };
+      const signal = controller.signal;
+      const query = new URLSearchParams(params);
+      const contextRequest = fetch(`/api/${contextEndpoint[marketplace]}-calculator-context?${query}`, {
+        credentials: "include", signal,
+      }).then(response => {
+        if (!response.ok) throw new Error("Не удалось обновить данные РНП");
+        return response.json();
       });
-      if (!response.ok) throw new Error("Не удалось обновить данные РНП");
-      const data = await response.json();
-      if (controller.signal.aborted) return;
+      const yandexPrice = data => {
+        const current = calculator.savedValues();
+        if (before.priceYm === current.priceYm && Number.isFinite(data?.price?.value)) {
+          return Math.round(data.price.value * 100) / 100;
+        }
+        return calculatorTariffPrice(current.priceYm ?? calculator.draft.priceYm);
+      };
+      const commissionRequest = marketplace === "ozon"
+        ? loadCalculatorCommission("ozon", { ...params, signal })
+        : marketplace === "ym"
+          ? contextRequest.catch(() => null).then(async data => {
+            if (signal.aborted) return null;
+            const price = yandexPrice(data);
+            const tariff = await loadCalculatorCommission("ym", { ...params, price, signal });
+            return { ...tariff, price };
+          })
+          : null;
+      const [context, tariff] = await Promise.allSettled([contextRequest, commissionRequest]);
+      if (signal.aborted) return;
 
+      const data = context.status === "fulfilled" ? context.value : {};
+      const commission = marketplace === "wb"
+        ? data?.commission
+        : tariff.status === "fulfilled" ? tariff.value : { reason: "Не удалось получить комиссию" };
       const current = calculator.savedValues();
       const values = {};
       const sources = {};
       for (const [field, metric] of Object.entries(fields)) {
-        const entry = data?.[metric];
+        const entry = metric === "commission" ? commission : data?.[metric];
         if (!Number.isFinite(entry?.value) || before[field] !== current[field]) continue;
+        if (metric === "commission" && marketplace === "ym" && entry.price !== yandexPrice(data)) continue;
         values[field] = String(Math.round(entry.value * 100) / 100);
-        sources[field] = { ...entry, from: data.from, to: data.to };
+        sources[field] = metric === "commission" ? entry : { ...entry, from: data.from, to: data.to };
       }
 
       const count = Object.keys(values).length;
       const total = Object.keys(fields).length;
       if (count) calculator.apply(values, sources);
       const message = count === total ? "Данные РНП обновлены" :
-        count ? `Из РНП обновлено ${count} из ${total} полей` : "Нет данных для обновления";
+        count ? `Из РНП обновлено ${count} из ${total} полей` :
+          context.status === "rejected" ? "Не удалось обновить данные РНП" : "Нет данных для обновления";
       const hints = Object.values(fields).map(metric => data?.[metric]?.reason).filter(Boolean);
+      const commissionHint = Number.isFinite(commission?.value) ? "" : commission?.reason || "Комиссия недоступна";
+      if (commissionHint) hints.push(commissionHint);
       if (data?.price?.value == null && data?.price?.min < data?.price?.max) {
         const { min, max } = data.price;
         hints.push(`У вариантов разные цены до СПП (${min.toLocaleString("ru-RU")}–${max.toLocaleString("ru-RU")} ₽)`);
       }
-      setResult({ message, hint: hints.join(" · ") });
+      setResult({ message, hint: hints.join(" · "), commissionHint });
     } catch {
       if (!controller.signal.aborted) setResult({ message: "Не удалось обновить данные РНП" });
     } finally {

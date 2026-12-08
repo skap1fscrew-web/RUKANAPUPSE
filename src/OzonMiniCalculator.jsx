@@ -6,7 +6,7 @@ import {useRnpCalculatorRefresh} from './lib/useRnpCalculatorRefresh';
 import CalculatorFrame, {CalculatorField, CalculatorParameters, CalculatorResults, calculatorFieldSource} from './CalculatorFrame';
 
 const rub=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ru-RU')+' ₽':'—';
-const rnpFields={priceOz:'price',cost:'cost',sppOz:'spp',drrOz:'drr',logisticsManualOz:'logistics'};
+const rnpFields={priceOz:'price',cost:'cost',sppOz:'spp',drrOz:'drr',logisticsManualOz:'logistics',commissionOz:'commission'};
 const savedFeeLimits={brandPromotionOz:100,starsOz:100,packagingOz:Infinity};
 
 export default function OzonMiniCalculator({project,product,draftKey,anchor,onClose,onSaveProductFee,embedded=false,manualOnly=false,initialDetails=false}) {
@@ -42,7 +42,10 @@ export default function OzonMiniCalculator({project,product,draftKey,anchor,onCl
  return <CalculatorFrame embedded={embedded} title="Калькулятор Ozon" product={product} anchor={anchor} onClose={onClose} expanded={details} refreshState={refreshState}
   parameters={details&&<CalculatorParameters id={detailsId} embedded={embedded}
    onClose={()=>{setDetails(false);detailsToggle.current?.focus();}}
-   commission={field('Комиссия FBO','commissionOz')}
+   commission={<>
+   {field('Комиссия FBO','commissionOz')}
+   {refreshState?.commissionHint && <div className="oz-mini-note">{refreshState.commissionHint}</div>}
+   </>}
    logistics={<>
    <div className="oz-mini-modes">{[['manual','Итоговая'],['calc','По выкупу']].map(([mode,label])=><button key={mode} aria-pressed={draft.ozLogisticsMode===mode} onClick={()=>edit('ozLogisticsMode',mode)}>{label}</button>)}</div>
    {!manual&&<>{field('Логистика','logisticsOz','₽')}{field('% выкупа','buybackOz')}</>}

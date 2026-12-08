@@ -1,10 +1,11 @@
-import {useRef,useState,useId} from 'react';
+import {useEffect,useRef,useState,useId} from 'react';
 import {ChevronRight} from 'lucide-react';
 import {yandexEconomics} from './lib/yandexEconomics';
 import {useCalculatorDraft} from './lib/useCalculatorDraft';
+import {calculatorTariffPrice,loadCalculatorCommission} from './lib/calculatorCommission';
 import {useRnpCalculatorRefresh} from './lib/useRnpCalculatorRefresh';
 import CalculatorFrame, {CalculatorField, CalculatorParameters, CalculatorResults, calculatorFieldSource} from './CalculatorFrame';
-const rnpFields={priceYm:'price',cost:'cost',sppYm:'spp',drrYm:'drr',logisticsManualYm:'logistics'};
+const rnpFields={priceYm:'price',cost:'cost',sppYm:'spp',drrYm:'drr',logisticsManualYm:'logistics',commissionYm:'commission'};
 const rub=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ru-RU')+' ₽':'—';
 export default function YandexMiniCalculator({project,product,draftKey,anchor,onClose,embedded=false,manualOnly=false,initialDetails=false}){
  const calculator=useCalculatorDraft(()=>manualOnly
@@ -17,24 +18,27 @@ export default function YandexMiniCalculator({project,product,draftKey,anchor,on
  const [details,setDetails]=useState(initialDetails);
  const [tariffLoading,setTariffLoading]=useState(false),[tariffError,setTariffError]=useState('');
  const detailsToggle=useRef(null),detailsId=useId();
+ const tariffRequest=useRef(null);
+ useEffect(()=>()=>tariffRequest.current?.abort(),[]);
  async function loadTariff(){
-  const price=draft.priceYm;
+  const price=calculatorTariffPrice(draft.priceYm);
+  const controller=new AbortController();
+  tariffRequest.current=controller;
   const before=calculator.savedValues();
   setTariffLoading(true);
   setTariffError('');
   try {
-   const query=new URLSearchParams({project,code:product.code,price});
-   const response=await fetch(`/api/yandex-commission?${query}`,{credentials:'include'});
-   const data=await response.json();
-   if(!response.ok)throw Error(data.error||'Тариф ЯМ недоступен');
+   const tariff=await loadCalculatorCommission('ym',{project,code:product.code,price,signal:controller.signal});
+   if(controller.signal.aborted)return;
    const current=calculator.savedValues();
-   if(current.priceYm===before.priceYm&&current.commissionYm===before.commissionYm){
-    calculator.apply({commissionYm:String(data.percent)});
+   if(tariff.reason)setTariffError(tariff.reason);
+   else if(current.priceYm===before.priceYm&&current.commissionYm===before.commissionYm){
+    calculator.apply({commissionYm:String(tariff.value)},{commissionYm:tariff});
    }
-  } catch(error) {
-   setTariffError(error.message);
+  } catch {
+   if(!controller.signal.aborted)setTariffError('Не удалось получить комиссию Яндекс Маркета');
   } finally {
-   setTariffLoading(false);
+   if(!controller.signal.aborted)setTariffLoading(false);
   }
  }
  const calc=yandexEconomics(draft),valid=calc.valid&&['priceYm','cost','sppYm','drrYm','commissionYm','acquiringYm','taxRateYm'].every(k=>draft[k]!=null&&String(draft[k]).trim()!==''&&Number.isFinite(Number(String(draft[k]).replace(',','.')))),manual=draft.ymLogisticsMode==='manual';
@@ -47,7 +51,7 @@ export default function YandexMiniCalculator({project,product,draftKey,anchor,on
   parameters={details&&<CalculatorParameters id={detailsId} embedded={embedded}
    onClose={()=>{setDetails(false);detailsToggle.current?.focus();}}
    commission={manualOnly?field('Комиссия ЯМ','commissionYm'):
-   <div className="oz-mini-commission-action">{field('Комиссия ЯМ','commissionYm')}<button className="oz-mini-details-toggle" disabled={tariffLoading||!(Number(draft.priceYm)>0)} onClick={loadTariff}>{tariffLoading?'Загрузка тарифа…':'Тариф FBY при этой цене'}</button>{tariffError&&<p className="oz-mini-period">{tariffError}</p>}</div>}
+   <div className="oz-mini-commission-action">{field('Комиссия ЯМ','commissionYm','%',refreshState?.commissionHint)}<button className="oz-mini-details-toggle" disabled={tariffLoading||refreshState?.loading||!(calculatorTariffPrice(draft.priceYm)>0)} onClick={loadTariff}>{tariffLoading?'Загрузка тарифа…':'Тариф FBY при этой цене'}</button>{tariffError&&<p className="oz-mini-period">{tariffError}</p>}</div>}
    logistics={<>
    <div className="oz-mini-modes">{[['manual','Итоговая'],['calc','По выкупу']].map(([mode,label])=><button key={mode} aria-pressed={(manual?'manual':'calc')===mode} onClick={()=>edit('ymLogisticsMode',mode)}>{label}</button>)}</div>
    {manual?field('Итоговая логистика','logisticsManualYm','₽'):<>{<div className="oz-mini-log-result"><span>5% цены, не более 1 000 ₽</span><b>{rub(calc.baseLogistics)}</b></div>}{field('Последняя миля','lastMileYm','₽')}{field('% выкупа','buybackYm')}</>}

@@ -4,7 +4,7 @@ import {wbEconomics} from './lib/wbEconomics';
 import {useCalculatorDraft} from './lib/useCalculatorDraft';
 import {useRnpCalculatorRefresh} from './lib/useRnpCalculatorRefresh';
 import CalculatorFrame, {CalculatorField, CalculatorParameters, CalculatorResults, calculatorFieldSource} from './CalculatorFrame';
-const rnpFields={price:'price',cost:'cost',spp:'spp',drr:'drr',logisticsManualWb:'logistics'};
+const rnpFields={price:'price',cost:'cost',spp:'spp',drr:'drr',logisticsManualWb:'logistics',commission:'commission'};
 const rub=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ru-RU')+' ₽':'—';
 export default function WbMiniCalculator({project,product,draftKey,anchor,onClose,embedded=false,manualOnly=false,initialDetails=false}){
  const calculator=useCalculatorDraft(
@@ -27,7 +27,7 @@ export default function WbMiniCalculator({project,product,draftKey,anchor,onClos
   parameters={details&&<CalculatorParameters id={detailsId} embedded={embedded}
    onClose={()=>{setDetails(false);detailsToggle.current?.focus();}}
    commission={<>
-   {field('Комиссия WB','commission')}
+   {field('Комиссия WB','commission','%',refreshState?.commissionHint)}
    </>}
    logistics={<>
    <div className="oz-mini-modes">{[['manual','Итоговая'],['calc','По выкупу']].map(([mode,label])=><button key={mode} aria-pressed={(manual?'manual':'calc')===mode} onClick={()=>edit('wbLogisticsMode',mode)}>{label}</button>)}</div>

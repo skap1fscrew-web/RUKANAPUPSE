@@ -148,7 +148,7 @@ export function calculatorFieldSource(entry) {
   const period = entry.from && entry.to ? entry.from + " — " + entry.to : "";
   return {
     source: date || (days ? entry.days + "/14" : "Из РНП"),
-    hint: ["РНП", entry.day || period, days, entry.uncertain && "Предварительное значение"].filter(Boolean).join(" · "),
+    hint: [entry.label || "РНП", entry.day || period, days, entry.uncertain && "Предварительное значение"].filter(Boolean).join(" · "),
     estimated: entry.uncertain === true,
   };
 }
