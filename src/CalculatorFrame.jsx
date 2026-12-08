@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { RefreshCw, X } from "lucide-react";
 import "./OzonMiniCalculator.css";
 
-export default function CalculatorFrame({ embedded, title, label = title, product, anchor, onClose, expanded, parameters, children }) {
+export default function CalculatorFrame({ embedded, title, label = title, product, anchor, onClose, expanded, parameters, refreshState, children }) {
   const panel = useRef(null);
   const [position, setPosition] = useState({ left: 8, top: 8, maxHeight: 600, width: 360, stacked: false });
   const close = () => {
@@ -72,9 +72,19 @@ export default function CalculatorFrame({ embedded, title, label = title, produc
       {!embedded && <>
         <header className="oz-mini-head">
           <h3>{title}</h3>
-          <button type="button" className="oz-mini-icon" aria-label="Закрыть калькулятор" onClick={close}><X size={14} /></button>
+          <div className="oz-mini-head-actions">
+            {refreshState && <button type="button" className="oz-mini-icon" aria-label="Обновить из РНП"
+              title={refreshState.disabled ? "У товара нет артикула" : "Обновить из РНП"}
+              onClick={refreshState.refresh} disabled={refreshState.loading || refreshState.disabled}>
+              <RefreshCw size={14} className={refreshState.loading ? "motion-safe:animate-spin" : undefined} />
+            </button>}
+            <button type="button" className="oz-mini-icon" aria-label="Закрыть калькулятор" onClick={close}><X size={14} /></button>
+          </div>
         </header>
         {product.code && <div className="oz-mini-sub">{product.code}</div>}
+        {refreshState && <div className="oz-mini-refresh-status" role="status" title={refreshState.hint}>
+          {refreshState.loading ? "Загрузка данных РНП…" : refreshState.message}
+        </div>}
       </>}
       {children}
     </div>
@@ -131,15 +141,16 @@ export function CalculatorField({ label, unit, value, onChange, hint, source, es
   </label>;
 }
 
-export function calculatorSourceHint(context, field, caption) {
-  if (!caption) return undefined;
-  if (caption === "…") return "Загрузка данных РНП";
-  if (caption === "Вручную") return "Введено вручную для расчёта";
-  const entry = context?.[field];
-  if (entry?.value == null) return entry?.reason || caption;
-  if (entry.day) return ["Данные на " + entry.day, entry.uncertain && "Предварительное значение"].filter(Boolean).join(" · ");
-  const period = context.from && context.to ? context.from + " — " + context.to : "";
-  return ["РНП", period, Number.isFinite(entry.days) && entry.days + " из 14 дней"].filter(Boolean).join(" · ");
+export function calculatorFieldSource(entry) {
+  if (!entry) return {};
+  const date = entry.day && entry.day.slice(8, 10) + "." + entry.day.slice(5, 7);
+  const days = Number.isFinite(entry.days) ? entry.days + " из 14 дней" : "";
+  const period = entry.from && entry.to ? entry.from + " — " + entry.to : "";
+  return {
+    source: date || (days ? entry.days + "/14" : "Из РНП"),
+    hint: ["РНП", entry.day || period, days, entry.uncertain && "Предварительное значение"].filter(Boolean).join(" · "),
+    estimated: entry.uncertain === true,
+  };
 }
 
 export function CalculatorResults({ calc, valid = calc.valid }) {

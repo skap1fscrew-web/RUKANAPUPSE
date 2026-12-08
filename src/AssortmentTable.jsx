@@ -23,6 +23,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, use
 import ReconciliationBoard from "./ReconciliationBoard";
 import OzonMiniCalculator from "./OzonMiniCalculator";
 import ProductCardCalculator from "./ProductCardCalculator";
+import { calculatorDraftKey } from "./lib/useCalculatorDraft";
 import { createProjectCloud } from "./lib/cloud";
 import { applyStage, mkLog, stageOf, STAGES, STAGE_ORDER, uid, withJobHistory } from "./lib/jobState";
 import { stableJson } from "./lib/stableJson";
@@ -3343,6 +3344,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         const CalculatorPanel = cardCalculator.marketplace === "ym" ? YandexMiniCalculator : cardCalculator.marketplace === "wb" ? WbMiniCalculator : OzonMiniCalculator;
         return <CalculatorPanel key={project + ":" + product.id + ":" + cardCalculator.marketplace} project={project}
           product={withConst(product)} anchor={cardCalculator.anchor}
+          draftKey={calculatorDraftKey(userEmail, project, product.id, cardCalculator.marketplace, "rnp")}
           onSaveProductFee={cardCalculator.marketplace === "ozon" ? (field, value) => updateProduct(product.id, field, value) : undefined}
           onClose={() => setCardCalculator(null)} />;
       })()}
