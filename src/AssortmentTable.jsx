@@ -3354,6 +3354,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           <CardTasksModal
             key={cp.id + ":" + cardUnitOpen}
             initialUnitOpen={cardUnitOpen}
+            calculatorDraftOwner={userEmail}
             renderRnp={(onClose) => (<RnpOverview singleProduct onClose={onClose} ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={[withConst(cp)]} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={() => {}} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} abcSettings={rnpAbc} onSetAbc={setRnpAbcForMarket} comments={rnpComments} onSaveComment={setRnpCommentForMarket} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />)}
             onCloseExpanded={() => setCardCalculator(null)}
             project={project}
@@ -6677,7 +6678,7 @@ const CARD_DASHBOARDS = [
   ["sizes", "РАЗМЕРЫ"], ["stock", "ОСТАТКИ"], ["salesDynamics", "ДИНАМИКА"],
 ];
 
-function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onSetRnpBudget, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData: cachedMsData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, renderRnp, onCloseExpanded, onClose, initialUnitOpen = false }) {
+function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onSetRnpBudget, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData: cachedMsData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, renderRnp, onCloseExpanded, onClose, initialUnitOpen = false }) {
   const ownStore = OWN_WAREHOUSES[project];
   const cardOverlayRootRef = useRef(null);
   const previewEnd = isoYMD(new Date());
@@ -7050,7 +7051,7 @@ function CardTasksModal({ project, product, allJobs = [], onCardAddTask, onOpenJ
           {/* Правая часть — дашборды */}
           {rightDashboardsVisible && <div className="flex min-w-0 flex-1 flex-col gap-[var(--product-dashboard-gap)]">
 
-            {dashboardVisible("unit") && <ProductCardCalculator project={project} product={product}
+            {dashboardVisible("unit") && <ProductCardCalculator project={project} product={product} draftOwner={calculatorDraftOwner}
               preferredMarket={lsGet(project + ":rnp.marketplace", "wb")} initialDetails={initialUnitOpen} />}
 
             {/* Плитки дашбордов товара */}

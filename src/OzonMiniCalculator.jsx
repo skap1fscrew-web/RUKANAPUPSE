@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState,useId} from 'react';
 import {ChevronRight} from 'lucide-react';
 import {ozonEconomics} from './lib/ozonEconomics';
+import {useCalculatorDraft} from './lib/useCalculatorDraft';
 import CalculatorFrame, {CalculatorField, CalculatorParameters, CalculatorResults} from './CalculatorFrame';
 
 const rub=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ru-RU')+' ₽':'—';
@@ -8,18 +9,18 @@ const date=day=>day?day.slice(8,10)+'.'+day.slice(5,7):'';
 const inputValue=n=>n==null?'':String(Math.round(n*100)/100);
 const savedFeeLimits={brandPromotionOz:100,starsOz:100,packagingOz:Infinity};
 
-export default function OzonMiniCalculator({project,product,anchor,onClose,onSaveProductFee,embedded=false,manualOnly=false,initialDetails=false}) {
- const [draft,setDraft]=useState(()=>manualOnly
+export default function OzonMiniCalculator({project,product,draftKey,anchor,onClose,onSaveProductFee,embedded=false,manualOnly=false,initialDetails=false}) {
+ const {draft,setDraft,edit:editDraft,isEdited}=useCalculatorDraft(()=>manualOnly
   ? {ozLogisticsMode:'manual'}
-  : {...product,priceOz:'',cost:'',sppOz:'',drrOz:'',logisticsManualOz:'',ozLogisticsMode:'manual'});
+  : {...product,priceOz:'',cost:'',sppOz:'',drrOz:'',logisticsManualOz:'',ozLogisticsMode:'manual'},
+  manualOnly?draftKey:undefined);
  const [context,setContext]=useState(null),[loading,setLoading]=useState(!manualOnly),[error,setError]=useState('');
  const [commission,setCommission]=useState(null),[commissionError,setCommissionError]=useState('');
  const [details,setDetails]=useState(initialDetails);
- const detailsToggle=useRef(null),dirty=useRef(new Set());
+ const detailsToggle=useRef(null);
  const detailsId=useId();
  const edit=(field,value)=>{
-  dirty.current.add(field);
-  setDraft(previous=>({...previous,[field]:value}));
+  editDraft(field,value);
   const limit=savedFeeLimits[field];
   if(limit!==undefined&&!manualOnly&&onSaveProductFee){
    const savedValue=value.trim();
@@ -36,22 +37,22 @@ export default function OzonMiniCalculator({project,product,anchor,onClose,onSav
    .then(async r=>{const data=await r.json();if(!r.ok)throw Error(data.error||'Не удалось загрузить историю РНП');return data;})
    .then(data=>{if(controller.signal.aborted)return;setContext(data);setDraft(previous=>{
     const next={...previous};
-    for(const [field,key] of [['cost','cost'],['sppOz','spp'],['drrOz','drr'],['logisticsManualOz','logistics']])if(!dirty.current.has(field)&&data[key]?.value!=null)next[field]=inputValue(data[key].value);
-    if(!dirty.current.has('priceOz')&&data.price?.value!=null)next.priceOz=inputValue(data.price.value);
+    for(const [field,key] of [['cost','cost'],['sppOz','spp'],['drrOz','drr'],['logisticsManualOz','logistics']])if(!isEdited(field)&&data[key]?.value!=null)next[field]=inputValue(data[key].value);
+    if(!isEdited('priceOz')&&data.price?.value!=null)next.priceOz=inputValue(data.price.value);
     return next;
    });})
    .catch(err=>{if(!controller.signal.aborted)setError(err.message);})
    .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
   fetch(`/api/ozon-fbo-commission?${new URLSearchParams({project,code:product.code})}`,{credentials:'include',signal:controller.signal})
    .then(async r=>{const data=await r.json();if(!r.ok)throw Error(data.error||'Комиссия недоступна');return data;})
-   .then(data=>{if(controller.signal.aborted)return;setCommission(data);if(data.percent==null)setCommissionError('У вариантов разные комиссии — укажите вручную');else if(!dirty.current.has('commissionOz'))setDraft(previous=>({...previous,commissionOz:String(data.percent)}));})
+   .then(data=>{if(controller.signal.aborted)return;setCommission(data);if(data.percent==null)setCommissionError('У вариантов разные комиссии — укажите вручную');else if(!isEdited('commissionOz'))setDraft(previous=>({...previous,commissionOz:String(data.percent)}));})
    .catch(err=>{if(!controller.signal.aborted)setCommissionError(err.message);});
   return()=>controller.abort();
  },[project,product.code,manualOnly]);
  const calc=ozonEconomics(draft),manual=draft.ozLogisticsMode==='manual';
  const period=context?`${date(context.from)}–${date(context.to)}`:'';
  const source=(field,key)=>{
-  if(dirty.current.has(field))return 'Вручную';
+  if(isEdited(field))return 'Вручную';
   if(loading)return '…';
   const item=context?.[key];
   if(key==='price'&&item?.min!==item?.max&&item?.day&&item?.value==null)return `${date(item.day)} · разные цены`;
@@ -74,7 +75,7 @@ export default function OzonMiniCalculator({project,product,anchor,onClose,onSav
   return `${period}: ${rub(item.adSpend)} рекламы / ${rub(item.orderSum)} заказов × 100%. Готовые данные за ${item.days} из 14 дней; учитываются также расходы в дни без заказов.`;
  };
  const field=(label,key,unit='%',autoKey,hint)=>{
-  const manualValue=dirty.current.has(key);
+  const manualValue=isEdited(key);
   const description=manualValue?'Введено вручную для расчёта':manualOnly?hint:autoKey?sourceTitle(autoKey):hint;
   return <CalculatorField key={key} embedded={embedded} label={label} unit={unit} value={draft[key]}
     onChange={value=>edit(key,value)} hint={description} source={autoKey&&!manualOnly?source(key,autoKey):undefined}

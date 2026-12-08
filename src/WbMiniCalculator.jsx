@@ -1,27 +1,30 @@
 import {useEffect,useRef,useState,useId} from 'react';
 import {ChevronRight} from 'lucide-react';
 import {wbEconomics} from './lib/wbEconomics';
+import {useCalculatorDraft} from './lib/useCalculatorDraft';
 import CalculatorFrame, {CalculatorField, CalculatorParameters, CalculatorResults, calculatorSourceHint} from './CalculatorFrame';
 const rub=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ru-RU')+' ₽':'—';
-export default function WbMiniCalculator({project,product,anchor,onClose,embedded=false,manualOnly=false,initialDetails=false}){
- const[draft,setDraft]=useState(()=>manualOnly?{wbLogisticsMode:'manual'}:{...product}),[details,setDetails]=useState(initialDetails);
- const detailsToggle=useRef(null),dirty=useRef(new Set()),detailsId=useId();
+export default function WbMiniCalculator({project,product,draftKey,anchor,onClose,embedded=false,manualOnly=false,initialDetails=false}){
+ const {draft,setDraft,edit,isEdited}=useCalculatorDraft(
+  ()=>manualOnly?{wbLogisticsMode:'manual'}:{...product},manualOnly?draftKey:undefined,
+ );
+ const [details,setDetails]=useState(initialDetails);
+ const detailsToggle=useRef(null),detailsId=useId();
  const[context,setContext]=useState(null),[loading,setLoading]=useState(!manualOnly),[error,setError]=useState('');
- const edit=(key,value)=>{dirty.current.add(key);setDraft(previous=>({...previous,[key]:value}));};
  useEffect(()=>{
   if(manualOnly)return;
-  const controller=new AbortController();fetch(`/api/wb-calculator-context?${new URLSearchParams({project,code:product.code})}`,{credentials:'include',signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('Не удалось прочитать РНП WB');return r.json();}).then(data=>{if(controller.signal.aborted)return;setContext(data);setDraft(previous=>{const next={...previous};for(const[key,source]of[['price','price'],['cost','cost'],['spp','spp'],['drr','drr'],['commission','commission'],['logisticsManualWb','logistics']])if(!dirty.current.has(key)&&data[source]?.value!=null){next[key]=String(Math.round(data[source].value*100)/100);if(key==='logisticsManualWb'&&!dirty.current.has('wbLogisticsMode'))next.wbLogisticsMode='manual';}return next;});}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+  const controller=new AbortController();fetch(`/api/wb-calculator-context?${new URLSearchParams({project,code:product.code})}`,{credentials:'include',signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('Не удалось прочитать РНП WB');return r.json();}).then(data=>{if(controller.signal.aborted)return;setContext(data);setDraft(previous=>{const next={...previous};for(const[key,source]of[['price','price'],['cost','cost'],['spp','spp'],['drr','drr'],['commission','commission'],['logisticsManualWb','logistics']])if(!isEdited(key)&&data[source]?.value!=null){next[key]=String(Math.round(data[source].value*100)/100);if(key==='logisticsManualWb'&&!isEdited('wbLogisticsMode'))next.wbLogisticsMode='manual';}return next;});}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
   return()=>controller.abort();
  },[project,product.code,manualOnly]);
  const calc=wbEconomics(draft),manual=draft.wbLogisticsMode==='manual';
  const sourceMap={price:'price',cost:'cost',spp:'spp',drr:'drr',commission:'commission',logisticsManualWb:'logistics'};
- const source=key=>{if(dirty.current.has(key))return 'Вручную';if(loading)return '…';const value=context?.[sourceMap[key]];if(value?.value==null)return 'Из карточки';return value.day?value.day.slice(8,10)+'.'+value.day.slice(5,7):value.days+'/14';};
+ const source=key=>{if(isEdited(key))return 'Вручную';if(loading)return '…';const value=context?.[sourceMap[key]];if(value?.value==null)return 'Из карточки';return value.day?value.day.slice(8,10)+'.'+value.day.slice(5,7):value.days+'/14';};
  const field=(label,key,unit='%',hint)=>{
   const caption=!manualOnly&&sourceMap[key]?source(key):undefined;
   const details=[calculatorSourceHint(context,sourceMap[key],caption),hint].filter(Boolean).join(' · ');
   return <CalculatorField key={key} embedded={embedded} label={label} unit={unit} value={draft[key]}
     onChange={value=>edit(key,value)} hint={details||undefined} source={caption}
-    estimated={key==='cost'&&context?.cost?.uncertain&&!dirty.current.has(key)}/>;
+    estimated={key==='cost'&&context?.cost?.uncertain&&!isEdited(key)}/>;
  };
  return <CalculatorFrame embedded={embedded} title="Калькулятор Wildberries" product={product} anchor={anchor} onClose={onClose} expanded={details}
   parameters={details&&<CalculatorParameters id={detailsId} embedded={embedded}

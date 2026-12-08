@@ -6,8 +6,9 @@ import RnpMarketplaceSwitch, { rnpMarketplaces } from "./RnpMarketplaceSwitch";
 
 const calculators = { wb: WbMiniCalculator, ozon: OzonMiniCalculator, ym: YandexMiniCalculator };
 
-export default function ProductCardCalculator({ project, product, preferredMarket, initialDetails }) {
+export default function ProductCardCalculator({ project, product, draftOwner, preferredMarket, initialDetails }) {
   const available = rnpMarketplaces(project);
+  const owner = draftOwner?.trim().toLowerCase();
   const initialMarket = available.find(({ id }) => id === preferredMarket)?.id ?? "wb";
   const [selection, setSelection] = useState(() => ({ active: initialMarket, opened: [initialMarket] }));
   const selectMarket = id => setSelection(previous => ({
@@ -22,8 +23,11 @@ export default function ProductCardCalculator({ project, product, preferredMarke
     </header>
     {selection.opened.map(id => {
       const Calculator = calculators[id];
+      const draftKey = owner && product.id
+        ? "allplugs.calculatorDraft:" + JSON.stringify([owner, project, product.id, id])
+        : undefined;
       return <div key={id} hidden={selection.active !== id}>
-        <Calculator key={product.id} project={project} product={product} embedded manualOnly
+        <Calculator key={draftKey ?? product.id} project={project} product={product} draftKey={draftKey} embedded manualOnly
           initialDetails={initialDetails && id === initialMarket} />
       </div>;
     })}

@@ -1,33 +1,39 @@
 import {useEffect,useRef,useState,useId} from 'react';
 import {ChevronRight} from 'lucide-react';
 import {yandexEconomics} from './lib/yandexEconomics';
+import {useCalculatorDraft} from './lib/useCalculatorDraft';
 import CalculatorFrame, {CalculatorField, CalculatorParameters, CalculatorResults, calculatorSourceHint} from './CalculatorFrame';
 const rub=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ru-RU')+' ₽':'—';
-export default function YandexMiniCalculator({project,product,anchor,onClose,embedded=false,manualOnly=false,initialDetails=false}){
- const[draft,setDraft]=useState(()=>manualOnly
+export default function YandexMiniCalculator({project,product,draftKey,anchor,onClose,embedded=false,manualOnly=false,initialDetails=false}){
+ const {draft,setDraft,edit:editDraft,isEdited}=useCalculatorDraft(()=>manualOnly
   ? {ymLogisticsMode:'manual'}
-  : {...product,acquiringYm:product.acquiringYm??'1.6',taxRateYm:product.taxRateYm??product.taxRate??'8',drrYm:product.drrYm??'',ymLogisticsMode:product.ymLogisticsMode??'manual'}),[details,setDetails]=useState(initialDetails);
+  : {...product,acquiringYm:product.acquiringYm??'1.6',taxRateYm:product.taxRateYm??product.taxRate??'8',drrYm:product.drrYm??'',ymLogisticsMode:product.ymLogisticsMode??'manual'},
+  manualOnly?draftKey:undefined);
+ const [details,setDetails]=useState(initialDetails);
  const latestPrice=useRef(draft.priceYm);latestPrice.current=draft.priceYm;
- const detailsToggle=useRef(null),dirty=useRef(new Set()),detailsId=useId();
+ const detailsToggle=useRef(null),detailsId=useId();
  const[context,setContext]=useState(null),[loading,setLoading]=useState(!manualOnly),[error,setError]=useState('');
  const[tariffLoading,setTariffLoading]=useState(false),[tariffError,setTariffError]=useState('');
- const tariff=async(price)=>{if(!(Number(price)>0))return;setTariffLoading(true);setTariffError('');try{const r=await fetch(`/api/yandex-commission?${new URLSearchParams({project,code:product.code,price:String(price)})}`,{credentials:'include'}),d=await r.json();if(!r.ok)throw Error(d.error||'Тариф ЯМ недоступен');if(!dirty.current.has('commissionYm')&&Number(latestPrice.current)===Number(price)){setDraft(p=>({...p,commissionYm:String(d.percent)}));setContext(c=>({...c,commission:{value:d.percent,day:d.updatedAt.slice(0,10)}}));}}catch(e){setTariffError(e.message);}finally{setTariffLoading(false);}};
- const edit=(key,value)=>{dirty.current.add(key);setDraft(previous=>({...previous,[key]:value,...(key==='priceYm'&&!dirty.current.has('commissionYm')?{commissionYm:''}:{})}));};
+ const tariff=async(price)=>{if(!(Number(price)>0))return;setTariffLoading(true);setTariffError('');try{const r=await fetch(`/api/yandex-commission?${new URLSearchParams({project,code:product.code,price:String(price)})}`,{credentials:'include'}),d=await r.json();if(!r.ok)throw Error(d.error||'Тариф ЯМ недоступен');if(!isEdited('commissionYm')&&Number(latestPrice.current)===Number(price)){setDraft(p=>({...p,commissionYm:String(d.percent)}));setContext(c=>({...c,commission:{value:d.percent,day:d.updatedAt.slice(0,10)}}));}}catch(e){setTariffError(e.message);}finally{setTariffLoading(false);}};
+ const edit=(key,value)=>{
+  const resetCommission=!manualOnly&&key==='priceYm'&&!isEdited('commissionYm');
+  editDraft(key,value,resetCommission?{commissionYm:''}:undefined);
+ };
  useEffect(()=>{
   if(manualOnly)return;
-  const controller=new AbortController();fetch(`/api/yandex-calculator-context?${new URLSearchParams({project,code:product.code})}`,{credentials:'include',signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('Не удалось прочитать РНП ЯМ');return r.json();}).then(data=>{if(controller.signal.aborted)return;setContext(data);setDraft(previous=>{const next={...previous};for(const[key,source]of[['priceYm','price'],['cost','cost'],['sppYm','spp'],['drrYm','drr'],['commissionYm','commission'],['logisticsManualYm','logistics']])if(!dirty.current.has(key)&&data[source]?.value!=null){next[key]=String(Math.round(data[source].value*100)/100);if(key==='logisticsManualYm'&&!dirty.current.has('ymLogisticsMode'))next.ymLogisticsMode='manual';}return next;});}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+  const controller=new AbortController();fetch(`/api/yandex-calculator-context?${new URLSearchParams({project,code:product.code})}`,{credentials:'include',signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('Не удалось прочитать РНП ЯМ');return r.json();}).then(data=>{if(controller.signal.aborted)return;setContext(data);setDraft(previous=>{const next={...previous};for(const[key,source]of[['priceYm','price'],['cost','cost'],['sppYm','spp'],['drrYm','drr'],['commissionYm','commission'],['logisticsManualYm','logistics']])if(!isEdited(key)&&data[source]?.value!=null){next[key]=String(Math.round(data[source].value*100)/100);if(key==='logisticsManualYm'&&!isEdited('ymLogisticsMode'))next.ymLogisticsMode='manual';}return next;});}).catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
   return()=>controller.abort();
  },[project,product.code,manualOnly]);
- useEffect(()=>{if(manualOnly||loading||dirty.current.has('commissionYm')||!(Number(draft.priceYm)>0))return;const timer=setTimeout(()=>void tariff(draft.priceYm),600);return()=>clearTimeout(timer);},[draft.priceYm,loading,manualOnly]);
+ useEffect(()=>{if(manualOnly||loading||isEdited('commissionYm')||!(Number(draft.priceYm)>0))return;const timer=setTimeout(()=>void tariff(draft.priceYm),600);return()=>clearTimeout(timer);},[draft.priceYm,loading,manualOnly]);
  const calc=yandexEconomics(draft),valid=calc.valid&&['priceYm','cost','sppYm','drrYm','commissionYm','acquiringYm','taxRateYm'].every(k=>draft[k]!=null&&String(draft[k]).trim()!==''&&Number.isFinite(Number(String(draft[k]).replace(',','.')))),manual=draft.ymLogisticsMode==='manual';
  const sourceMap={priceYm:'price',cost:'cost',sppYm:'spp',drrYm:'drr',commissionYm:'commission',logisticsManualYm:'logistics'};
- const source=key=>{if(dirty.current.has(key))return 'Вручную';if(loading)return '…';const value=context?.[sourceMap[key]];if(value?.value==null)return 'Из карточки';return value.day?value.day.slice(8,10)+'.'+value.day.slice(5,7):value.days+'/14';};
+ const source=key=>{if(isEdited(key))return 'Вручную';if(loading)return '…';const value=context?.[sourceMap[key]];if(value?.value==null)return 'Из карточки';return value.day?value.day.slice(8,10)+'.'+value.day.slice(5,7):value.days+'/14';};
  const field=(label,key,unit='%',hint)=>{
   const caption=!manualOnly&&sourceMap[key]?source(key):undefined;
   const details=[calculatorSourceHint(context,sourceMap[key],caption),hint].filter(Boolean).join(' · ');
   return <CalculatorField key={key} embedded={embedded} label={label} unit={unit} value={draft[key]}
     onChange={value=>edit(key,value)} hint={details||undefined} source={caption}
-    estimated={key==='cost'&&context?.cost?.uncertain&&!dirty.current.has(key)}/>;
+    estimated={key==='cost'&&context?.cost?.uncertain&&!isEdited(key)}/>;
  };
  return <CalculatorFrame embedded={embedded} title="Калькулятор ЯМ · FBY" label="Калькулятор Яндекс Маркета" product={product} anchor={anchor} onClose={onClose} expanded={details}
   parameters={details&&<CalculatorParameters id={detailsId} embedded={embedded}
