@@ -4,7 +4,7 @@ import {wbEconomics} from './lib/wbEconomics';
 import {useCalculatorDraft} from './lib/useCalculatorDraft';
 import {useRnpCalculatorRefresh} from './lib/useRnpCalculatorRefresh';
 import CalculatorFrame, {CalculatorField, CalculatorParameters, CalculatorResults, calculatorFieldSource} from './CalculatorFrame';
-const rnpFields={price:'price',cost:'cost',spp:'spp',drr:'drr'};
+const rnpFields={price:'price',cost:'cost',spp:'spp',drr:'drr',logisticsManualWb:'logistics'};
 const rub=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ru-RU')+' ₽':'—';
 export default function WbMiniCalculator({project,product,draftKey,anchor,onClose,embedded=false,manualOnly=false,initialDetails=false}){
  const calculator=useCalculatorDraft(

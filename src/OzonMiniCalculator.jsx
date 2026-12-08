@@ -6,7 +6,7 @@ import {useRnpCalculatorRefresh} from './lib/useRnpCalculatorRefresh';
 import CalculatorFrame, {CalculatorField, CalculatorParameters, CalculatorResults, calculatorFieldSource} from './CalculatorFrame';
 
 const rub=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ru-RU')+' ₽':'—';
-const rnpFields={priceOz:'price',cost:'cost',sppOz:'spp',drrOz:'drr'};
+const rnpFields={priceOz:'price',cost:'cost',sppOz:'spp',drrOz:'drr',logisticsManualOz:'logistics'};
 const savedFeeLimits={brandPromotionOz:100,starsOz:100,packagingOz:Infinity};
 
 export default function OzonMiniCalculator({project,product,draftKey,anchor,onClose,onSaveProductFee,embedded=false,manualOnly=false,initialDetails=false}) {

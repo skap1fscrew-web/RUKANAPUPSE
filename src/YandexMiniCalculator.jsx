@@ -4,7 +4,7 @@ import {yandexEconomics} from './lib/yandexEconomics';
 import {useCalculatorDraft} from './lib/useCalculatorDraft';
 import {useRnpCalculatorRefresh} from './lib/useRnpCalculatorRefresh';
 import CalculatorFrame, {CalculatorField, CalculatorParameters, CalculatorResults, calculatorFieldSource} from './CalculatorFrame';
-const rnpFields={priceYm:'price',cost:'cost',sppYm:'spp',drrYm:'drr'};
+const rnpFields={priceYm:'price',cost:'cost',sppYm:'spp',drrYm:'drr',logisticsManualYm:'logistics'};
 const rub=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ru-RU')+' ₽':'—';
 export default function YandexMiniCalculator({project,product,draftKey,anchor,onClose,embedded=false,manualOnly=false,initialDetails=false}){
  const calculator=useCalculatorDraft(()=>manualOnly
