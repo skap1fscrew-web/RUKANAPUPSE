@@ -1,26 +1,71 @@
-import {useRef,useState,useId} from 'react';
+import {useEffect,useRef,useState,useId} from 'react';
 import {ChevronRight} from 'lucide-react';
 import {wbEconomics} from './lib/wbEconomics';
+import {taxEntities,taxRegimes} from '../server/tax-entities.mjs';
+import {historyDay} from './lib/historyPolicy';
+import {isTimeweb,supabase} from './lib/supabase';
 import {useCalculatorDraft} from './lib/useCalculatorDraft';
 import {useRnpCalculatorRefresh} from './lib/useRnpCalculatorRefresh';
 import CalculatorFrame, {CalculatorField, CalculatorParameters, CalculatorResults, calculatorFieldSource} from './CalculatorFrame';
 const rnpFields={price:'price',cost:'cost',spp:'spp',drr:'drr',logisticsManualWb:'logistics',commission:'commission'};
 const rub=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ru-RU')+' ₽':'—';
+
+function useWbTaxRate(project,enabled){
+ const owner=taxEntities.find(({wb})=>wb?.project===project);
+ const month=historyDay().slice(0,7);
+ const [tax,setTax]=useState(null);
+ useEffect(()=>{
+  if(!enabled||!owner)return;
+  let controller;
+  const load=()=>{
+   controller?.abort();
+   const request=new AbortController();
+   controller=request;
+   supabase.loadTaxSettings(month,request.signal).then(result=>{
+    if(request.signal.aborted)return;
+    const rates=result?.[owner.id];
+    const hint=[owner.name,month].join(' · ');
+    if(!['usn-income','ausn-income'].includes(rates?.regime)){
+     setTax({hint:hint+' · Укажите ставку для расчёта вручную'});
+     return;
+    }
+    const value=String(Number((rates.rate+rates.vatRate).toFixed(8)));
+    const description=taxRegimes[rates.regime]+' '+rates.rate+'%'+(rates.vatRate>0?' + НДС '+rates.vatRate+'%':'');
+    setTax({value,hint:hint+' · '+description});
+   }).catch(()=>{
+    if(!request.signal.aborted)setTax({hint:'Не удалось загрузить налоговую ставку ИП'});
+   });
+  };
+  load();
+  window.addEventListener('ozon-rnp-tax-saved',load);
+  return ()=>{
+   controller?.abort();
+   window.removeEventListener('ozon-rnp-tax-saved',load);
+  };
+ },[enabled,month,owner]);
+ return tax;
+}
+
 export default function WbMiniCalculator({project,product,draftKey,anchor,onClose,embedded=false,manualOnly=false,initialDetails=false}){
+ const useConfiguredTax=!manualOnly&&isTimeweb;
+ const configuredTax=useWbTaxRate(project,useConfiguredTax);
  const calculator=useCalculatorDraft(
-  () => manualOnly ? {wbLogisticsMode:'manual'} : {...product,wbLogisticsMode:product.wbLogisticsMode??'manual'},
-  draftKey,
+  () => manualOnly ? {wbLogisticsMode:'manual'} : {
+   ...product,taxRate:useConfiguredTax?undefined:product.taxRate,wbLogisticsMode:product.wbLogisticsMode??'manual',
+  },draftKey,
  );
  const {draft,sources,edit}=calculator;
+ const taxRate=draft.taxRate??configuredTax?.value;
+ const taxHint=useConfiguredTax&&draft.taxRate==null?configuredTax?.hint:'От цены после СПП';
  const refreshState=useRnpCalculatorRefresh({
   marketplace:'wb',project,code:product.code,fields:rnpFields,calculator,enabled:!manualOnly,
  });
  const [details,setDetails]=useState(initialDetails);
  const detailsToggle=useRef(null),detailsId=useId();
- const calc=wbEconomics(draft),manual=draft.wbLogisticsMode==='manual';
+ const calc=wbEconomics({...draft,taxRate}),manual=draft.wbLogisticsMode==='manual';
  const field=(label,key,unit='%',hint)=>{
   const provenance=calculatorFieldSource(sources[key]);
-  return <CalculatorField key={key} embedded={embedded} label={label} unit={unit} value={draft[key]}
+  return <CalculatorField key={key} embedded={embedded} label={label} unit={unit} value={key==='taxRate'?taxRate:draft[key]}
     onChange={value=>edit(key,value)} {...provenance} hint={provenance.hint||hint}/>;
  };
  return <CalculatorFrame embedded={embedded} title="Калькулятор Wildberries" product={product} anchor={anchor} onClose={onClose} expanded={details} refreshState={refreshState}
@@ -35,7 +80,7 @@ export default function WbMiniCalculator({project,product,draftKey,anchor,onClos
    {(!embedded||!manual)&&<div className="oz-mini-log-result"><span>Итоговая логистика</span><b>{rub(calc.logistics)}</b></div>}
    </>}
    fees={<>
-   {field('Эквайринг','acquiring','%','От цены до СПП')}{field('Налог','taxRate','%','От цены после СПП')}
+   {field('Эквайринг','acquiring','%','От цены до СПП')}{field('Налог','taxRate','%',taxHint)}
    </>}/>}>
    <div className="oz-mini-overview">
     <div className="oz-mini-inputs">
