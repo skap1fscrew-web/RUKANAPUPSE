@@ -10875,7 +10875,8 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
             </thead>
             <tbody>
               {grouping && !list.length && <tr><td colSpan={dayList.length + (showFund ? 3 : 2)}><div className="sticky left-0 max-w-[360px] px-4 py-8 text-[#636877]">{activeGroup.unavailable || (activeGroup.unknown ? "По доступным данным совпадений пока нет" : "По этому условию товаров нет")}</div></td></tr>}
-              {list.map((p) => {
+              {list.map((p, index) => {
+                const dividerClass = index < list.length - 1 ? "rnp-product-divider" : undefined;
                 const category = abcCategory(abcSettings[rnpAbcKey(marketplace, p.id)]);
                 const b = rnpBudget(p); const pct = b.allocated > 0 ? Math.min(100, Math.round(b.spent / b.allocated * 100)) : 0; const bar = pct < 70 ? "#16a34a" : pct < 95 ? "#f59e0b" : "#dc2626";
                 const metricRows = productMetricRows(p.id);
@@ -10895,7 +10896,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                   }} className={(ti === trs.length - 1 ? "rnp-product-end " : "") + (ti > 0 && groupStart ? "rnp-metric-group-start " : "") + (focusId && focusId !== p.id && list.some((x) => x.id === focusId) ? "rnp-dim" : "")}>
                     {ti === 0 && (
                       <>
-                        <td rowSpan={trs.length} style={{ ...stk(0, W_P, "#fff", 2), borderBottom: "1px solid #E0E3EA", borderRight: "1px solid #E0E3EA", verticalAlign: "middle", padding: 0 }}>
+                        <td rowSpan={trs.length} className={dividerClass} style={{ ...stk(0, W_P, "#fff", 2), borderBottom: "1px solid #E0E3EA", borderRight: "1px solid #E0E3EA", verticalAlign: "middle", padding: 0 }}>
                           <div className="group/foc relative flex items-center gap-2 px-2 py-2">
                             {p.image && <RnpProductImage src={p.image} onOpen={() => onOpen && onOpen(p.id)} />}
                             <div className="product-identity min-w-0 flex-1 px-0.5 py-2 text-[13px]">
@@ -10919,7 +10920,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
 
                           </div>
                         </td>
-                        <td rowSpan={trs.length} style={{ ...stk(W_P, W_F, "#fff", 2), display: showFund ? undefined : "none", borderBottom: "1px solid #E0E3EA", borderRight: "1px solid #E0E3EA", verticalAlign: "middle", padding: "0 6px" }}>
+                        <td rowSpan={trs.length} className={dividerClass} style={{ ...stk(W_P, W_F, "#fff", 2), display: showFund ? undefined : "none", borderBottom: "1px solid #E0E3EA", borderRight: "1px solid #E0E3EA", verticalAlign: "middle", padding: "0 6px" }}>
                           <div className="relative flex flex-col leading-[1.15]">
                             {b.fund ? (
                               <>
