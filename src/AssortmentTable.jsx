@@ -342,21 +342,31 @@ function rnpCostBetween(product, from, to) {
   }
   return sum;
 }
-function rnpBudget(product) {
+function rnpBudget(product, ozAd) {
+  const today = isoYMD(new Date());
+  const ozonSpent = (from = "", to = null) => {
+    let sum = 0;
+    for (const [day, products] of Object.entries(ozAd?.dailyProducts || {})) {
+      if (day < from || day > today || (to && day >= to)) continue;
+      const amount = products?.[product.code];
+      if (Number.isFinite(amount)) sum += amount;
+    }
+    return sum;
+  };
   const funds = rnpFunds(product);
   if (funds.length) {
-    const n = new Date(); const t = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
-    let i = -1; funds.forEach((f, k) => { if (f.start <= t) i = k; });
+    let i = -1; funds.forEach((f, k) => { if (f.start <= today) i = k; });
     const upcoming = i < 0; if (upcoming) i = 0;
     const f = funds[i], next = funds[i + 1];
     const allocated = rnpFundAmount(product, f.batchId);
-    const spent = rnpCostBetween(product, f.start, next ? next.start : null);
+    const end = next?.start ?? null;
+    const spent = rnpCostBetween(product, f.start, end) + ozonSpent(f.start, end);
     const b = RNP_BATCHES.find((x) => x.id === f.batchId);
     return { allocated, spent, ostatok: allocated - spent, fund: { start: f.start, batchName: (b && b.name) || "", upcoming } };
   }
   const alc = toNum(product.rnp?.budget?.allocated);
   const allocated = isNaN(alc) ? 0 : alc;
-  const spent = RNP_COST_TASKS.reduce((a, t) => a + rnpTaskTotal(t, product), 0);
+  const spent = RNP_COST_TASKS.reduce((a, t) => a + rnpTaskTotal(t, product), ozonSpent());
   return { allocated, spent, ostatok: allocated - spent };
 }
 // Затраты по строке за конкретный день (для суммы затрат за день в календаре)
@@ -6803,7 +6813,6 @@ function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], 
   const puLotRub = !isNaN(puRubPerUnit) && !isNaN(puQty) ? puRubPerUnit * puQty : NaN;
   const puLotCny = !isNaN(puPriceCny) && !isNaN(puQty) ? puPriceCny * puQty : NaN;
   const yuan = (n) => (isNaN(n) ? "—" : Math.round(n * 100) / 100 === Math.round(n) ? Math.round(n).toLocaleString("ru-RU") + " ¥" : (Math.round(n * 100) / 100).toLocaleString("ru-RU") + " ¥");
-  const promoBudget = rnpBudget(product);
 
   // ===== Фонд маркетинга (по партиям) =====
   const [mktBatchId, setMktBatchId] = useState(null);
@@ -10804,7 +10813,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
           const bs = (purchaseBatches || []).filter((x) => x && !x.deletedAt && (x.items || []).some((i) => i.productId === p.id));
           const setF = (nf) => onSetFunds && onSetFunds(p.id, nf);
           const upd = (id, patch) => setF(funds.map((f) => (f.id === id ? { ...f, ...patch } : f)));
-          const bd = rnpBudget(p);
+          const bd = rnpBudget(p, ozAd);
           return (<><div className="fixed inset-0 z-40" onClick={() => setFundPop(null)} />
             <div className="fixed z-50 w-[360px] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xl" style={{ top: fundPop.top, left: Math.min(fundPop.left, window.innerWidth - 376) }}>
               <div className="flex items-center gap-2 border-b border-neutral-100 px-3.5 py-2.5"><span className="text-[13px] font-bold text-neutral-800">Фонд маркетинга · {p.code}</span><button onClick={() => setFundPop(null)} className="ml-auto rounded-md p-0.5 text-neutral-400 hover:bg-neutral-100"><X size={14} /></button></div>
@@ -10878,7 +10887,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
               {list.map((p, index) => {
                 const dividerClass = index < list.length - 1 ? "rnp-product-divider" : undefined;
                 const category = abcCategory(abcSettings[rnpAbcKey(marketplace, p.id)]);
-                const b = rnpBudget(p); const pct = b.allocated > 0 ? Math.min(100, Math.round(b.spent / b.allocated * 100)) : 0; const bar = pct < 70 ? "#16a34a" : pct < 95 ? "#f59e0b" : "#dc2626";
+                const b = rnpBudget(p, ozAd); const pct = b.allocated > 0 ? Math.min(100, Math.round(b.spent / b.allocated * 100)) : 0; const bar = pct < 70 ? "#16a34a" : pct < 95 ? "#f59e0b" : "#dc2626";
                 const metricRows = productMetricRows(p.id);
                 const trs = metricRows.length ? metricRows : [{task:null}];
                 return trs.map(({task:t, groupStart, detail, toggle, expanded}, ti) => (
@@ -10952,7 +10961,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                     } const values = dayList.map(d => marketplace === "ym" ? ymDay(d.key)?.forecast?.[p.code]?.percent : marketplace === "wb" ? wbDay(d.key)?.forecast?.items?.[p.wb]?.percent : redemption.scope === redemptionScope ? redemption.days?.[d.key]?.items?.[p.code]?.percent : null).filter(v=>v!=null).map(Number).filter(v => Number.isFinite(v) && v >= 0); return values.length ? `Средний прогноз выкупа за период: ${Math.round(values.reduce((a, b) => a + b, 0) / values.length)}% (${values.length} дн.)` : "Нет прогноза выкупа за период"; })() : undefined} style={{ ...stk(metricsLeft, W_L, "#fff", 2), padding: 0, fontWeight: 400, color: "#1E2023", fontSize: 12, whiteSpace: "nowrap", borderRight: "1px solid #E0E3EA", borderBottom: "1px solid #E0E3EA" }}>
                       {toggle ? (
                         <div className="flex min-h-[26px] items-stretch">
-                          <button type="button" aria-expanded={expanded} onClick={toggle} className="flex min-w-0 flex-1 items-center gap-1 px-2 text-left font-medium hover:bg-neutral-50">
+                          <button type="button" aria-expanded={expanded} onClick={toggle} className="flex min-w-0 flex-1 items-center gap-1 px-2 text-left font-normal hover:bg-neutral-50">
                             {expanded ? <ChevronDown size={11} className="shrink-0 text-[#636877]" aria-hidden="true" /> : <ChevronRight size={11} className="shrink-0 text-[#636877]" aria-hidden="true" />}
                             <span className="truncate text-[#1E2023]">{t.label}</span>
                           </button>
