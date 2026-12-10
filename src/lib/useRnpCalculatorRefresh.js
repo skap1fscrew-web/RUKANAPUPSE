@@ -80,7 +80,7 @@ export function useRnpCalculatorRefresh({ marketplace, project, code, fields, ca
       const message = count === total ? (automatic ? "" : "Данные РНП обновлены") :
         count ? `Из РНП обновлено ${count} из ${total} полей` :
           context.status === "rejected" ? "Не удалось обновить данные РНП" : "Нет данных для обновления";
-      const hints = Object.values(fields).map(metric => data?.[metric]?.reason).filter(Boolean);
+      const hints = Object.values(fields).filter(metric => metric !== "commission").map(metric => data?.[metric]?.reason).filter(Boolean);
       const commissionHint = Number.isFinite(commission?.value) || !pending.some(([, metric]) => metric === "commission") ? "" : commission?.reason || "Комиссия недоступна";
       if (commissionHint) hints.push(commissionHint);
       if (data?.price?.value == null && data?.price?.min < data?.price?.max) {

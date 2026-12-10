@@ -1,6 +1,8 @@
 import {isDeepStrictEqual} from 'node:util';
 import {wbEconomics,wbOrderMetric} from '../src/lib/wbEconomics.js';
 import {historyDay,isFrozenDay} from './history-policy.mjs';
+import {createWbFbsCommissionLoader} from './wb-fbs-commission.mjs';
+const wbFbsCommission = createWbFbsCommissionLoader();
 const shift=(day,n)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
 const number=v=>v==null||String(v).trim()===''?null:Number(String(v).replace(/\s/g,'').replace(',','.'));
 const tableFor=project=>project==='melori'?'settings':'droprise_settings';
@@ -27,15 +29,19 @@ export async function refreshWbRoi(pool,project,{today=historyDay()}={}){
  const snapshots=(await pool.query('select snapshot_day::text,payload from app_private.wb_price_snapshots where project=$1 and snapshot_day >= $2',[project,'2026-12-01'])).rows;
  for(let day='2026-12-01';day<=today;day=shift(day,1)){const old=values['wbRoiDay:'+day];if(isFrozenDay(day,today)&&old&&Object.values(old.items||{}).every(x=>x.roi!=null))continue;const payload=wbForecastDay({day,today,products:wbParametersAtDay(products,values,audit,day),settings:values,finance,cost:values['inventoryCost:'+day],priceSnapshot:snapshots.find(x=>x.snapshot_day===day)});if(old&&isDeepStrictEqual({...old,calculatedAt:null},{...payload,calculatedAt:null}))continue;await pool.query(`insert into ${table}(key,value) values($1,$2::jsonb) on conflict(key) do update set value=excluded.value,updated_at=now()`,['wbRoiDay:'+day,JSON.stringify(payload)]);}
 }
-export async function loadWbCalculatorContext(pool,project,code,{today=historyDay()}={}){
+export async function loadWbCalculatorContext(pool,project,code,{today=historyDay(),loadFbsCommission=wbFbsCommission}={}){
  const table=tableFor(project),productTable=project==='melori'?'products':'droprise_products',from=shift(today,-14),to=shift(today,-1),product=(await pool.query(`select data from ${productTable} where data->>'code'=$1 and coalesce(data->>'deletedAt','')='' limit 1`,[code])).rows[0]?.data;
- if(!product)return{from,to,price:{value:null},cost:{value:null},spp:{value:null},drr:{value:null},logistics:{value:null},commission:{value:null}};
+ if(!product)return{from,to,price:{value:null},cost:{value:null},spp:{value:null},drr:{value:null},logistics:{value:null},commission:{value:null,reason:'Товар не найден'}};
  const values=Object.fromEntries((await pool.query(`select key,value from ${table} where key in ('wbOrdSum','wbAdSpend','wbAdMeta','wbOrdersMeta') or key like 'wbFinanceDay:%' or key like 'inventoryCost:%'`)).rows.map(x=>[x.key,x.value])),finance=Object.fromEntries(Object.entries(values).filter(([key])=>key.startsWith('wbFinanceDay:')).map(([key,value])=>[key.slice(13),value]));
  const candidates=Object.keys(values.wbOrdSum||{}).map(key=>key.match(/:(\d{4}-\d{2}-\d{2}):n$/)?.[1]).filter(day=>day&&day<=today).sort().reverse();let price={value:null};for(const day of candidates){const metric=wbOrderMetric(values.wbOrdSum,product.wb,code,day);if(metric.before>0){price={value:metric.before,day,source:'Заказы WB'};break;}}
  const snapshot=(await pool.query('select snapshot_day::text,payload,captured_at from app_private.wb_price_snapshots where project=$1 and snapshot_day<=$2 order by snapshot_day desc limit 1',[project,today])).rows[0];if(snapshot&&(!price.day||snapshot.snapshot_day>price.day)){const prices=(snapshot.payload.items||[]).filter(x=>String(x.nmID)===String(product.wb)).flatMap(x=>(x.sizes||[]).map(s=>number(s.discountedPrice))).filter(v=>v>0);if(prices.length)price={value:new Set(prices).size===1?prices[0]:null,day:snapshot.snapshot_day,source:'Вечерний снимок WB'};}
  let seller=0,buyer=0,sppDays=0,spend=0,sum=0,adDays=0;for(let day=from;day<=to;day=shift(day,1)){const metric=wbOrderMetric(values.wbOrdSum||{},product.wb,code,day);if(metric.discount!=null&&metric.units>0){seller+=metric.sum;buyer+=metric.buyer;sppDays++;}if(values.wbAdMeta?.[day]&&values.wbOrdersMeta?.[day]){spend+=Number(values.wbAdSpend?.[product.wb+':'+day]||0);sum+=Number(metric.sum||0);adDays++;}}
- const costKey=Object.keys(values).filter(key=>key.startsWith('inventoryCost:')&&key.slice(14)<=today&&values[key]?.version===2&&(key<'inventoryCost:2026-12-01'||values[key]?.direct)&&values[key]?.items?.[code]?.average!=null).sort().at(-1),costItem=values[costKey]?.items?.[code];const commissionDay=Object.keys(finance).filter(day=>day<=today&&finance[day].items?.[product.wb]?.commission!=null).sort().at(-1);
- return{from,to,price,cost:{value:costItem?.average??null,day:costKey?.slice(14),uncertain:costItem?.uncertain!==false},spp:{value:seller>0?(seller-buyer)/seller*100:null,days:sppDays},drr:{value:sum>0?spend/sum*100:null,days:adDays},logistics:wbLogisticsAverage(finance,product.wb,from,to),commission:{value:commissionDay?finance[commissionDay].items[product.wb].commission:null,day:commissionDay}};
+ const costKey=Object.keys(values).filter(key=>key.startsWith('inventoryCost:')&&key.slice(14)<=today&&values[key]?.version===2&&(key<'inventoryCost:2026-12-01'||values[key]?.direct)&&values[key]?.items?.[code]?.average!=null).sort().at(-1),costItem=values[costKey]?.items?.[code];
+ const commissionDay=Object.keys(finance).filter(day=>day<=today&&finance[day].items?.[product.wb]?.commission!=null).sort().at(-1);
+ const commission=project==='droprise'
+  ? await loadFbsCommission(pool,product)
+  : {value:commissionDay?finance[commissionDay].items[product.wb].commission:null,day:commissionDay};
+ return{from,to,price,cost:{value:costItem?.average??null,day:costKey?.slice(14),uncertain:costItem?.uncertain!==false},spp:{value:seller>0?(seller-buyer)/seller*100:null,days:sppDays},drr:{value:sum>0?spend/sum*100:null,days:adDays},logistics:wbLogisticsAverage(finance,product.wb,from,to),commission};
 }
 
 export {wbOrderMetric};
