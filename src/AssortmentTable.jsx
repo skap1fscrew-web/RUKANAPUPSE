@@ -4611,7 +4611,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
                 <tr key={it.id}>
                   <th scope="row" className="purchase-line-product text-left font-medium">
                     <div className="flex items-center gap-2">
-                      <div className="flex aspect-[3/4] w-[42px] shrink-0 items-center justify-center overflow-hidden rounded-[7px] bg-[#EEF0F4] text-neutral-300">{p.image ? <img src={p.image} alt="" className="h-full w-full object-cover" /> : <ImagePlus size={14} />}</div>
+                      <div className="flex h-[56px] w-[42px] shrink-0 items-center justify-center overflow-hidden rounded-[7px] bg-[#EEF0F4] text-neutral-300">{p.image ? <img src={p.image} alt="" className="h-full w-full object-contain" /> : <ImagePlus size={14} />}</div>
                       <div className="product-identity min-w-0 text-sm">
                         <div className="product-identity-code">{p.code || "—"}</div>
                         <button type="button" onClick={() => onOpenCard && onOpenCard(it.productId)} title={p.name || "Открыть карточку товара"} className="product-identity-name block max-w-full text-left hover:underline [overflow-wrap:anywhere]">{p.name || "Без названия"}</button>
@@ -4711,7 +4711,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
                 {pcands.length === 0 && <div className="px-2 py-3 text-center text-xs text-neutral-400">Нет подходящих товаров</div>}
                 {pcands.slice(0, 50).map((p) => (
                   <button key={p.id} onClick={() => addItem(p.id)} className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-neutral-50">
-                    <div className="flex h-9 w-7 shrink-0 items-center justify-center overflow-hidden rounded bg-neutral-100 text-neutral-300">{p.image ? <img src={p.image} alt="" className="h-full w-full object-cover" /> : <ImagePlus size={12} />}</div>
+                    <div className="flex h-9 w-7 shrink-0 items-center justify-center overflow-hidden rounded bg-neutral-100 text-neutral-300">{p.image ? <img src={p.image} alt="" className="h-full w-full object-contain" /> : <ImagePlus size={12} />}</div>
                     <div className="min-w-0"><div className="text-[11px] text-neutral-400">{p.code || "—"}</div><div className="truncate text-sm text-neutral-700">{p.name || "Без названия"}</div></div>
                   </button>
                 ))}
