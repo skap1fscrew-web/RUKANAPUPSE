@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 import {liveJournalDay,loadOzonFinanceJournal} from '../ozon-finance-journal.mjs';
-import {fetchOzonBuyoutDay} from '../ozon-buyout-history.mjs';
+import {enrichBuyoutSellerPrices,fetchOzonBuyoutDay} from '../ozon-buyout-history.mjs';
 import {journalCategory} from '../ozon-journal-categories.mjs';
 
 const rub = amount => ({amount:String(amount),currency:'RUB'});
@@ -13,6 +13,22 @@ const purchase=(id,day,sku,quantity,price,commission,posting='111-222-1',sellerP
   unit_number:posting,
   posting:{products:[{sku,quantity,commission:{sale_amount:rub(price),sale_price:rub(price),seller_price:rub(sellerPrice),
     sale_commission:rub(commission),coinvestment:rub(0),bonus:rub(0)}}]},
+});
+
+test('Догрузка цен выкупа за период сохраняет начисления и требует точного совпадения',()=>{
+  const purchase={posting:'111-222-1',sku:'22',units:2,cents:450000};
+  const refund={...purchase,cents:-225000,units:1};
+  const ambiguous={...purchase,sku:'33'};
+  const priced={...purchase,sku:'44',beforeSppCents:750000};
+  const unmatched={...purchase,sku:'55'};
+  const days=[{day:first,entries:[purchase,ambiguous,priced,unmatched]},{day:second,entries:[refund]}];
+  const entries=[{...purchase,beforeSppCents:900000},{...refund,beforeSppCents:-450000},
+    {...ambiguous,beforeSppCents:800000},{...ambiguous,beforeSppCents:850000},
+    {...priced,beforeSppCents:900000},{...unmatched,cents:440000,beforeSppCents:800000}];
+  assert.deepEqual(enrichBuyoutSellerPrices(days,entries),[
+    {...days[0],updated:[{...purchase,beforeSppCents:900000},ambiguous,priced,unmatched]},
+    {...days[1],updated:[{...refund,beforeSppCents:-450000}]},
+  ]);
 });
 
 test('Статья определяется видом начисления независимо от привязки и источника данных',()=>{
