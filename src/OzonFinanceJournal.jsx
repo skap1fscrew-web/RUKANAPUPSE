@@ -1,6 +1,7 @@
 import React, {useEffect,useMemo,useState} from "react";
-import {ChevronRight,Image as ImageIcon} from "lucide-react";
+import {ChevronDown,ChevronRight,Image as ImageIcon} from "lucide-react";
 import {historyDay} from "./lib/historyPolicy";
+import OzonJournalPeriod,{shiftDay} from "./OzonJournalPeriod";
 
 const scopes = [["all","Все"],["item","Товары"],["account","Кабинет"],["pending","К сверке"]];
 const scopeNames = Object.fromEntries(scopes);
@@ -12,19 +13,30 @@ const kinds = {
 const rubles = new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB",maximumFractionDigits:2});
 const percent = new Intl.NumberFormat("ru-RU",{maximumFractionDigits:1,minimumFractionDigits:1});
 const dates = new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"});
+const shortDates = new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short",timeZone:"UTC"});
 const lastClosedDay = () => shiftDay(historyDay(),-1);
 const numbers = "whitespace-nowrap text-right tabular-nums";
 const button = "rounded-lg px-2.5 py-1.5 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#477AB1]";
 const input = "min-w-0 rounded-lg border border-[#C7CDD9] bg-white px-2.5 py-1.5 text-sm text-[#1E2024]";
 const subtle = "text-xs text-[#626879]";
 const emptyMetric = {profitCents:null,costCents:null,roi:null,margin:null};
+const groupOrder = Object.keys(kinds);
+const costIssues = {
+  "unknown-quantity":"Нет количества в начислении",
+  "unknown-sku":"SKU не сопоставлен с товаром",
+  "sale-not-found":"Исходная продажа не найдена",
+  "no-posting":"У возврата нет номера отправления",
+  "ambiguous-sale":"Есть несколько исходных реализаций с разной себестоимостью или датой",
+  "no-cost-snapshot":"Себестоимость по этому товару не найдена",
+};
+const exclusions = {
+  "missing-tax":"Вне ЧП · нет суммы налога",
+  "missing-product-day-cost":"Вне ЧП · у товара есть операция без себестоимости за этот день",
+};
 const money = (cents,signed=false) => cents==null?"—":(signed&&cents>0?"+":"")+rubles.format(cents/100);
 const dateLabel = day => dates.format(new Date(day+"T12:00:00Z"));
+const shortDay = day => shortDates.format(new Date(day+"T12:00:00Z"));
 const tone = value => value<0?"text-[#A6433D]":value>0?"text-[#08745D]":"";
-
-function shiftDay(day,offset) {
-  return new Date(Date.parse(day)+offset*86400000).toISOString().slice(0,10);
-}
 
 function recentPeriod() {
   const to=lastClosedDay();
@@ -45,15 +57,21 @@ function Efficiency({metric,scope,missingDays,coverage}) {
     metric.approximate&&"Часть данных предварительная.",
     coverage.productsIncomplete&&"Часть операций ожидает товарной привязки.",
   ].filter(Boolean);
-  return <section className="space-y-2 border-b border-[#E1E4EA] px-3 py-3 sm:px-4" aria-label="Эффективность">
-    <h3 className="font-semibold">Эффективность {scope} за период</h3>
-    <dl className="grid grid-cols-[1.08fr_.8fr_1.12fr] divide-x divide-[#D9DDE6] rounded-lg bg-[#F4F5F7]">
-      {stats.map(([label,value,amount,tip])=><div key={label} className="min-w-0 px-1.5 py-2 sm:px-3" title={tip}>
-        <dt className="text-[11px] text-[#626879] sm:text-xs">{label}</dt>
-        <dd className={`mt-1 break-words text-sm font-semibold tabular-nums sm:text-lg ${(metric.approximate||metric.partial)&&amount!=null?"text-[#A6433D]":tone(amount)}`}>{value}</dd>
+  return <section className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5 border-b border-[#E1E4EA] px-3 py-2.5 sm:px-4"
+    aria-label={"Эффективность "+scope+" за период"}>
+    <dl className="flex flex-wrap gap-x-5 gap-y-1">
+      {stats.map(([label,value,amount,tip])=><div key={label} className="flex items-baseline gap-1.5" title={tip}>
+        <dt className={subtle}>{label}</dt>
+        <dd className={`font-semibold tabular-nums sm:text-base ${(metric.approximate||metric.partial)&&amount!=null?"text-[#A6433D]":tone(amount)}`}>{value}</dd>
       </div>)}
     </dl>
-    {!!notices.length&&<p className={subtle} title={missingDays.map(dateLabel).join(", ")}>{notices.join(" ")}</p>}
+    {!!notices.length&&<details className="min-w-0 text-xs open:basis-full">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[#825516]">
+        {metric.partial||metric.missingCost>0||metric.missingTax>0||missingDays.length>0?"Неполные данные":"Предварительные данные"}
+        <ChevronDown size={12} aria-hidden="true"/>
+      </summary>
+      <p className={`mt-1 ${subtle}`} title={missingDays.map(dateLabel).join(", ")}>{notices.join(" ")}</p>
+    </details>}
   </section>;
 }
 
@@ -61,21 +79,16 @@ function ProductPicker({products,byCode,query,onQuery,selected,onSelect}) {
   const term=query.trim().toLocaleLowerCase("ru");
   const enriched=products.map(row=>({...row,photo:byCode.get(row.code)?.image,name:byCode.get(row.code)?.name||row.name}));
   const matching=enriched.filter(row=>`${row.code} ${row.name}`.toLocaleLowerCase("ru").includes(term));
-  const sum=enriched.reduce((value,row)=>value+row.accruals,0);
-  return <aside className="min-w-0 rounded-xl border border-[#D9DDE6] p-2.5" aria-label="Выбор товара">
-    <h3 className="mb-2 font-semibold">Товары</h3>
+  return <aside className="min-w-0 border-b border-[#D9DDE6] pb-2 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-2.5" aria-label="Выбор товара">
     <input className={`${input} w-full`} type="search" aria-label="Поиск товара" placeholder="Название или артикул" value={query} onChange={event=>onQuery(event.target.value)} />
     <div className="mt-1 space-y-0.5 sm:max-h-[65vh] sm:overflow-y-auto">
-      {[{code:"",name:"Все товары",accruals:sum},...matching].map(row=><button type="button" key={row.code} aria-pressed={selected===row.code} onClick={()=>onSelect(row.code)}
+      {[{code:"",name:"Все товары"},...matching].map(row=><button type="button" key={row.code} aria-pressed={selected===row.code} onClick={()=>onSelect(row.code)}
         className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-[#EDF0F4] ${selected===row.code?"bg-[#EAF2FE]":""}`}>
-        {row.code&&(row.photo?<img alt="" src={row.photo} loading="lazy" decoding="async" className="h-[50px] w-[39px] shrink-0 rounded-md bg-[#F4F5F7] object-contain"/>
-          :<span className="grid h-[50px] w-[39px] shrink-0 place-items-center rounded-md bg-[#F4F5F7] text-[#626879]"><ImageIcon size={16} aria-hidden="true"/></span>)}
-        <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-baseline justify-between gap-x-1.5 text-xs">
-            {row.code?<span className="font-semibold text-[#626879]">{row.code}</span>:<span>{row.name}</span>}
-            <span className={`${numbers} ${tone(row.accruals)}`}>{money(row.accruals,true)}</span>
-          </span>
-          {row.code&&<span className="mt-0.5 block break-words text-xs font-semibold">{row.name}</span>}
+        {row.code&&(row.photo?<img alt="" src={row.photo} loading="lazy" decoding="async" className="h-[43px] w-8 shrink-0 rounded-md bg-[#F4F5F7] object-contain"/>
+          :<span className="grid h-[43px] w-8 shrink-0 place-items-center rounded-md bg-[#F4F5F7] text-[#626879]"><ImageIcon size={16} aria-hidden="true"/></span>)}
+        <span className="min-w-0 break-words text-xs">
+          {row.code&&<span className="block text-[11px] font-semibold text-[#626879]">{row.code}</span>}
+          <span className={row.code?"font-semibold":undefined}>{row.name}</span>
         </span>
       </button>)}
       {!matching.length&&<p className={`${subtle} px-2 py-2`}>Товары не найдены</p>}
@@ -83,95 +96,133 @@ function ProductPicker({products,byCode,query,onQuery,selected,onSelect}) {
   </aside>;
 }
 
-function CostBreakdown({parts}) {
+function CostBreakdown({parts,byCode}) {
+  const [reviewOnly,setReviewOnly]=useState(false);
   const [limit,setLimit]=useState(25);
-  return <div className="px-3 py-2">
-    <h4 className="font-semibold">Продажи и возвраты</h4>
-    <ul className="mt-2 divide-y divide-[#E1E4EA]">
-      {parts.slice(0,limit).map(part=>{
-        const amount=part.included?-part.costCents:null;
-        return <li key={part.id} className="flex flex-wrap items-start justify-between gap-x-2 py-2">
+  const review=useMemo(()=>parts.filter(part=>!part.included||part.costStatus==="earlier-snapshot"),[parts]);
+  const visible=reviewOnly?review:parts;
+  const chooseReview=value=>{setReviewOnly(value);setLimit(25);};
+  return <div className="pb-2 pl-4 pr-2">
+    <div role="group" aria-label="Фильтр себестоимости" className="mb-1 flex flex-wrap gap-1">
+      {[[false,"Все"],[true,"К проверке · "+review.length]].map(([value,label])=><button type="button" key={label}
+        onClick={()=>chooseReview(value)} aria-pressed={reviewOnly===value}
+        className={`${button} text-xs text-[#275D9C] ${reviewOnly===value?"bg-[#EAF2FE]":"hover:bg-[#EDF0F4]"}`}>{label}</button>)}
+    </div>
+    {!visible.length&&<p className={`${subtle} py-2`}>Нет строк к проверке</p>}
+    <ul className="divide-y divide-[#E1E4EA] border-t border-[#E1E4EA]">
+      {visible.slice(0,limit).map(part=>{
+        const amount=part.costCents==null?null:-part.costCents;
+        const productName=part.code&&byCode.get(part.code)?.name;
+        const operation=part.archive?`Продано ${part.sold}, возвраты ${part.returned}`:part.cents>0?"Продажа":"Возврат";
+        const source=part.archive?"МойСклад · архив по дням":part.sourceDay&&
+          `${part.costStatus==="earlier-snapshot"?"Более ранний снимок РНП":"РНП на дату продажи"}, ${dateLabel(part.sourceDay)} · ${part.units} шт. × ${money(part.unitCost*100)}`;
+        const details=amount==null?(costIssues[part.costStatus]??"Себестоимость не найдена"):
+          [source,exclusions[part.exclusion],part.approximate&&part.costStatus!=="earlier-snapshot"&&"Предварительно"].filter(Boolean).join(" · ");
+        return <li key={part.id} className="flex items-start justify-between gap-2 py-1.5">
           <div className="min-w-0 break-words">
-            <div>{dateLabel(part.day)} · {part.code||`SKU ${part.sku}`} · {part.archive?`Продано ${part.sold}, возвраты ${part.returned}`:part.cents>0?"Продажа":"Возврат"}</div>
-            <div className={subtle}>
-              {!part.included?(part.costCents==null?"Себестоимость не найдена":"Ожидает учёта в ЧП"):part.archive?"МойСклад · архив по дням":
-                <>РНП от {dateLabel(part.sourceDay)} · {part.units} шт. × {money(part.unitCost*100)}{part.approximate?" · предварительно":""}</>}
-            </div>
+            <div>{part.code||`SKU ${part.sku}`}{productName&&` · ${productName}`}</div>
+            <div className={subtle}>{shortDay(part.day)} · {operation} · {details}</div>
             {part.posting&&<div className={subtle}>Отправление {part.posting}{part.cents<0&&part.saleDay?` · продажа ${dateLabel(part.saleDay)}`:""}</div>}
           </div>
-          <span className={`${numbers} ${part.approximate?"text-[#A6433D]":tone(amount)}`}>{money(amount,true)}</span>
+          <span className={`${numbers} ${!part.included?"text-[#626879]":part.approximate?"text-[#A6433D]":tone(amount)}`}>{money(amount,true)}</span>
         </li>;
       })}
     </ul>
-    {parts.length>limit&&<button type="button" onClick={()=>setLimit(n=>n+25)} className={`${button} text-[#275D9C]`}>Показать ещё</button>}
+    {visible.length>limit&&<button type="button" onClick={()=>setLimit(n=>n+25)} className={`${button} text-[#275D9C]`}>Показать ещё</button>}
   </div>;
 }
 
-function OperationDetails({row}) {
-  const details=[["Источник",row.source],["Начисление",row.ref],["Отправление",row.posting],["SKU Ozon",row.sku],["Основание",row.note]].filter(([,value])=>value);
-  return <dl className="grid grid-cols-2 gap-3 px-3 py-2 sm:grid-cols-3">
-    {details.map(([label,value])=><div key={label} className="min-w-0 break-words"><dt className={subtle}>{label}</dt><dd>{value}</dd></div>)}
-  </dl>;
+function groupOperations(rows) {
+  const groups=new Map();
+  for(const row of rows) {
+    const id=JSON.stringify([row.day,row.scope,row.kind,row.title]);
+    const group=groups.get(id)??{id,day:row.day,title:row.title,scope:row.scope,kind:row.kind,rows:[],amount:0};
+    group.rows.push(row);
+    group.amount+=row.cents;
+    groups.set(id,group);
+  }
+  return [...groups.values()].sort((a,b)=>b.day.localeCompare(a.day)||
+    groupOrder.indexOf(a.kind)-groupOrder.indexOf(b.kind)||a.title.localeCompare(b.title,"ru"));
+}
+
+function OperationBreakdown({rows,byCode,showScope}) {
+  const [limit,setLimit]=useState(25);
+  return <div className="pb-2 pl-4 pr-2">
+    <ul className="divide-y divide-[#E1E4EA] border-y border-[#E1E4EA]">
+      {rows.slice(0,limit).map(row=>{
+        const name=row.code&&byCode.get(row.code)?.name;
+        const details=[row.source,row.ref&&"Начисление "+row.ref,row.posting&&"Отправление "+row.posting,row.sku&&"SKU "+row.sku,row.note].filter(Boolean);
+        return <li key={row.id} className="flex items-start justify-between gap-2 py-1.5">
+          <div className="min-w-0 break-words">
+            {row.code?<div>{row.code}{name&&` · ${name}`}</div>:showScope&&<div>{scopeNames[row.scope]}</div>}
+            <div className={subtle}>{details.join(" · ")}</div>
+          </div>
+          <span className={`${numbers} ${tone(row.cents)}`}>{money(row.cents,true)}</span>
+        </li>;
+      })}
+    </ul>
+    {rows.length>limit&&<button type="button" onClick={()=>setLimit(n=>n+25)} className={`${button} text-[#275D9C]`}>Показать ещё</button>}
+  </div>;
 }
 
 function Journal({rows,cost,scope,product,byCode,onDay,operationType}) {
   const [open,setOpen]=useState("");
   const [limit,setLimit]=useState(30);
+  const groups=useMemo(()=>groupOperations(rows),[rows]);
   const expanded=open==="cost";
-  const showScope=!product;
-  const columns=showScope?4:3;
-  const subtotal=rows.reduce((sum,row)=>sum+row.cents,0);
+  const subtotal=groups.reduce((sum,group)=>sum+group.amount,0);
   const toggle=id=>setOpen(previous=>previous===id?"":id);
   const rowsWithCosts=cost?.parts.length>0;
+  const operationButton="inline-flex items-center gap-1 rounded px-1 py-1 text-left font-semibold hover:bg-[#F4F5F7] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#477AB1]";
   return <section className="min-w-0 space-y-2" aria-label="Журнал начислений">
-    <div className="space-y-1">
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
       {product&&<h3 className="break-words font-semibold">{product.code} · {byCode.get(product.code)?.name||product.name}</h3>}
-      {!product&&scope!=="all"&&<h3 className="font-semibold">{scope==="item"?"Все товары":scopeNames[scope]}</h3>}
-      {operationType!=="cost"&&rows.length>0&&<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      {operationType!=="cost"&&rows.length>0&&<div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <h3 className="font-semibold">{scope==="all"&&!operationType?"Начисления Ozon":"Начисления Ozon по выборке"}</h3>
-        <span className={`text-lg font-semibold tabular-nums ${tone(subtotal)}`}>{money(subtotal,true)}</span>
+        <span className={`font-semibold tabular-nums ${tone(subtotal)}`}>{money(subtotal,true)}</span>
       </div>}
     </div>
-    {!rows.length&&!rowsWithCosts?<p className="py-2 text-[#626879]">За выбранный период операций нет</p>:
-    <div className="max-w-full overflow-x-auto rounded-lg border border-[#E1E4EA]">
-      <table className={`w-full text-sm ${showScope?"min-w-[420px]":"min-w-[240px]"}`}>
+    {!groups.length&&!rowsWithCosts?<p className="py-2 text-[#626879]">За выбранный период операций нет</p>:
+    <div className="max-w-full overflow-x-auto">
+      <table className="w-full text-sm">
         <thead className="bg-[#F4F5F7] text-xs text-[#626879]">
-          <tr><th scope="col" className="px-2 py-2 text-left">Дата</th><th scope="col" className="px-2 py-2 text-left">Операция</th>
-            {showScope&&<th scope="col" className="px-2 py-2 text-left">Привязка</th>}
-            <th scope="col" className="px-2 py-2 text-right">Сумма</th></tr>
+          <tr><th scope="col" className="w-[19%] px-1.5 py-1.5 text-left sm:px-2">Дата</th><th scope="col" className="px-1.5 py-1.5 text-left sm:px-2">Операция</th>
+            <th scope="col" className="px-1.5 py-1.5 text-right sm:px-2">Сумма</th></tr>
         </thead>
-        <tbody className="divide-y divide-[#E1E4EA]">
+        <tbody className="divide-y divide-[#E1E4EA] border-b border-[#E1E4EA]">
           {rowsWithCosts&&<>
-            <tr className="bg-[#F4F5F7]">
-              <td className={`px-2 py-2 ${subtle}`}>За период</td>
-              <th scope="row" className="px-2 py-2 text-left">
-                <button type="button" onClick={()=>toggle("cost")} aria-expanded={expanded} className="inline-flex items-center gap-1 text-left font-semibold">
-                  <ChevronRight className={expanded?"rotate-90":""} size={14} aria-hidden="true"/>Себестоимость
-                </button>
-                <span className={`block font-normal ${subtle}`}>{cost.partial?"Учтённая часть · в расчёте ЧП":"Внутренний учёт · в расчёте ЧП"}</span>
-              </th>
-              {showScope&&<td className={`px-2 py-2 ${subtle}`}>Товары</td>}
-              <td className={`px-2 py-2 font-semibold ${numbers} ${tone(cost.amount)}`}>{cost.amount==null?"Есть пропуски":money(cost.amount,true)}</td>
-            </tr>
-            {expanded&&<tr><td colSpan={columns}><CostBreakdown parts={cost.parts}/></td></tr>}
-          </>}
-          {rows.slice(0,limit).map(row=><React.Fragment key={row.id}>
             <tr>
-              <td className="px-2 py-2"><button type="button" onClick={()=>onDay(row.day)} className="text-left text-xs text-[#275D9C] hover:underline">{dateLabel(row.day)}</button></td>
-              <th scope="row" className="px-2 py-2 text-left">
-                <button type="button" onClick={()=>toggle(row.id)} aria-expanded={open===row.id} className="text-left font-medium hover:underline">{row.title}</button>
-                {row.ref&&<span className={`block font-normal ${subtle}`}>Начисление {row.ref}</span>}
+              <td className={`px-1.5 py-1.5 sm:px-2 ${subtle}`}>За период</td>
+              <th scope="row" className="px-1.5 py-1.5 text-left sm:px-2">
+                <button type="button" onClick={()=>toggle("cost")} aria-expanded={expanded} className={operationButton}>
+                  <ChevronRight className={`shrink-0 text-[#626879] ${expanded?"rotate-90":""}`} size={13} aria-hidden="true"/>Себестоимость
+                </button>
               </th>
-              {showScope&&<td className={`px-2 py-2 ${subtle}`}>{row.code?byCode.get(row.code)?.name||row.code:scopeNames[row.scope]}
-                {row.code&&byCode.has(row.code)&&<span className="block">{row.code}</span>}</td>}
-              <td className={`px-2 py-2 ${numbers} ${tone(row.cents)}`}>{money(row.cents,true)}</td>
+              <td title={cost.partial?"Сумма, учтённая в ЧП":undefined}
+                className={`px-1.5 py-1.5 sm:px-2 ${numbers} ${tone(cost.amount)}`}>{money(cost.amount,true)}</td>
             </tr>
-            {open===row.id&&<tr><td colSpan={columns} className="bg-[#F4F5F7]"><OperationDetails row={row}/></td></tr>}
+            {expanded&&<tr><td colSpan={3}><CostBreakdown parts={cost.parts} byCode={byCode}/></td></tr>}
+          </>}
+          {groups.slice(0,limit).map(group=><React.Fragment key={group.id}>
+            <tr>
+              <td className="px-1.5 py-1.5 sm:px-2"><button type="button" onClick={()=>onDay(group.day)} title={dateLabel(group.day)}
+                className="text-left text-xs text-[#626879] hover:text-[#275D9C] hover:underline">{shortDay(group.day)}</button></td>
+              <th scope="row" className="px-1.5 py-1.5 text-left sm:px-2">
+                <button type="button" onClick={()=>toggle(group.id)} aria-expanded={open===group.id} className={operationButton}>
+                  <ChevronRight className={`shrink-0 text-[#626879] ${open===group.id?"rotate-90":""}`} size={13} aria-hidden="true"/>
+                  <span className="min-w-0 break-words">{group.title}
+                    {group.rows.length>1&&<span className="font-normal text-[#626879]"> · {group.rows.length}</span>}
+                  </span>
+                </button>
+              </th>
+              <td className={`px-1.5 py-1.5 sm:px-2 ${numbers} ${tone(group.amount)}`}>{money(group.amount,true)}</td>
+            </tr>
+            {open===group.id&&<tr><td colSpan={3}><OperationBreakdown rows={group.rows} byCode={byCode} showScope={scope==="all"}/></td></tr>}
           </React.Fragment>)}
         </tbody>
       </table>
     </div>}
-    {rows.length>limit&&<button type="button" className={`${button} text-[#275D9C]`} onClick={()=>setLimit(n=>n+30)}>Показать ещё</button>}
+    {groups.length>limit&&<button type="button" className={`${button} text-[#275D9C]`} onClick={()=>setLimit(n=>n+30)}>Показать ещё</button>}
   </section>;
 }
 
@@ -195,6 +246,7 @@ export default function OzonFinanceJournal({project,accountId,marketSelector,pro
   },[params,responseKey]);
   const current=response?.key===responseKey?response:null;
   const report=current?.report&&String(current.report.accountId)===String(accountId)?current.report:null;
+  const history=response?.report&&String(response.report.accountId)===String(accountId)?response.report:null;
   const product=scope==="item"&&code?(report?.products.find(row=>row.code===code)??{code,name:code}):null;
   const metric=product?(product.metrics??emptyMetric):scope==="item"?report?.metrics.items:report?.metrics.all;
   const byCode=useMemo(()=>{
@@ -212,43 +264,23 @@ export default function OzonFinanceJournal({project,accountId,marketSelector,pro
     const parts=report.costParts.filter(row=>product?row.code===product.code:scope==="all"||row.code);
     return {parts,amount:parts.some(row=>row.included)?-metric.costCents:null,partial:metric.partial};
   },[report,metric,scope,product,type]);
-  function applyDates(event) {
-    event.preventDefault();
-    const [from,to]=["from","to"].map(name=>event.currentTarget.elements[name].value);
-    const end=event.currentTarget.elements.to;
-    if(from>to||Date.parse(to)-Date.parse(from)>=31*86400000) {
-      end.setCustomValidity(from>to?"Конец периода раньше начала":"Выберите до 31 дня включительно");
-      end.reportValidity();
-      return;
-    }
-    setPeriod({from,to});
-  }
-  return <div className="overflow-hidden rounded-2xl border border-[#D9DDE6] bg-white text-sm text-[#1E2024]">
-    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E1E4EA] px-3 py-3 sm:px-4">
+  return <div className="rounded-2xl border border-[#D9DDE6] bg-white text-sm text-[#1E2024]">
+    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E1E4EA] px-3 py-2.5 sm:px-4">
       <div><h2 className="text-lg font-semibold">Сводка начислений</h2>
         <p className={subtle}>{project==="droprise"?"Дропрайс":"Мелори"} · Ozon</p></div>
       <div className="flex flex-wrap items-center gap-2">{marketSelector}
         <button type="button" className={`${button} bg-[#EDF0F4] text-[#626879]`} onClick={onShowOrders}>Заказы и остатки</button>
       </div>
     </header>
-    <div className="space-y-2 border-b border-[#E1E4EA] px-3 py-3 sm:px-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <form key={params} onSubmit={applyDates} onInput={event=>event.currentTarget.elements.to.setCustomValidity("")} className="flex flex-wrap items-end gap-1.5">
-          <label className={`grid gap-1 ${subtle}`}>Дата с<input className={input} name="from" type="date" defaultValue={period.from} max={historyDay()} required/></label>
-          <label className={`grid gap-1 ${subtle}`}>Дата по<input className={input} name="to" type="date" defaultValue={period.to} max={historyDay()} required/></label>
-          <button type="submit" className={`${button} border border-[#C7CDD9] text-[#275D9C] hover:bg-[#EDF0F4]`}>Применить</button>
-        </form>
-        <label className={`grid gap-1 ${subtle}`}>Тип операции<select className={input} value={type} onChange={event=>setType(event.target.value)}>
-          <option value="">Все типы</option>{Object.entries(kinds).map(([id,title])=><option key={id} value={id}>{title}</option>)}
-        </select></label>
+    <div className="relative flex flex-wrap items-center gap-2 border-b border-[#E1E4EA] px-3 py-2.5 sm:px-4">
+      <div role="group" aria-label="Привязка" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-[#EDF0F4] p-0.5">
+        {scopes.map(([id,label])=><button type="button" key={id} onClick={()=>setScope(id)} aria-pressed={scope===id}
+          className={`${button} ${scope===id?"bg-white font-semibold shadow-sm":"text-[#626879]"}`}>{label}</button>)}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <div role="group" aria-label="Привязка" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-[#EDF0F4] p-0.5">
-          {scopes.map(([id,label])=><button type="button" key={id} onClick={()=>setScope(id)} aria-pressed={scope===id}
-            className={`${button} ${scope===id?"bg-white font-semibold shadow-sm":"text-[#626879]"}`}>{label}</button>)}
-        </div>
-        {report?.first&&report?.latest&&<span className={subtle}>История {dateLabel(report.first)} — {dateLabel(report.latest)}</span>}
-      </div>
+      <OzonJournalPeriod period={period} today={historyDay()} first={history?.first} latest={history?.latest} onChange={setPeriod}/>
+      <select aria-label="Тип операции" className={`${input} min-h-9 w-[140px] max-w-full sm:w-44`} value={type} onChange={event=>setType(event.target.value)}>
+        <option value="">Все операции</option>{Object.entries(kinds).map(([id,title])=><option key={id} value={id}>{title}</option>)}
+      </select>
     </div>
     {!current&&<p role="status" className="p-4 text-[#626879]">Загружаем начисления…</p>}
     {current?.error&&<div className="p-4" role="alert">Не удалось загрузить начисления.
@@ -256,8 +288,8 @@ export default function OzonFinanceJournal({project,accountId,marketSelector,pro
     {current&&!current.error&&!report&&<p className="p-4 text-[#626879]">Начисления для этого кабинета пока недоступны</p>}
     {report&&<>
       <Efficiency metric={metric} scope={product?`товара ${product.code}`:scope==="item"?"всех товаров":"кабинета"} missingDays={report.missingDays} coverage={report.coverage}/>
-      <div className={`grid items-start gap-3 px-3 py-3 sm:px-4 ${scope==="item"?"lg:grid-cols-[235px_minmax(0,1fr)]":""}`}>
-        {scope==="item"&&<ProductPicker products={product&&!product.metrics?[{...product,accruals:0},...report.products]:report.products}
+      <div className={`grid items-start gap-3 px-3 py-2.5 sm:px-4 ${scope==="item"?"lg:grid-cols-[220px_minmax(0,1fr)]":""}`}>
+        {scope==="item"&&<ProductPicker products={product&&!product.metrics?[product,...report.products]:report.products}
           byCode={byCode} query={query} onQuery={setQuery} selected={product?.code??""} onSelect={setCode}/>}
         <Journal key={`${responseKey}:${scope}:${code}:${type}`} rows={rows} cost={cost} scope={scope} product={product} byCode={byCode}
           operationType={type} onDay={day=>setPeriod({from:day,to:day})}/>
