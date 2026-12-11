@@ -38,6 +38,8 @@ const money = (cents,signed=false) => cents==null?"—":(signed&&cents>0?"+":"")
 const dateLabel = day => dates.format(new Date(day+"T12:00:00Z"));
 const shortDay = day => shortDates.format(new Date(day+"T12:00:00Z"));
 const tone = value => value<0?"text-[#A6433D]":value>0?"text-[#08745D]":"";
+const operationAmount = row => row.cents;
+const includedCostAmount = part => part.included&&part.costCents!=null?-part.costCents:null;
 
 function recentPeriod() {
   const to=lastClosedDay();
@@ -104,19 +106,25 @@ function ProductPicker({products,byCode,query,onQuery,selected,onSelect}) {
 
 function CostBreakdown({parts,byCode}) {
   const [reviewOnly,setReviewOnly]=useState(false);
-  const [limit,setLimit]=useState(25);
   const review=useMemo(()=>parts.filter(part=>!part.included||part.costStatus==="earlier-snapshot"),[parts]);
   const visible=reviewOnly?review:parts;
-  const chooseReview=value=>{setReviewOnly(value);setLimit(25);};
-  return <div className="pb-2 pl-4 pr-2">
-    <div role="group" aria-label="Фильтр себестоимости" className="mb-1 flex flex-wrap gap-1">
+  return <>
+    <div role="group" aria-label="Фильтр себестоимости" className="mb-1 flex flex-wrap gap-1 pl-4">
       {[[false,"Все"],[true,"К проверке · "+review.length]].map(([value,label])=><button type="button" key={label}
-        onClick={()=>chooseReview(value)} aria-pressed={reviewOnly===value}
+        onClick={()=>setReviewOnly(value)} aria-pressed={reviewOnly===value}
         className={`${button} text-xs text-[#275D9C] ${reviewOnly===value?"bg-[#EAF2FE]":"hover:bg-[#EDF0F4]"}`}>{label}</button>)}
     </div>
-    {!visible.length&&<p className={`${subtle} py-2`}>Нет строк к проверке</p>}
+    {visible.length?<DailyBreakdown key={String(reviewOnly)} rows={visible} amountOf={includedCostAmount}
+      renderEntries={rows=><CostEntries parts={rows} byCode={byCode}/>}/>:
+      <p className={`${subtle} py-2 pl-4`}>Нет строк к проверке</p>}
+  </>;
+}
+
+function CostEntries({parts,byCode}) {
+  const [limit,setLimit]=useState(25);
+  return <div className="pb-2 pl-4 pr-2">
     <ul className="divide-y divide-[#E1E4EA] border-t border-[#E1E4EA]">
-      {visible.slice(0,limit).map(part=>{
+      {parts.slice(0,limit).map(part=>{
         const amount=part.costCents==null?null:-part.costCents;
         const productName=part.code&&byCode.get(part.code)?.name;
         const operation=part.archive?`Продано ${part.sold}, возвраты ${part.returned}`:
@@ -135,21 +143,52 @@ function CostBreakdown({parts,byCode}) {
         </li>;
       })}
     </ul>
-    {visible.length>limit&&<button type="button" onClick={()=>setLimit(n=>n+25)} className={`${button} text-[#275D9C]`}>Показать ещё</button>}
+    {parts.length>limit&&<button type="button" onClick={()=>setLimit(n=>n+25)} className={`${button} text-[#275D9C]`}>Показать ещё</button>}
   </div>;
 }
 
 function groupOperations(rows) {
   const groups=new Map();
   for(const row of rows) {
-    const id=JSON.stringify([row.day,row.scope,row.kind,row.title]);
-    const group=groups.get(id)??{id,day:row.day,title:row.title,scope:row.scope,kind:row.kind,rows:[],amount:0};
+    const rank=groupOrder.indexOf(row.kind);
+    const order=rank<0?groupOrder.length:rank;
+    const group=groups.get(row.title)??{title:row.title,order,rows:[],amount:0};
     group.rows.push(row);
     group.amount+=row.cents;
-    groups.set(id,group);
+    group.order=Math.min(group.order,order);
+    groups.set(row.title,group);
   }
-  return [...groups.values()].sort((a,b)=>b.day.localeCompare(a.day)||
-    groupOrder.indexOf(a.kind)-groupOrder.indexOf(b.kind)||a.title.localeCompare(b.title,"ru"));
+  return [...groups.values()].sort((a,b)=>a.order-b.order||a.title.localeCompare(b.title,"ru"));
+}
+
+function DailyBreakdown({rows,amountOf,renderEntries}) {
+  const [openDay,setOpenDay]=useState(null);
+  const days=useMemo(()=>{
+    const byDay=new Map();
+    for(const row of rows) {
+      const day=byDay.get(row.day)??{date:row.day,amount:null,rows:[]};
+      const amount=amountOf(row);
+      if(amount!=null)day.amount=(day.amount??0)+amount;
+      day.rows.push(row);
+      byDay.set(row.day,day);
+    }
+    return [...byDay.values()].sort((a,b)=>b.date.localeCompare(a.date));
+  },[rows,amountOf]);
+  return <ul className="divide-y divide-[#E1E4EA] pb-2 pl-4 pr-2" aria-label="Детализация по дням">
+    {days.map(day=>{
+      const expanded=openDay===day.date;
+      return <li key={day.date}>
+        <button type="button" title={dateLabel(day.date)} aria-expanded={expanded}
+          onClick={()=>setOpenDay(previous=>previous===day.date?null:day.date)}
+          className={`${button} flex w-full items-center gap-1.5 text-left hover:bg-[#F4F5F7]`}>
+          <ChevronRight className={`shrink-0 text-[#626879] ${expanded?"rotate-90":""}`} size={13} aria-hidden="true"/>
+          <span className="flex-1">{shortDay(day.date)}</span>
+          <span className={`${numbers} ${tone(day.amount)}`}>{money(day.amount,true)}</span>
+        </button>
+        {expanded&&renderEntries(day.rows)}
+      </li>;
+    })}
+  </ul>;
 }
 
 function OperationBreakdown({rows,byCode,showScope}) {
@@ -172,13 +211,13 @@ function OperationBreakdown({rows,byCode,showScope}) {
   </div>;
 }
 
-function Journal({rows,cost,scope,product,byCode,onDay,operationType}) {
-  const [open,setOpen]=useState("");
+function Journal({rows,cost,scope,product,byCode,operationType}) {
+  const [open,setOpen]=useState(null);
   const [limit,setLimit]=useState(30);
   const groups=useMemo(()=>groupOperations(rows),[rows]);
   const expanded=open==="cost";
   const subtotal=groups.reduce((sum,group)=>sum+group.amount,0);
-  const toggle=id=>setOpen(previous=>previous===id?"":id);
+  const toggle=id=>setOpen(previous=>previous===id?null:id);
   const rowsWithCosts=cost?.parts.length>0;
   const operationButton="inline-flex items-center gap-1 rounded px-1 py-1 text-left font-semibold hover:bg-[#F4F5F7] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#477AB1]";
   return <section className="min-w-0 space-y-2" aria-label="Журнал начислений">
@@ -193,13 +232,12 @@ function Journal({rows,cost,scope,product,byCode,onDay,operationType}) {
     <div className="max-w-full overflow-x-auto">
       <table className="w-full text-sm">
         <thead className="bg-[#F4F5F7] text-xs text-[#626879]">
-          <tr><th scope="col" className="w-[19%] px-1.5 py-1.5 text-left sm:px-2">Дата</th><th scope="col" className="px-1.5 py-1.5 text-left sm:px-2">Операция</th>
-            <th scope="col" className="px-1.5 py-1.5 text-right sm:px-2">Сумма</th></tr>
+          <tr><th scope="col" className="px-1.5 py-1.5 text-left sm:px-2">Операция</th>
+            <th scope="col" className="px-1.5 py-1.5 text-right sm:px-2">Сумма за период</th></tr>
         </thead>
         <tbody className="divide-y divide-[#E1E4EA] border-b border-[#E1E4EA]">
           {rowsWithCosts&&<>
             <tr>
-              <td className={`px-1.5 py-1.5 sm:px-2 ${subtle}`}>За период</td>
               <th scope="row" className="px-1.5 py-1.5 text-left sm:px-2">
                 <button type="button" onClick={()=>toggle("cost")} aria-expanded={expanded} className={operationButton}>
                   <ChevronRight className={`shrink-0 text-[#626879] ${expanded?"rotate-90":""}`} size={13} aria-hidden="true"/>Себестоимость
@@ -208,24 +246,29 @@ function Journal({rows,cost,scope,product,byCode,onDay,operationType}) {
               <td title={cost.partial?"Сумма, учтённая в ЧП":undefined}
                 className={`px-1.5 py-1.5 sm:px-2 ${numbers} ${tone(cost.amount)}`}>{money(cost.amount,true)}</td>
             </tr>
-            {expanded&&<tr><td colSpan={3}><CostBreakdown parts={cost.parts} byCode={byCode}/></td></tr>}
+            {expanded&&<tr><td colSpan={2}><CostBreakdown parts={cost.parts} byCode={byCode}/></td></tr>}
           </>}
-          {groups.slice(0,limit).map(group=><React.Fragment key={group.id}>
-            <tr>
-              <td className="px-1.5 py-1.5 sm:px-2"><button type="button" onClick={()=>onDay(group.day)} title={dateLabel(group.day)}
-                className="text-left text-xs text-[#626879] hover:text-[#275D9C] hover:underline">{shortDay(group.day)}</button></td>
-              <th scope="row" className="px-1.5 py-1.5 text-left sm:px-2">
-                <button type="button" onClick={()=>toggle(group.id)} aria-expanded={open===group.id} className={operationButton}>
-                  <ChevronRight className={`shrink-0 text-[#626879] ${open===group.id?"rotate-90":""}`} size={13} aria-hidden="true"/>
-                  <span className="min-w-0 break-words">{group.title}
-                    {group.rows.length>1&&<span className="font-normal text-[#626879]"> · {group.rows.length}</span>}
-                  </span>
-                </button>
-              </th>
-              <td className={`px-1.5 py-1.5 sm:px-2 ${numbers} ${tone(group.amount)}`}>{money(group.amount,true)}</td>
-            </tr>
-            {open===group.id&&<tr><td colSpan={3}><OperationBreakdown rows={group.rows} byCode={byCode} showScope={scope==="all"}/></td></tr>}
-          </React.Fragment>)}
+          {groups.slice(0,limit).map(group=>{
+            const id="operation:"+group.title;
+            const expanded=open===id;
+            return <React.Fragment key={id}>
+              <tr>
+                <th scope="row" className="px-1.5 py-1.5 text-left sm:px-2">
+                  <button type="button" onClick={()=>toggle(id)} aria-expanded={expanded} className={operationButton}>
+                    <ChevronRight className={`shrink-0 text-[#626879] ${expanded?"rotate-90":""}`} size={13} aria-hidden="true"/>
+                    <span className="min-w-0 break-words">{group.title}
+                      {group.rows.length>1&&<span className="font-normal text-[#626879]"> · {group.rows.length}</span>}
+                    </span>
+                  </button>
+                </th>
+                <td className={`px-1.5 py-1.5 sm:px-2 ${numbers} ${tone(group.amount)}`}>{money(group.amount,true)}</td>
+              </tr>
+              {expanded&&<tr><td colSpan={2}>
+                <DailyBreakdown rows={group.rows} amountOf={operationAmount}
+                  renderEntries={rows=><OperationBreakdown rows={rows} byCode={byCode} showScope={scope==="all"}/>}/>
+              </td></tr>}
+            </React.Fragment>;
+          })}
         </tbody>
       </table>
     </div>}
@@ -296,7 +339,7 @@ export default function OzonFinanceJournal({project,accountId,products}) {
         {scope==="item"&&<ProductPicker products={product&&!product.metrics?[product,...report.products]:report.products}
           byCode={byCode} query={query} onQuery={setQuery} selected={product?.code??""} onSelect={setCode}/>}
         <Journal key={`${responseKey}:${scope}:${code}:${type}`} rows={rows} cost={cost} scope={scope} product={product} byCode={byCode}
-          operationType={type} onDay={day=>setPeriod({from:day,to:day})}/>
+          operationType={type}/>
       </div>
     </>}
   </div>;
