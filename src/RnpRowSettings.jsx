@@ -8,8 +8,7 @@ const selectItem = (values, id, checked) => checked
   ? [...new Set([...values, id])]
   : values.filter(value => value !== id);
 
-export default function RnpRowSettings({ marketplace, groups, settings, onChange, onChangeDefault,
-  showFund, onToggleFund, redemptionWindow, onWindowChange }) {
+export default function RnpRowSettings({ groups, settings, onChange, onChangeDefault }) {
   const [detailGroup, setDetailGroup] = useState(null);
   const visible = new Set(settings.visible);
   const hiddenGroups = new Set(settings.hiddenGroups);
@@ -73,16 +72,6 @@ export default function RnpRowSettings({ marketplace, groups, settings, onChange
           </section>;
         })}
       </div>
-      <footer className="space-y-2 border-t border-[#E0E3EA] px-2 py-1.5 text-xs text-[#636877]">
-        {marketplace !== "ym" && <label className="flex items-center justify-between gap-2">
-          Столбец «Фонд» <input type="checkbox" className={checkbox} checked={showFund} onChange={onToggleFund} />
-        </label>}
-        <label className="flex items-center justify-between gap-2">
-          Прогноз выкупа
-          <select aria-label="Период прогноза выкупа" value={redemptionWindow} onChange={event => onWindowChange(Number(event.target.value))}
-            className="rounded-md border-0 bg-[#EDF0F4] px-2 py-1"><option value={7}>7 дней</option><option value={28}>28 дней</option></select>
-        </label>
-      </footer>
     </div>
   );
 }
