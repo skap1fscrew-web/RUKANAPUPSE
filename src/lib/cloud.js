@@ -52,6 +52,24 @@ export function createProjectCloud(project = "melori") {
   async function upsertProduct(p) {
     return supabase.from(tables.products).upsert({ id: p.id, data: p, updated_at: new Date().toISOString() });
   }
+  async function saveRnpDayEntries(id, key, change) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const { data: row, error: readError } = await supabase.from(tables.products).select("data").eq("id", id).maybeSingle();
+      if (readError) throw readError;
+      const product = row?.data;
+      if (!product || product.deletedAt) throw new Error("Товар больше недоступен.");
+      const entries = product.rnp?.entries || {};
+      const previous = entries[key] || [];
+      const updated = change(previous);
+      if (updated === previous) return product;
+      const data = { ...product, rnp: { ...product.rnp, entries: { ...entries, [key]: updated } } };
+      const { data: saved, error: writeError } = await supabase.from(tables.products)
+        .update({ data }).eq("id", id).eq("data", JSON.stringify(product)).select("data").maybeSingle();
+      if (writeError) throw writeError;
+      if (saved) return saved.data;
+    }
+    throw new Error("Данные товара меняются в другой вкладке. Повторите сохранение.");
+  }
   async function deleteProductRow(id) {
     return supabase.from(tables.products).delete().eq("id", id);
   }
@@ -142,6 +160,7 @@ export function createProjectCloud(project = "melori") {
       return Object.fromEntries((data || []).map((r) => [r.key, r.value]));
     },
     upsertProduct: (row) => write("product:" + row.id, () => upsertProduct(row)),
+    saveRnpDayEntries: (id, key, change) => write("product:" + id, () => saveRnpDayEntries(id, key, change)),
     deleteProductRow: (id) => write("product:" + id, () => deleteProductRow(id)),
     upsertJobRow: (row) => write("job:" + row.id, () => upsertJobRow(row)),
     fetchJob: (id) => write("job:" + id, () => fetchJob(id)),
