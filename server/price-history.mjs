@@ -35,23 +35,35 @@ export async function collectWbPrices(cfg,{fetcher=fetch,pause=ms=>new Promise(r
 export function priceHistoryView(snapshots,marketplace='ozon'){
  const days={};
  for(const snapshot of snapshots){
-  const groups={};
+  const groups=new Map();
+  const addPrice=(key,value,variant)=>{
+   if(!Number.isFinite(value)||value<=0)return;
+   if(!groups.has(key))groups.set(key,new Map());
+   const group=groups.get(key);
+   if(!group.has(value))group.set(value,new Set());
+   if(variant)group.get(value).add(variant);
+  };
   for(const row of snapshot.payload.items||[]){
    if(marketplace==='wb'){
     if(row.currencyIsoCode4217!=='RUB'||!row.nmID)continue;
     for(const size of row.sizes||[]){
-     const value=Number(size.discountedPrice);
-     if(value>0)(groups[String(row.nmID)]??=[]).push(value);
+     const variant=size.techSizeName ? 'Размер '+size.techSizeName : size.sizeID ? 'ID размера '+size.sizeID : '';
+     addPrice(String(row.nmID),Number(size.discountedPrice),variant);
     }
     continue;
    }
    const key=String(row.offer_id||'').split('_')[0],p=row.price;
    if(!key||p?.currency_code!=='RUB')continue;
    const value=Number(p.marketing_seller_price)>0?Number(p.marketing_seller_price):Number(p.price);
-   if(!(value>0))continue;
-   (groups[key]??=[]).push(value);
+   addPrice(key,value,row.offer_id);
   }
-  days[String(snapshot.snapshot_day).slice(0,10)]={capturedAt:snapshot.captured_at,items:Object.fromEntries(Object.entries(groups).map(([key,values])=>[key,{min:Math.min(...values),max:Math.max(...values)}]))};
+  const items=Object.fromEntries([...groups].map(([key,group])=>{
+   const prices=[...group.keys()].sort((a,b)=>a-b);
+   const summary={min:prices[0],max:prices.at(-1)};
+   if(prices.length>1)summary.details=prices.map(value=>({value,variants:[...group.get(value)].sort()}));
+   return [key,summary];
+  }));
+  days[String(snapshot.snapshot_day).slice(0,10)]={capturedAt:snapshot.captured_at,items};
  }
  return days;
 }

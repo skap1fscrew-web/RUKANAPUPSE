@@ -10408,6 +10408,14 @@ function RnpProductImage({ src, onOpen }) {
 
 const RNP_PRODUCT_ACTION = "flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition";
 
+function closingPriceTitle(market, snapshot, price) {
+  const title = `Цена ${market} до СПП на конец дня · ${new Date(snapshot.capturedAt).toLocaleString("ru-RU")}`;
+  if (price.min === price.max) return title;
+  const formatPrice = value => value.toLocaleString("ru-RU", {maximumFractionDigits:2}) + " ₽";
+  const details = price.details?.length ? price.details : [{value:price.min}, {value:price.max}];
+  return [title, ...details.map(({value,variants}) => formatPrice(value) + (variants?.length ? " — " + variants.join(", ") : ""))].join("\n");
+}
+
 function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, wbOrdersMeta = {}, wbOrdSumMeta = {}, purchaseBatches = [], onOpen, onOpenCalculator, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds, abcSettings, onSetAbc, comments, onSaveComment, onClose }) {
   const [marketplace, setMarketplace] = useState(() => ((project === "droprise" ? ["wb","ozon","ym"] : ["wb","ozon"]).includes(lsGet(project + ":rnp.marketplace", "wb")) ? lsGet(project + ":rnp.marketplace", "wb") : "wb"));
   useEffect(() => lsSet(project + ":rnp.marketplace", marketplace), [project, marketplace]);
@@ -11115,11 +11123,14 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                         const advertising = ozAd?.dailyProducts?.[d.key]?.[p.code];
                         const priceSnapshot = stockHistory.scope === stockScope ? stockHistory.priceDays?.[d.key] : null;
                         const closingPrice = priceSnapshot?.items?.[p.code];
-                        const fallbackPrice = closingPrice ? (closingPrice.min === closingPrice.max ? closingPrice.min : `${closingPrice.min.toLocaleString("ru-RU")}–${closingPrice.max.toLocaleString("ru-RU")}`) : null;
-                        const value = t.id === "drr" ? (day?.orderSum > 0 && advertising != null ? advertising / day.orderSum * 100 : null) : t.id === "internal" ? advertising : t.id === "sales" ? ozData?.buyouts?.[d.key]?.[p.code] : t.id === "priceBefore" ? (day?.orders > 0 && day.orderSum != null ? day.orderSum / day.orders : fallbackPrice) : day?.[t.id];
+                        const hasOrderPrice = day?.orders > 0 && day.orderSum != null;
+                        const value = t.id === "drr" ? (day?.orderSum > 0 && advertising != null ? advertising / day.orderSum * 100 : null) : t.id === "internal" ? advertising : t.id === "sales" ? ozData?.buyouts?.[d.key]?.[p.code] : t.id === "priceBefore" ? (hasOrderPrice ? day.orderSum / day.orders : closingPrice?.min) : day?.[t.id];
                         const connected = ["orders", "orderSum", "priceBefore", "sales", "internal", "drr"].includes(t.id);
                         const today = d.key === todayISO;
-                        return <td key={d.key} title={t.id === "priceBefore" && !(day?.orders > 0) && closingPrice ? "Цена Ozon на конец дня · " + new Date(priceSnapshot.capturedAt).toLocaleString("ru-RU") : connected ? t.label + " · Ozon FBO + FBS" : t.label + " · Ozon: API ещё не подключён"} style={{ background: value ? (today ? "#9AF9D2" : "#D9FFF0") : "#fff", color: "#007B55", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderLeft: "1px solid " + (today ? "#1E2023" : "#E0E3EA"), borderRight: today ? "1px solid #1E2023" : undefined, borderBottom: "1px solid #E0E3EA" }}>{connected && value != null ? (typeof value === "string" ? value : Number(value).toLocaleString("ru-RU", { maximumFractionDigits: ["priceBefore", "drr"].includes(t.id) ? 2 : 0 }) + (t.id === "drr" ? "%" : "")) : ""}</td>;
+                        const title = t.id === "priceBefore" && !hasOrderPrice && closingPrice
+                          ? closingPriceTitle("Ozon", priceSnapshot, closingPrice)
+                          : t.label + (connected ? " · Ozon FBO + FBS" : " · Ozon: API ещё не подключён");
+                        return <td key={d.key} title={title} style={{ background: value ? (today ? "#9AF9D2" : "#D9FFF0") : "#fff", color: "#007B55", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderLeft: "1px solid " + (today ? "#1E2023" : "#E0E3EA"), borderRight: today ? "1px solid #1E2023" : undefined, borderBottom: "1px solid #E0E3EA" }}>{connected && value != null ? (typeof value === "string" ? value : Number(value).toLocaleString("ru-RU", { maximumFractionDigits: ["priceBefore", "drr"].includes(t.id) ? 2 : 0 }) + (t.id === "drr" ? "%" : "")) : ""}</td>;
                       }
                       const ozValue = ozData?.dailyProducts?.[d.key]?.[p.code]?.[t.id];
                       const v = marketplace === "ozon" ? (ozValue == null ? null : { count: ozValue }) : rnpDayActivity(t, p, d.key, wbOrders); const fill = (p.rnp.fills || {})[`${t.id}:${d.key}`]; const col = t.id === "drr" ? "#2864A2" : t.id === "bloggers" ? "#7A3B94" : RNP_COLORS[t.id] || "#64748b";
@@ -11133,8 +11144,8 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                       if (t.id === "priceBefore" && !rnpOrdN(p, d.key)) {
                         const snapshot = stockHistory.scope === stockScope ? stockHistory.priceDays?.[d.key] : null;
                         const price = snapshot?.items?.[String(p.wb || "")];
-                        const text = price ? (price.min === price.max ? price.min.toLocaleString("ru-RU") : `${price.min.toLocaleString("ru-RU")}–${price.max.toLocaleString("ru-RU")}`) : "";
-                        return <td key={d.key} title={price ? "Цена WB до СПП на конец дня · " + new Date(snapshot.capturedAt).toLocaleString("ru-RU") : "Нет снимка цены WB на эту дату"} style={{...base, background: price ? metricFill : base.background}}>{text}</td>;
+                        const text = price ? price.min.toLocaleString("ru-RU", {maximumFractionDigits:2}) : "";
+                        return <td key={d.key} title={price ? closingPriceTitle("WB", snapshot, price) : "Нет снимка цены WB на эту дату"} style={{...base, background: price ? metricFill : base.background}}>{text}</td>;
                       }
                       if (t.kind === "wbOrders") return <td key={d.key} title={marketplace === "ozon" ? t.label + " · Ozon FBO + FBS" : rnpWbTip(t, p, d.key) || t.label} style={base}>{cellTxt(t, v)}</td>;
                       if (t.kind === "singleCost") {
