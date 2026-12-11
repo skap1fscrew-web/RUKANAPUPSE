@@ -11113,6 +11113,23 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                         const title=meta?.complete?`${t.label} · ${marketplace==="wb"?"кампании WB по nmID":"товарные кампании Ozon по SKU"}. ${t.id==="adCtr"?`Клики ${metrics.clicks} / показы ${metrics.views} × 100%. `:""}Обновлено ${new Date(meta.capturedAt||meta.checkedAt).toLocaleString("ru-RU")}`:"Рекламная статистика загружается в фоне";
                         return <td key={d.key} title={title} style={{textAlign:"center",fontWeight:600,fontSize:12,height:27,padding:0,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value==null?"—":Number(value).toLocaleString("ru-RU",{maximumFractionDigits:t.id==="adCtr"?2:0})+(t.id==="adCtr"?"%":"")}</td>;
                       }
+                      if (t.id === "drr" && d.key <= todayISO && marketplace !== "ym") {
+                        const ozon = marketplace === "ozon";
+                        const orders = ozData?.dailyProducts?.[d.key];
+                        const wbByCode = p.code ? wbOrders[`${p.code}:${d.key}`] : undefined;
+                        const wbByArticle = p.wb ? wbOrders[`${p.wb}:${d.key}`] : undefined;
+                        const noOrders = ozon
+                          ? !!p.code && (orders ? (orders[p.code]?.orders ?? 0) === 0 : ozData?.orders?.[d.key]?.n === 0)
+                          : (wbByCode === 0 || wbByArticle === 0) && !(wbByCode > 0 || wbByArticle > 0 || rnpOrdN(p, d.key) > 0);
+                        const spend = ozon ? ozAd?.dailyProducts?.[d.key]?.[p.code]
+                          : rnpInternalDay(RNP_TASKS.find(task => task.id === "internal"), p, d.key);
+                        if (noOrders && Number.isFinite(spend) && spend > 0) {
+                          const title = `Расход на внутреннюю рекламу — ${spend.toLocaleString("ru-RU", {maximumFractionDigits:2})} ₽. Заказов за день нет.`;
+                          return <td key={d.key} title={title} style={{textAlign:"center",fontSize:12,height:27,padding:0,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>
+                            <span role="img" aria-label="Расход на рекламу без заказов">💩</span>
+                          </td>;
+                        }
+                      }
                       if(marketplace==="wb"&&["priceAfter","priceDisc","drr"].includes(t.id)){
                         const metric=d.key<=todayISO?wbOrderMetric(RNP_ORDSUM,p.wb,p.code,d.key):{},spend=rnpAdDay(p,d.key),value=t.id==="priceAfter"?metric.after:t.id==="priceDisc"?metric.discount:(spend!=null&&metric.sum>0?spend/metric.sum*100:null);
                         const title=t.id==="drr"?"Расходы WB за день / сумма заказов WB за день × 100%":"WB Statistics · цены одного набора заказов до и после СПП. "+(metric.priced!==metric.units?"Нет подтверждённых цен покупателя для всех заказов дня.":"");
