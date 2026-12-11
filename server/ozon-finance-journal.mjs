@@ -1,0 +1,273 @@
+import accrualTypes from './ozon-accrual-types.json' with {type:'json'};
+import {historyDay} from './history-policy.mjs';
+import {moneyCents} from './logistics-history.mjs';
+import {forEachOzonItemAccrual,loadOzonFinancePilot,ozonAccountAccrualTypes,OZON_MOSKVIN} from './ozon-finance-summary.mjs';
+import {catalogueIndex,FINANCE_SOURCE,loadOzonAdvertisingByDay,postingProducts} from './ozon-rnp-accruals.mjs';
+import {ozonIncomeTax,ozonIncomeTaxSettings,salesWithCoinvestment} from './ozon-rnp-tax.mjs';
+import {loadOzonTaxSettings} from './tax-settings.mjs';
+import {resolveOzonJournalCosts} from './ozon-journal-costs.mjs';
+
+const names = new Map(Object.entries(accrualTypes).map(([id,name]) => [Number(id),name]));
+const total = (rows,key) => rows.reduce((sum,row) => sum + row[key],0);
+const baseCode = value => String(value ?? '').split('_')[0];
+const dayRange = (from,to) => Array.from({length:Math.round((Date.parse(to)-Date.parse(from))/86400000)+1},
+  (_,i) => new Date(Date.parse(from)+i*86400000).toISOString().slice(0,10));
+const isMoneyError = error => String(error.message).startsWith('LOGISTICS_');
+
+export function liveJournalDay(snapshot, links, adverts, postings) {
+  const {day,accruals} = snapshot;
+  const rows = [], sales = [], ids = new Set();
+  let financeCents = 0, cpcCents = 0;
+  let productsIncomplete = false;
+  function add(row) {
+    if (row.cents !== 0) rows.push({day,source:'Ozon Finance',id:day+':'+rows.length,...row});
+  }
+  for (const raw of accruals) {
+    const ref = String(raw.accrual_id ?? '');
+    const posting = String(raw.unit_number ?? '');
+    if (raw.date !== day || !ref || ids.has(ref)) return null;
+    ids.add(ref);
+    let cents;
+    try { cents = moneyCents(raw.total_amount); }
+    catch (error) { if (isMoneyError(error)) return null; throw error; }
+    financeCents += cents;
+    if (raw.non_item_fee) {
+      const type = Number(raw.non_item_fee.type_id);
+      if (type === 41 && adverts) { cpcCents += cents; continue; }
+      const skus = type === 92 ? postings.get(posting) : null;
+      const sku = skus?.size === 1 ? skus.values().next().value : null;
+      const code = sku ? links.get(sku) : null;
+      const account = ozonAccountAccrualTypes.has(type);
+      const kind = code ? 'other' : account ? 'account' : [3,41,47,54,74,96].includes(type) ? 'advertising' : type === 25 ? 'compensation' : 'other';
+      add({scope:code?'item':account?'account':'pending',code,sku,kind,title:names.get(type) ?? `Операция ${type}`,cents,ref,posting,
+        ...(type===25?{unconfirmedTax:true}:{})});
+      if (cents && type === 41) productsIncomplete = true;
+      continue;
+    }
+    const parts = [];
+    let actual;
+    try { actual = forEachOzonItemAccrual(raw,names,(...part) => parts.push(part)); }
+    catch (error) { if (!isMoneyError(error)) throw error; }
+    if (actual !== cents) {
+      add({scope:'pending',kind:'other',title:'Начисление без подтверждённой разбивки',cents,ref,posting,unconfirmedTax:true});
+      productsIncomplete = true;
+      continue;
+    }
+    for (const [skuValue,kind,title,amount,quantity,commission] of parts) {
+      const sku = String(skuValue ?? '');
+      const code = links.get(sku);
+      const sale = commission && amount !== 0;
+      add({scope:code?'item':'pending',code,sku,kind:sale?(amount>0?'sale':'refund'):kind,
+        title:sale?(amount>0?'Реализация':'Возврат продажи'):title,cents:amount,ref,posting});
+      if (!code && amount) productsIncomplete = true;
+      if (sale) {
+        const units = Number(quantity);
+        sales.push({day,code:code ?? null,sku,ref,posting,cents:amount,
+          units:Number.isSafeInteger(units)&&units>0?units:null,taxBase:salesWithCoinvestment(commission,amount)});
+      }
+    }
+  }
+  if (adverts) {
+    for (const [sku,cents] of adverts) {
+      const code = links.get(sku);
+      add({scope:code?'item':'pending',code,sku,kind:'advertising',source:'Ozon Performance',title:'Оплата за клик',cents:-cents});
+      if (!code && cents) productsIncomplete = true;
+      cpcCents += cents;
+    }
+    add({scope:'pending',kind:'advertising',source:'Ozon Finance / Performance',title:'Разница по оплате за клик',cents:cpcCents});
+  }
+  if (total(rows,'cents') !== financeCents) return null;
+  return {day,rows,sales,financeCents,productsIncomplete,updatedAt:snapshot.updated_at};
+}
+
+function archiveJournalDay(pilot,daily,products,account,pending) {
+  const {day} = daily;
+  const rows = [], sales = [];
+  const add = row => { if (row.cents) rows.push({day,id:day+':'+rows.length,source:'Архив Ozon · по дням',...row}); };
+  for (const item of products) {
+    const code = item.unmapped ? null : baseCode(item.code);
+    for (const [kind,lines] of Object.entries(item.lines)) {
+      if (kind === 'buyout') continue;
+      for (const [title,cents] of Object.entries(lines)) add({scope:code?'item':'pending',code,sku:code?null:item.code,kind,title,cents});
+    }
+    if (item.sold || item.returned) {
+      sales.push({day,code,cents:Object.values(item.lines.realization ?? {}).reduce((sum,cents)=>sum+cents,0),
+        taxBase:item.salesWithCoinvestmentCents, costCents:item.costCents, archive:true,
+        approximate:false,sold:item.sold,returned:item.returned});
+    }
+  }
+  for (const item of account) add({...item,scope:'account',kind:'account',title:item.label});
+  for (const item of pending) add({...item,scope:'pending',kind:'other',title:item.label});
+  add({scope:'pending',kind:'advertising',title:'Разница по оплате за клик',cents:daily.financeClicksCents-daily.productClicksCents});
+  if (total(rows,'cents') !== daily.financeCents) return null;
+  return {day,rows,sales,financeCents:daily.financeCents,productsIncomplete:rows.some(row=>row.sku&&!row.code),updatedAt:pilot.loadedAt};
+}
+
+function registerProduct(products,row) {
+  if (!row.code) return null;
+  let entry = products.get(row.code);
+  if (!entry) {
+    entry = {code:row.code,accruals:0,profit:[]};
+    products.set(row.code,entry);
+  }
+  return entry;
+}
+
+const covered = row => Number.isSafeInteger(row.costCents)&&Number.isSafeInteger(row.taxCents);
+
+function economics(rows,complete,approximate,hasDays) {
+  const missingCost = rows.filter(entry=>!Number.isSafeInteger(entry.costCents)).length;
+  const missingTax = rows.filter(entry=>!Number.isSafeInteger(entry.taxCents)).length;
+  const included = rows.filter(covered);
+  const hasCalculation = included.length>0 || (hasDays&&!rows.length);
+  const costCents = hasCalculation ? total(included,'costCents') : null;
+  const taxCents = hasCalculation ? total(included,'taxCents') : null;
+  const profitCents = hasCalculation ? total(included,'accrualsCents')-costCents-taxCents : null;
+  const revenueCents = total(included,'revenueCents');
+  return {profitCents,costCents,taxCents,missingCost,missingTax,approximate,partial:!complete||included.length!==rows.length,
+    roi:profitCents!=null&&costCents>0 ? profitCents/costCents*100 : null,
+    margin:profitCents!=null&&revenueCents>0 ? profitCents/revenueCents*100 : null};
+}
+
+function taxGroups(rows,sales,rates) {
+  const groups = new Map();
+  function group(code,scope) {
+    const key=code?'item:'+code:scope;
+    if (!groups.has(key)) groups.set(key,{code,costCents:0,taxCents:0,revenueCents:0,accrualsCents:0,lines:{realization:{},compensation:{}},hasTax:false});
+    return groups.get(key);
+  }
+  for (const row of rows) {
+    const entry=group(row.code,row.unconfirmedTax?'unconfirmed':row.scope);
+    entry.accrualsCents+=row.cents;
+    if (row.unconfirmedTax) entry.unconfirmedTax=true;
+    if (!['sale','refund','realization','compensation'].includes(row.kind)) continue;
+    const kind = row.kind==='compensation'?'compensation':'realization';
+    if (kind==='compensation' && row.scope==='pending') continue;
+    entry.lines[kind].amount = (entry.lines[kind].amount ?? 0)+row.cents;
+    if (kind==='realization') entry.revenueCents+=row.cents;
+    else entry.hasTax=true;
+  }
+  for (const sale of sales) {
+    const entry = group(sale.code,sale.code?'item':'pending');
+    entry.hasTax = true;
+    entry.costCents = entry.costCents==null||!Number.isSafeInteger(sale.costCents) ? null : entry.costCents+sale.costCents;
+    entry.salesWithCoinvestmentCents = entry.salesWithCoinvestmentCents===null||!Number.isSafeInteger(sale.taxBase) ? null :
+      (entry.salesWithCoinvestmentCents ?? 0)+sale.taxBase;
+  }
+  for (const entry of groups.values()) {
+    if (entry.unconfirmedTax) entry.taxCents=null;
+    else if (entry.hasTax) {
+      if (entry.salesWithCoinvestmentCents===undefined) entry.salesWithCoinvestmentCents=0;
+      entry.taxCents=ozonIncomeTax(entry,rates)?.totalCents ?? null;
+    }
+  }
+  return groups;
+}
+
+export function summarizeOzonJournal(days,from,to,latest,today,taxRates,productNames) {
+  const entries = [], productTotals = new Map(), profit = [], itemProfit = [], costParts = [];
+  let productsIncomplete = false, estimated = false, itemEstimated = false;
+  for (const date of days) {
+    const {day,rows,sales} = date;
+    entries.push(...rows);
+    productsIncomplete ||= date.productsIncomplete;
+    const provisional = day === today;
+    estimated ||= provisional || sales.some(sale=>sale.approximate);
+    itemEstimated ||= provisional || date.productsIncomplete || sales.some(sale=>sale.code&&sale.approximate);
+    for (const row of rows) {
+      const product = registerProduct(productTotals,row);
+      if (product&&row.scope==='item') product.accruals+=row.cents;
+    }
+    const groups = taxGroups(rows,sales,ozonIncomeTaxSettings(taxRates.get(day.slice(0,7))));
+    for (const entry of groups.values()) {
+      profit.push(entry);
+      const product = registerProduct(productTotals,entry);
+      if (product) {
+        product.profit.push(entry);
+        itemProfit.push(entry);
+      }
+    }
+    for (const sale of sales) {
+      const group=groups.get(sale.code?'item:'+sale.code:'pending');
+      costParts.push({...sale,included:covered(group),id:day+':cost:'+costParts.length});
+    }
+  }
+  const available = new Set(days.map(row=>row.day));
+  const missingDays = dayRange(from,to).filter(day=>!available.has(day));
+  const complete = missingDays.length === 0;
+  const unallocated = entries.some(row=>row.scope==='pending');
+  const products = [...productTotals.values()].map(({profit:groups,...row}) => ({...row,name:productNames.get(row.code)||row.code,
+    metrics:economics(groups,complete,itemEstimated,days.length>0)})).sort((a,b)=>a.code.localeCompare(b.code,'ru',{numeric:true}));
+  return {from,to,latest,missingDays,rows:entries.sort((a,b)=>b.day.localeCompare(a.day)),
+    costParts:costParts.sort((a,b)=>b.day.localeCompare(a.day)),products,
+    metrics:{all:economics(profit,complete,estimated,days.length>0),
+      items:economics(itemProfit,complete,itemEstimated||unallocated,days.length>0)},
+    coverage:{productsIncomplete,unallocated}};
+}
+
+function groupArchive(rows,from,to) {
+  const byDay = new Map();
+  for (const row of rows) {
+    if (row.day<from||row.day>to) continue;
+    const list=byDay.get(row.day)??[];
+    list.push(row);
+    byDay.set(row.day,list);
+  }
+  return byDay;
+}
+
+export async function loadOzonFinanceJournal(pool,project,from,to,{today=historyDay(),readOnly=false}={}) {
+  const table = project==='droprise'?'droprise_settings':'settings';
+  const config = (await pool.query(`
+    select value->>'clientId' as account_id, nullif(value->>'perfId','') is not null as performance
+    from ${table} where key='ozCfg'
+  `)).rows[0];
+  const accountId = config?.account_id;
+  if (!accountId) return null;
+  const isMoskvin = project===OZON_MOSKVIN.project&&accountId===OZON_MOSKVIN.accountId;
+  const [history,catalogue,adverts,pilot,taxRates,latest] = await Promise.all([
+    pool.query(`select accrual_day::text as day, updated_at, payload->'accruals' as accruals
+      from app_private.ozon_logistics_days where project=$1 and accrual_day between $2::date and $3::date
+       and payload->>'accountId'=$4 and payload->>'source'=$5 and jsonb_typeof(payload->'accruals')='array'
+      order by accrual_day`,[project,from,to,accountId,FINANCE_SOURCE]),
+    pool.query(`select payload->'products' as products from app_private.stock_snapshots
+      where project=$1 and marketplace='ozon' and account_id=$2 order by snapshot_day desc limit 1`,[project,accountId]),
+    config.performance?loadOzonAdvertisingByDay(pool,table,accountId,from,to):new Map(),
+    isMoskvin&&from<=OZON_MOSKVIN.to&&to>=OZON_MOSKVIN.from?loadOzonFinancePilot(pool):null,
+    loadOzonTaxSettings(pool,project,accountId,from.slice(0,7),to.slice(0,7)),
+    pool.query(`select min(accrual_day)::text as first,max(accrual_day)::text as last
+      from app_private.ozon_logistics_days where project=$1 and payload->>'accountId'=$2
+      and payload->>'source'=$3 and jsonb_typeof(payload->'accruals')='array'`,[project,accountId,FINANCE_SOURCE]),
+  ]);
+  const catalogueProducts=catalogue.rows[0]?.products ?? [];
+  const links=catalogueIndex(catalogueProducts);
+  const productNames = new Map(catalogueProducts.filter(row=>row.offer_id&&row.name).map(row=>[baseCode(row.offer_id),row.name]));
+  const postings=postingProducts(history.rows);
+  const dayMap=new Map();
+  if (pilot) {
+    const products=groupArchive(pilot.payload.products,from,to);
+    const account=groupArchive(pilot.payload.account,from,to);
+    const pending=groupArchive(pilot.payload.pending,from,to);
+    for (const daily of pilot.payload.daily) {
+      const {day}=daily;
+      if (day<from||day>to) continue;
+      const items=products.get(day)??[];
+      for (const row of items) if (!row.unmapped&&!productNames.has(baseCode(row.code))) productNames.set(baseCode(row.code),row.name);
+      const result=archiveJournalDay(pilot,daily,items,account.get(day)??[],pending.get(day)??[]);
+      if (result) dayMap.set(day,result);
+    }
+  }
+  const live=[];
+  for (const snapshot of history.rows) {
+    if (dayMap.has(snapshot.day)) continue;
+    const date=liveJournalDay(snapshot,links,adverts.get(snapshot.day),postings);
+    if (!date) continue;
+    dayMap.set(date.day,date);
+    live.push(date);
+  }
+  await resolveOzonJournalCosts(pool,project,accountId,live,{today,readOnly});
+  const dates=latest.rows[0];
+  const first=isMoskvin&&(!dates.first||OZON_MOSKVIN.from<dates.first)?OZON_MOSKVIN.from:dates.first;
+  return {...summarizeOzonJournal([...dayMap.values()],from,to,dates.last??(pilot?OZON_MOSKVIN.to:null),today,taxRates,productNames),
+    first,accountId};
+}

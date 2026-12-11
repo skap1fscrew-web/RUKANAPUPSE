@@ -1,13 +1,13 @@
 import {DIRECT_STOCK_FROM} from './direct-stock.mjs';
 import {loadInventoryCostHistory} from './inventory-cost.mjs';
 
-function unitCost(day,snapshot,code) {
+export function unitCost(day,snapshot,code) {
   const cost = snapshot?.items?.[code];
   if (!Number.isFinite(cost?.average) || cost.average < 0 || cost.reason) return null;
   return {day,unit:cost.average,approximate:cost.uncertain !== false || snapshot.uncertain !== false};
 }
 
-async function loadCostsBefore(pool,project,codes,day) {
+export async function loadCostsBefore(pool,project,codes,day) {
   if (!codes.length) return new Map();
   const table = project === 'droprise' ? 'droprise_settings' : 'settings';
   const {rows} = await pool.query(`

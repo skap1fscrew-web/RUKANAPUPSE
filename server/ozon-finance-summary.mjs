@@ -5,7 +5,7 @@ export const OZON_MOSKVIN = Object.freeze({project:'droprise', accountId:'738786
 const days = Array.from({length:31}, (_, i) => `2026-10-${String(i+1).padStart(2,'0')}`);
 const daySet = new Set(days);
 const skuFees = new Map([[1,'acquiring'],[3,'advertising'],[54,'advertising'],[74,'advertising'],[96,'advertising']]);
-const accountTypes = new Set([12,18,20,38,39,52,57,76,77,84,126]);
+export const ozonAccountAccrualTypes = new Set([12,18,20,38,39,52,57,76,77,84,126]);
 const moscowDate = new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/Moscow', year:'numeric', month:'2-digit', day:'2-digit'});
 const ordersOn = posting => moscowDate.format(new Date(posting.created));
 const amount = value => moneyCents({amount:value,currency:'RUB'});
@@ -138,7 +138,7 @@ export function buildOzonFinancePilot({accrualDays, types, catalog, orders, clic
           compensationAccrual = {day,expected};
         } else if (type === 41) {
           daily.financeClicksCents += expected;
-        } else if (accountTypes.has(type)) {
+        } else if (ozonAccountAccrualTypes.has(type)) {
           const note = type === 57 && row.unit_number ? `Период услуг ${row.unit_number}` : null;
           addOperation(account,day,type,expected,note);
         } else {

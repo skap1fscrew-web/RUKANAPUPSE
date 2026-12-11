@@ -194,8 +194,8 @@ function Orders({report,oz,ozLoading,onRefreshOz,metric,setMetric,day,setDay}) {
   </div>;
 }
 
-export default function OzonFinanceSummary({marketSelector,oz,ozLoading,onRefreshOz}) {
-  const [view,setView]=useState("account");
+export default function OzonFinanceSummary({marketSelector,oz,ozLoading,onRefreshOz,initialView="account"}) {
+  const [view,setView]=useState(initialView);
   const [period,setPeriod]=useState({from:firstDay,to:lastDay});
   const [response,setResponse]=useState(null),[retry,setRetry]=useState(0);
   const [query,setQuery]=useState(""),[sort,setSort]=useState("realizationCents"),[expanded,setExpanded]=useState("");

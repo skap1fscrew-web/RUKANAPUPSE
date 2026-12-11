@@ -6,7 +6,7 @@ try {
  const client=await pool.connect();
  const migrations=[
   '001-core.sql','002-blogger.sql','003-stock-history.sql','004-price-history.sql',
-  '005-wb-price-history.sql','006-logistics-history.sql','007-redemption-history.sql','008-ozon-finance-pilots.sql',
+  '005-wb-price-history.sql','006-logistics-history.sql','007-redemption-history.sql','008-ozon-finance-pilots.sql','009-ozon-sale-costs.sql',
  ];
  try {
   await client.query('BEGIN');

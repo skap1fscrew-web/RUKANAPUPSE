@@ -5,7 +5,7 @@ import {forEachOzonItemAccrual,loadOzonFinancePilot,OZON_MOSKVIN} from './ozon-f
 import {ozonIncomeTax,ozonIncomeTaxSettings,salesWithCoinvestment} from './ozon-rnp-tax.mjs';
 import {loadOzonTaxSettings} from './tax-settings.mjs';
 
-const FINANCE_SOURCE = '/v1/finance/accrual/by-day';
+export const FINANCE_SOURCE = '/v1/finance/accrual/by-day';
 const typeNames = new Map(Object.entries(accrualTypes).map(([id,name]) => [Number(id),name]));
 const baseCode = value => String(value ?? '').split('_')[0];
 const validDate = date => /^\d{4}-\d{2}-\d{2}$/.test(date || '') && Number.isFinite(Date.parse(date)) &&
@@ -15,7 +15,7 @@ export function validOzonRnpAccrualRange(from,to) {
   return validDate(from) && validDate(to) && from <= to && Date.parse(to) - Date.parse(from) < 31 * 86400000;
 }
 
-function catalogueIndex(products) {
+export function catalogueIndex(products) {
   const links = new Map();
   for (const product of products) {
     const code = baseCode(product.offer_id);
@@ -51,7 +51,7 @@ function addTaxSales(item, cents) {
   }
 }
 
-function postingProducts(history) {
+export function postingProducts(history) {
   const postings = new Map();
   for (const day of history) for (const row of day.accruals) {
     if (!row.unit_number || !row.posting?.products?.length) continue;
@@ -153,6 +153,21 @@ function advertisingByDay(settings, accountId) {
   return reports;
 }
 
+export async function loadOzonAdvertisingByDay(pool, table, accountId, from, to) {
+  const {rows} = await pool.query(`
+      select key,value from (
+        select key,value,0 as priority from ${table}
+        where key between 'ozAdDay:' || $1 and 'ozAdDay:' || $2
+        union all
+        select 'ozAdDay:' || meta.day, meta.info || jsonb_build_object('bySku', saved.value->'bySku'->meta.day),1
+        from ${table} saved
+        cross join lateral jsonb_each(coalesce(saved.value->'dayMeta','{}'::jsonb)) as meta(day, info)
+        where saved.key='ozAd' and meta.day between $1 and $2
+      ) reports order by priority
+    `,[from,to]);
+  return advertisingByDay(rows, accountId);
+}
+
 export async function loadOzonRnpAccruals(pool, project, from, to, today = historyDay()) {
   const table = project === 'droprise' ? 'droprise_settings' : 'settings';
   const config = (await pool.query(`
@@ -177,23 +192,13 @@ export async function loadOzonRnpAccruals(pool, project, from, to, today = histo
       where project=$1 and marketplace='ozon' and account_id=$2
       order by snapshot_day desc limit 1
     `,[project,accountId]),
-    config.performance ? pool.query(`
-      select key,value from (
-        select key,value,0 as priority from ${table}
-        where key between 'ozAdDay:' || $1 and 'ozAdDay:' || $2
-        union all
-        select 'ozAdDay:' || meta.day, meta.info || jsonb_build_object('bySku', saved.value->'bySku'->meta.day),1
-        from ${table} saved
-        cross join lateral jsonb_each(coalesce(saved.value->'dayMeta','{}'::jsonb)) as meta(day, info)
-        where saved.key='ozAd' and meta.day between $1 and $2
-      ) reports order by priority
-    `,[from,until]) : {rows:[]},
+    config.performance ? loadOzonAdvertisingByDay(pool,table,accountId,from,until) : new Map(),
     usePilot ? loadOzonFinancePilot(pool) : null,
     loadOzonTaxSettings(pool,project,accountId,from.slice(0,7),until.slice(0,7)),
   ]);
 
   const links = catalogueIndex(catalogue.rows[0]?.products ?? []);
-  const adverts = advertisingByDay(reports.rows, accountId);
+  const adverts = reports;
   const postings = postingProducts(history.rows);
   const codes = new Set([...links.values()].filter(Boolean));
   const days = new Map();

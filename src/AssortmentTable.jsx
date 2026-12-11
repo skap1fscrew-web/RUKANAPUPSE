@@ -16,6 +16,7 @@ import { wbEconomics, wbOrderMetric } from "./lib/wbEconomics";
 import WbMiniCalculator from "./WbMiniCalculator";
 import { ozonEconomics } from "./lib/ozonEconomics";
 import OzonFinanceSummary from "./OzonFinanceSummary";
+import OzonFinanceJournal from "./OzonFinanceJournal";
 import { yandexEconomics } from "./lib/yandexEconomics";
 import {mergeMetricSetting, historyCutoff, historyDay} from "./lib/historyPolicy";
 import { createPortal } from "react-dom";
@@ -10039,6 +10040,7 @@ function SumLineChart({ days, series, labelEvery = 1, gid = "c", mode = "both" }
 function SummaryTab({ project, ozAccount, products = [], wbOrders = {}, way = null, wayLoading = false, wayMsg = "", onRefreshWay, oz = null, ozAd = null, ozReady = false, ozLoading = false, ozMsg = "", onRefreshOz }) {
   const moscowOzon = project === "droprise" && String(ozAccount) === "738786";
   const [mp, setMp] = useState(() => { const v = lsGet("sum.mp", moscowOzon ? "oz" : "wb"); return v === "oz" || v === "all" ? v : "wb"; }); // кабинет: wb | oz | all
+  const [ozView, setOzView] = useState("journal");
   useEffect(() => lsSet("sum.mp", mp), [mp]);
   const [ozSer, setOzSer] = useState("orders");
   const [span, setSpan] = useState(() => lsGet("sum.span", 14));
@@ -10176,9 +10178,15 @@ function SummaryTab({ project, ozAccount, products = [], wbOrders = {}, way = nu
   const labelEvery2 = span <= 14 ? 1 : span <= 30 ? 2 : 3;
   const Split = ({ a, b }) => { const t = a + b; return <div className="my-2.5 flex h-2 overflow-hidden rounded-full bg-neutral-100"><i style={{ width: t > 0 ? (a / t * 100) + "%" : "0%", background: WB_C }} /><i style={{ width: t > 0 ? (b / t * 100) + "%" : "0%", background: OZ_C }} /></div>; };
   const Line2 = ({ name, color, val }) => <div className="flex items-center justify-between py-0.5 text-[13.5px] text-neutral-600"><span className="inline-flex items-center gap-1.5"><i className="h-2 w-2 rounded-full" style={{ background: color }} />{name}</span><b className="tabular-nums text-neutral-900">{val}</b></div>;
+  const financeAvailable = isTimeweb && ozReady && ["droprise","melori"].includes(project);
+  const ozMarketSelector = <Seg items={[["wb","WB"],["oz","Озон"],["all","Всё вместе"]]} value={mp} onChange={setMp}/>;
+  const backToJournal = <button type="button" className="rounded-lg bg-[#EDF0F4] px-3 py-2 text-sm font-semibold text-[#626879]"
+    onClick={()=>setOzView("journal")}>Журнал начислений</button>;
+  if (mp === "oz" && financeAvailable && ozView === "journal") return <OzonFinanceJournal key={`${project}:${ozAccount}`}
+    project={project} accountId={ozAccount} products={products} marketSelector={ozMarketSelector} onShowOrders={()=>setOzView("orders")}/>;
   if (mp === "oz" && moscowOzon) return <OzonFinanceSummary
-    marketSelector={<Seg items={[["wb","WB"],["oz","Озон"],["all","Всё вместе"]]} value={mp} onChange={setMp}/>}
-    oz={oz} ozLoading={ozLoading} onRefreshOz={onRefreshOz}/>;
+    marketSelector={<>{ozMarketSelector}{financeAvailable&&backToJournal}</>}
+    oz={oz} ozLoading={ozLoading} onRefreshOz={onRefreshOz} initialView="orders"/>;
   if (mp === "oz") {
     if (!ozReady) return (
       <div className="space-y-3">{hdr}
@@ -10187,7 +10195,7 @@ function SummaryTab({ project, ozAccount, products = [], wbOrders = {}, way = nu
     );
     const ser = ozSer === "rev" ? { vals: ozRd, tot: fmtMoney(ozTotR), name: "выручка", color: "#0ea5e9" } : ozSer === "ad" ? { vals: ozAdd, tot: fmtMoney(ozTotA), name: "реклама", color: "#ea580c" } : { vals: ozOd, tot: ozTotO.toLocaleString("ru-RU"), name: "заказов", color: OZ_C, sub: ozRd.map(sumK) };
     return (
-      <div className="space-y-3">{hdr}
+      <div className="space-y-3">{hdr}{financeAvailable&&backToJournal}
         <div className="flex flex-wrap items-stretch gap-3">
           <WayTile icon="🚚" title="В пути до покупателя" qty={ozWayTo.n} sum={ozWayTo.sum} color="#005bff" bg="#e0ebff" by={ozBy(ozWayTo)} />
           <WayTile icon="↩️" title="В пути от покупателя" qty={ozWayFrom.n} sum={ozWayFrom.sum} color="#ea580c" bg="#ffedd5" by={ozBy(ozWayFrom)} />

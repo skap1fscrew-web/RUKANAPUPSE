@@ -91,6 +91,7 @@ export async function syncLogistics(pool,project,days,{logger=console,fetcher=fe
 export async function startLogisticsHistory(pool,{enabled=true,logger=console}={}){
  if(!enabled)return ()=>{};
  await pool.query(await readFile(new URL('./sql/006-logistics-history.sql',import.meta.url),'utf8'));
+ await pool.query(await readFile(new URL('./sql/009-ozon-sale-costs.sql',import.meta.url),'utf8'));
  let running=false;
  const tick=async()=>{
   if(running||new Date().getUTCHours()<6)return;running=true;let connection;
