@@ -1,6 +1,6 @@
 import accrualTypes from './ozon-accrual-types.json' with {type:'json'};
 import {historyDay} from './history-policy.mjs';
-import {moneyCents} from './logistics-history.mjs';
+import {LOGISTICS_TYPES,logisticsPerSale,moneyCents} from './logistics-history.mjs';
 import {forEachOzonItemAccrual,loadOzonFinancePilot,ozonAccountAccrualTypes,ozonSellerTotalCents,OZON_MOSKVIN} from './ozon-finance-summary.mjs';
 import {catalogueIndex,FINANCE_SOURCE,loadOzonAdvertisingByDay,postingProducts} from './ozon-rnp-accruals.mjs';
 import {ozonIncomeTax,ozonIncomeTaxSettings,salesWithCoinvestment} from './ozon-rnp-tax.mjs';
@@ -11,6 +11,9 @@ import {journalCategory} from './ozon-journal-categories.mjs';
 import {lookupOzonProductDisplays,ozonProductDisplay} from './ozon-product-display.mjs';
 
 const names = new Map(Object.entries(accrualTypes).map(([id,name]) => [Number(id),name]));
+const penaltyTypes = new Set([89,90,91,92,93,94,139]);
+const penaltyTitles = new Set([...penaltyTypes].map(type=>names.get(type)));
+const logisticsTitles = new Set([...LOGISTICS_TYPES].map(type=>names.get(type)));
 const total = (rows,key) => rows.reduce((sum,row) => sum + row[key],0);
 const baseCode = value => String(value ?? '').split('_')[0];
 const dayRange = (from,to) => Array.from({length:Math.round((Date.parse(to)-Date.parse(from))/86400000)+1},
@@ -143,7 +146,23 @@ function addMarketplaceBuyouts(day,entries,links,productNames) {
 
 const covered = row => Number.isSafeInteger(row.costCents)&&Number.isSafeInteger(row.taxCents);
 
-function economics(rows,complete,approximate,hasDays) {
+function activityTotals(rows,hasFinanceDays) {
+  if (!hasFinanceDays) return {realizationCents:null,realizationUnits:null,averageLogisticsCents:null,penaltyCents:null};
+  const quantitiesKnown = !rows.some(row=>row.missingSaleQuantity);
+  const deliveries = quantitiesKnown ? logisticsPerSale({
+    soldUnits:total(rows,'soldUnits'),
+    returnedUnits:total(rows,'returnedUnits'),
+    expenseCents:-total(rows,'logisticsCents'),
+  }) : null;
+  return {
+    realizationCents:total(rows,'realizationCents'),
+    realizationUnits:deliveries?.netSoldUnits ?? null,
+    averageLogisticsCents:deliveries?.average==null ? null : Math.round(deliveries.average*100),
+    penaltyCents:total(rows,'penaltyCents'),
+  };
+}
+
+function economics(rows,complete,approximate,hasDays,hasFinanceDays) {
   const missingCost = rows.filter(entry=>!Number.isSafeInteger(entry.costCents)).length;
   const missingTax = rows.filter(entry=>!Number.isSafeInteger(entry.taxCents)).length;
   const included = rows.filter(covered);
@@ -157,6 +176,7 @@ function economics(rows,complete,approximate,hasDays) {
   const missingBeforeSpp = included.some(entry=>entry.beforeSppCents===null);
   const beforeSppCents = hasCalculation&&!missingBeforeSpp ? total(included,'beforeSppCents') : null;
   return {profitCents,accrualsCents,excludedAccrualsCents,costCents,taxCents,missingCost,missingTax,
+    ...activityTotals(rows,hasFinanceDays),
     beforeSppCents,missingBeforeSpp,
     approximate,partial:!complete||included.length!==rows.length,
     roi:profitCents!=null&&costCents>0 ? profitCents/costCents*100 : null,
@@ -167,12 +187,21 @@ function taxGroups(rows,sales,rates) {
   const groups = new Map();
   function group(code,scope) {
     const key=code?'item:'+code:scope;
-    if (!groups.has(key)) groups.set(key,{code,costCents:0,taxCents:0,beforeSppCents:0,accrualsCents:0,lines:{realization:{},compensation:{}},hasTax:false});
+    if (!groups.has(key)) groups.set(key,{
+      code,costCents:0,taxCents:0,beforeSppCents:0,accrualsCents:0,
+      realizationCents:0,soldUnits:0,returnedUnits:0,logisticsCents:0,penaltyCents:0,
+      lines:{realization:{},compensation:{}},hasTax:false,
+    });
     return groups.get(key);
   }
   for (const row of rows) {
     const entry=group(row.code,row.unconfirmedTax?'unconfirmed':row.scope);
     entry.accrualsCents+=row.cents;
+    if (row.kind==='sale'||row.kind==='refund'||(row.kind==='realization'&&row.title!=='Баллы за скидки')) {
+      entry.realizationCents+=row.cents;
+    }
+    if (row.typeId==null?logisticsTitles.has(row.title):LOGISTICS_TYPES.has(row.typeId)) entry.logisticsCents+=row.cents;
+    if (row.typeId==null?penaltyTitles.has(row.title):penaltyTypes.has(row.typeId)) entry.penaltyCents+=row.cents;
     if (row.unconfirmedTax) entry.unconfirmedTax=true;
     if (!['sale','refund','realization','buyout','buyoutReturn','compensation'].includes(row.kind)) continue;
     const kind = row.kind==='compensation'?'compensation':'realization';
@@ -182,6 +211,18 @@ function taxGroups(rows,sales,rates) {
   }
   for (const sale of sales) {
     const entry = group(sale.code,sale.code?'item':'pending');
+    if (sale.kind!=='buyout'&&sale.kind!=='buyoutReturn') {
+      if (sale.archive) {
+        entry.soldUnits+=sale.sold;
+        entry.returnedUnits+=sale.returned;
+      } else if (!Number.isSafeInteger(sale.units)) {
+        entry.missingSaleQuantity=true;
+      } else if (sale.cents>0) {
+        entry.soldUnits+=sale.units;
+      } else {
+        entry.returnedUnits+=sale.units;
+      }
+    }
     entry.hasTax = true;
     entry.costCents = entry.costCents==null||!Number.isSafeInteger(sale.costCents) ? null : entry.costCents+sale.costCents;
     entry.beforeSppCents = entry.beforeSppCents===null||!Number.isSafeInteger(sale.beforeSppCents) ? null :
@@ -237,13 +278,14 @@ export function summarizeOzonJournal(days,from,to,latest,today,taxRates,productN
   const available = new Set(days.filter(row=>row.financeAvailable!==false).map(row=>row.day));
   const missingDays = dayRange(from,to).filter(day=>!available.has(day));
   const complete = missingDays.length === 0 && buyoutMissingDays.length === 0;
+  const hasFinanceDays = available.size>0;
   const unallocated = entries.some(row=>row.scope==='pending');
   const products = [...productTotals.values()].map(({profit:groups,...row}) => ({...row,name:productNames.get(row.code)||row.code,
-    metrics:economics(groups,complete,itemEstimated,days.length>0)})).sort((a,b)=>a.code.localeCompare(b.code,'ru',{numeric:true}));
+    metrics:economics(groups,complete,itemEstimated,days.length>0,hasFinanceDays)})).sort((a,b)=>a.code.localeCompare(b.code,'ru',{numeric:true}));
   return {from,to,latest,missingDays,rows:entries.sort((a,b)=>b.day.localeCompare(a.day)),
     costParts:costParts.sort((a,b)=>b.day.localeCompare(a.day)),taxParts,products,
-    metrics:{all:economics(profit,complete,estimated,days.length>0),
-      items:economics(itemProfit,complete,itemEstimated||unallocated,days.length>0)},
+    metrics:{all:economics(profit,complete,estimated,days.length>0,hasFinanceDays),
+      items:economics(itemProfit,complete,itemEstimated||unallocated,days.length>0,hasFinanceDays)},
     coverage:{productsIncomplete,unallocated,buyoutMissingDays}};
 }
 

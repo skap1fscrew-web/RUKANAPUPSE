@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
-import {liveJournalDay,loadOzonFinanceJournal} from '../ozon-finance-journal.mjs';
+import {liveJournalDay,loadOzonFinanceJournal,summarizeOzonJournal} from '../ozon-finance-journal.mjs';
 import {enrichBuyoutSellerPrices,fetchOzonBuyoutDay} from '../ozon-buyout-history.mjs';
 import {journalCategory} from '../ozon-journal-categories.mjs';
 
@@ -44,6 +44,38 @@ test('Статья определяется видом начисления не
   ]);
   assert.equal(journalCategory({kind:'other',title:'Обработка возвратов'}),'logistics');
   assert.equal(journalCategory({kind:'realization',title:'Баллы за скидки'}),'sales');
+});
+
+test('Показатели продаж и расходов учитывают возвраты, архив и корректировки штрафов',()=>{
+  const code='04878';
+  const item=(kind,title,cents,typeId)=>({kind,title,cents,typeId,scope:'item',code,day:first});
+  const rows=[
+    item('sale','Реализация',900000),item('refund','Возврат продажи',-250000),
+    item('realization','Реализация с учётом возвратов',150000),item('realization','Баллы за скидки',5000),
+    item('buyout','Выкупы маркетплейсом',200000),item('logistics','Обратная логистика',-30000,59),
+    item('logistics','Логистика',-90000),item('other','Подписка',-15000,52),
+    item('other','Превышение индекса ошибок',-7000,93),item('other','Превышение индекса ошибок',2000),
+    {kind:'account',title:'Отгрузка в нерекомендованный слот',typeId:94,cents:-4000,scope:'account',day:first},
+  ];
+  const sales=[
+    {code,cents:900000,units:3},{code,cents:-250000,units:1},
+    {code,cents:150000,archive:true,sold:2,returned:1},
+    {code,cents:200000,units:2,kind:'buyout'},
+  ].map(sale=>({...sale,day:first}));
+  const report=summarizeOzonJournal([{day:first,rows,sales}],first,first,first,today,new Map(),new Map());
+  const {metrics:{all,items},products:[product]}=report;
+  assert.equal(items.profitCents,null);
+  assert.equal(all.realizationCents,800000);
+  assert.equal(all.realizationUnits,3);
+  assert.equal(all.averageLogisticsCents,40000);
+  assert.equal(all.penaltyCents,-9000);
+  assert.equal(items.penaltyCents,-5000);
+  assert.equal(product.metrics.penaltyCents,items.penaltyCents);
+  assert.equal(product.metrics.averageLogisticsCents,all.averageLogisticsCents);
+  const unknown=summarizeOzonJournal([{day:first,rows,sales:[{day:first,code,cents:900000,units:null}]}],
+    first,first,first,today,new Map(),new Map());
+  assert.equal(unknown.metrics.all.realizationUnits,null);
+  assert.equal(unknown.metrics.all.averageLogisticsCents,null);
 });
 
 test('Журнал сверяет сальдо с Ozon, сохраняет себестоимость продажи, сторнирует возврат и помечает неполную прибыль',async()=>{
