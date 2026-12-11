@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {readFile} from 'node:fs/promises';
 import {legacyRest} from '../legacy-rest.mjs';
+import {historyDay} from '../history-policy.mjs';
 const setup=async()=>{const db=new PGlite();for(const name of ['001-core.sql','002-blogger.sql'])await db.exec(await readFile(new URL('../sql/'+name,import.meta.url),'utf8'));return {db,pool:{query:(...a)=>db.query(...a),connect:async()=>({query:(...a)=>db.query(...a),release(){}})}};};
 test('Внутренний REST отдаёт облегчённые поля уведомлений',async()=>{
  const {db,pool}=await setup();try{await db.query('insert into jobs(id,data) values($1,$2)',['test',JSON.stringify({id:'test',title:'Задача',assignees:['a'],files:['not-needed']})]);
@@ -22,6 +23,37 @@ test('Добавление блогера атомарно и повтор за�
  await db.query('delete from allowed_emails');await assert.rejects(send);
  }finally{await db.close();}
 });
+test('Telegram использует последнюю себестоимость Мелори и сохраняет ручной ноль',async()=>{
+ const {db,pool}=await setup();
+ const day=historyDay(),previous=historyDay(new Date(Date.now()-86400000));
+ const product='490d0d75-748c-4fab-863a-cefdbe155705',request='490d0d75-748c-4fab-863a-cefdbe155706';
+ const internal='https://internal/rest/v1/rpc/';
+ try {
+  await db.query('insert into allowed_emails(email) values($1)',['owner@example.test']);
+  await db.query('insert into products(id,data) values($1,$2)',[product,JSON.stringify({id:product,name:'Кардиган',code:'06285'})]);
+  const cost=(day,average,direct=true)=>({day,version:2,direct,items:{'06285':{average}}});
+  await db.query('insert into settings(key,value) values($1,$2),($3,$4),($5,$6),($7,$8)',[
+   'profiles',JSON.stringify([{id:'owner',email:'owner@example.test'}]),
+   'inventoryCost:'+previous,JSON.stringify(cost(previous,1014.25)),
+   'inventoryCost:'+day,JSON.stringify(cost(day,'нет данных')),
+   'inventoryCost:2099-12-11',JSON.stringify(cost('2099-12-11',9999)),
+  ]);
+  await db.query('insert into droprise_settings(key,value) values($1,$2)',[
+   'inventoryCost:'+day,JSON.stringify(cost(day,11111)),
+  ]);
+  const preview=await legacyRest(pool,new Request(internal+'telegram_blogger_cost?product='+product));
+  assert.deepEqual(await preview.json(),{value:1014.25,day:previous});
+  const send=async(p_request,prod)=>await (await legacyRest(pool,new Request(internal+'save_telegram_blogger',{
+   method:'POST',headers:{'content-type':'application/json'},
+   body:JSON.stringify({p_actor:'owner',p_request,p_product:product,p_date:day,p_entry:{prod},p_blogger:{name:'Блогер'},p_notify:true}),
+  }))).json();
+  assert.equal((await send(request,null)).notify,true);
+  assert.equal((await send(request,null)).notify,false);
+  assert.equal((await send('490d0d75-748c-4fab-863a-cefdbe155707',0)).notify,true);
+  const {rows:[row]}=await db.query('select data from products where id=$1',[product]);
+  assert.deepEqual(row.data.rnp.entries['bloggers:'+day].map(entry=>entry.prod),[1014.25,0]);
+ } finally {await db.close();}
+});
 test('Собранные обработчики исполняются в Node и не обращаются наружу без входных данных',async()=>{
  const original=globalThis.fetch;globalThis.fetch=async()=>{throw Error('External request in test');};
  try{
@@ -30,6 +62,39 @@ test('Собранные обработчики исполняются в Node �
    const r=await handler(new Request('https://internal/functions/v1/'+name,{method:'POST',headers:{'content-type':'application/json'},body:'{}'}));assert.ok(r instanceof Response);assert.ok(r.status>=400&&r.status<500,name+': '+r.status);
   }
  }finally{globalThis.fetch=original;}
+});
+test('Отдельный бот открывает форму только из подписанного запроса личного чата',async(t)=>{
+ const variables={TG_BLOGGER_BOT_TOKEN:'123:example',TG_BLOGGER_WEBHOOK_SECRET:'blogger-hook-test',
+  TG_BLOGGER_API_RELAY_URL:'https://relay.example.test',APP_ORIGIN:'https://allplugs.example.test'};
+ const previous=Object.fromEntries(Object.keys(variables).map(key=>[key,process.env[key]]));
+ const originalFetch=globalThis.fetch;
+ t.after(()=>{
+  globalThis.fetch=originalFetch;
+  for(const [key,value] of Object.entries(previous)) {
+   if(value===undefined)delete process.env[key];
+   else process.env[key]=value;
+  }
+ });
+ Object.assign(process.env,variables);
+ const sent=[];
+ globalThis.fetch=async (url,options)=>{
+  sent.push({url,header:options.headers['x-bot-token'],body:JSON.parse(options.body)});
+  return Response.json({ok:true});
+ };
+ const {default:handler}=await import('../functions/tg-blogger-webhook.mjs');
+ const call=(secret,type='private',text='/start')=>handler(new Request('https://allplugs.example.test/functions/v1/tg-blogger-webhook',{
+  method:'POST',headers:{'x-telegram-bot-api-secret-token':secret},
+  body:JSON.stringify({message:{chat:{id:123,type},from:{id:123},text}}),
+ }));
+ assert.equal((await call('different')).status,401);
+ assert.equal((await call(variables.TG_BLOGGER_WEBHOOK_SECRET,'group')).status,200);
+ assert.equal((await call(variables.TG_BLOGGER_WEBHOOK_SECRET,'private','Создай задачу')).status,200);
+ assert.equal(sent.length,0);
+ assert.equal((await call(variables.TG_BLOGGER_WEBHOOK_SECRET)).status,200);
+ assert.equal(sent.length,1);
+ assert.equal(sent[0].url,'https://relay.example.test/sendMessage');
+ assert.equal(sent[0].header,variables.TG_BLOGGER_BOT_TOKEN);
+ assert.equal(sent[0].body.reply_markup.inline_keyboard[0][0].web_app.url,'https://allplugs.example.test/?miniapp=blogger&bot=integrations');
 });
 test('oz-sum разделяет доступный складской остаток и остаток FBO с резервом',async(t)=>{
  const {default:handler}=await import('../functions/oz-sum.mjs');

@@ -21,7 +21,7 @@ import {ApiError,runQuery,changes} from './data.mjs';
 import {login,session,logout,sessionCookie,requireCsrf,requestReset,resetPassword,sameSecret,rateLimit,sha} from './auth.mjs';
 import {legacyRest} from './legacy-rest.mjs';
 const integrations=new Set(['wb-stocks','wb-adv','wb-funnel','wb-orders','wb-sales','wb-orders-sum','wb-rating','oz-sum','oz-adv','ms-stock']);
-const telegram=new Set(['tg-blogger','tg-webhook','tg-tick']);
+const telegram=new Set(['tg-blogger','tg-blogger-webhook','tg-webhook','tg-tick']);
 export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,telegramEnabled=false,sendMail,loadFunction,logger=console}) {
  if(!origin||!serviceKey||serviceKey.length<32)throw new Error('Нужны APP_ORIGIN и INTERNAL_SERVICE_KEY (от 32 символов)');
  const tariffCache=new Map();
