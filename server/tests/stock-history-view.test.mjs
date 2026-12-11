@@ -14,6 +14,25 @@ test('Наш склад берётся только из FBS Ozon, резерв 
  snapshots[0].payload.products=[{offer_id:'06186_L',stocks:{stocks:[{source:'fbo',present:100,reserved:0},{source:'fbs',present:8,reserved:2}]}},{offer_id:'06186_M',stocks:{stocks:[{source:'fbs',present:0,reserved:0}]}}];
  const {days}=stockHistoryView(snapshots,'ozon');
  assert.deepEqual(days['2026-11-30'].ownItems,{'06186':{quantity:8,reserved:2,available:6}});
+ assert.deepEqual(days['2026-11-30'].items,{});
+});
+test('Остаток Ozon равен нулю, когда снимок подтверждает отсутствие FBO по всем размерам',()=>{
+ const variant=(offer_id,...stocks)=>({offer_id,stocks:{stocks}});
+ const fbs=present=>({source:'fbs',present,reserved:0});
+ const fbo=present=>({source:'fbo',present,reserved:0});
+ const snapshots=sample([
+  {offer_id:'06281_S',available_stock_count:5},
+  {offer_id:'06282_S',available_stock_count:null},
+ ]);
+ snapshots[0].payload.products=[
+  variant('06285_S',fbs(30)),variant('06285_M',fbs(15)),variant('06285_L',fbs(5)),
+  variant('06281_S',fbs(60)),variant('06282_S',fbs(115)),
+  variant('06283_S',fbs(30)),variant('06283_M'),variant('06284_S',fbo(0)),
+ ];
+ const {days}=stockHistoryView(snapshots,'ozon');
+ assert.deepEqual(days['2026-11-30'].items,{'06285':0,'06281':5,'06284':0});
+ assert.equal(days['2026-11-30'].ownItems['06285'].quantity,50);
+ assert.deepEqual(stockHistoryView([],'ozon').days,{});
 });
 test('Архив Ozon возвращает доступное количество и исходное время',()=>{
  const snapshots=sample([]);
