@@ -1,6 +1,7 @@
 import React, {useEffect,useMemo,useState} from "react";
 import {ChevronDown,ChevronRight,Image as ImageIcon} from "lucide-react";
 import {historyDay} from "./lib/historyPolicy";
+import DashboardMenu from "./DashboardMenu";
 import OzonJournalPeriod,{shiftDay} from "./OzonJournalPeriod";
 
 const scopes = [["all","Все"],["item","Товары"],["account","Кабинет"],["pending","К сверке"]];
@@ -65,16 +66,35 @@ function recentPeriod() {
   return {from:shiftDay(to,-13),to};
 }
 
-function Efficiency({metric,scope,missingDays,coverage}) {
-  const stats=[
-    ["Чистая прибыль",money(metric.profitCents,true),metric.profitCents,
-      "Начисления за вычетом себестоимости и налога",metric.partial?"По учтённым операциям":null],
-    ["ROI",metric.roi==null?"—":percent.format(metric.roi)+" %",metric.roi,"Чистая прибыль / себестоимость с учётом возвратов"],
-    ["Маржинальность",metric.margin==null?"—":percent.format(metric.margin)+" %",metric.margin,
-      metric.missingBeforeSpp?"Для части учтённых операций Ozon не передал цену до СПП":
+const dashboards = [
+  ["profit","Чистая прибыль"],["roi","ROI"],["margin","Маржинальность"],
+  ["realization","Реализация"],["logistics","Средняя логистика"],["penalties","Штрафы"],
+];
+
+function readHidden(key) {
+  try {
+    const saved=key && JSON.parse(localStorage.getItem(key));
+    return Array.isArray(saved)?saved:[];
+  } catch { return []; }
+}
+
+function Efficiency({metric,scope,missingDays,coverage,visible}) {
+  const stats={
+    profit:{value:money(metric.profitCents,true),amount:metric.profitCents,
+      tip:"Начисления за вычетом себестоимости и налога",caption:metric.partial?"По учтённым операциям":null},
+    roi:{value:metric.roi==null?"—":percent.format(metric.roi)+" %",amount:metric.roi,
+      tip:"Чистая прибыль / себестоимость с учётом возвратов"},
+    margin:{value:metric.margin==null?"—":percent.format(metric.margin)+" %",amount:metric.margin,
+      tip:metric.missingBeforeSpp?"Для части учтённых операций Ozon не передал цену до СПП":
         `Чистая прибыль / продажи и выкупы по цене до СПП за вычетом возвратов${metric.beforeSppCents>0?` (${money(metric.beforeSppCents)})`:""}`,
-      "От цены до СПП"],
-  ];
+      caption:"От цены до СПП"},
+    realization:{value:money(metric.realizationCents),
+      quantity:metric.realizationUnits==null?"—":metric.realizationUnits.toLocaleString("ru-RU"),
+      tip:"Продажи минус возвраты, без выкупов маркетплейсом и баллов за скидки",caption:"За вычетом возвратов"},
+    logistics:{value:money(metric.averageLogisticsCents),
+      tip:"Расходы на логистику за период / количество проданных единиц за вычетом возвратов",caption:"На чистую продажу"},
+    penalties:{value:money(metric.penaltyCents,true),amount:metric.penaltyCents,tip:"Штрафы с учётом корректировок Ozon"},
+  };
   const notices=[
     missingDays.length>0&&`В сводке отсутствуют начисления за ${missingDays.map(shortDay).join(", ")}.`,
     coverage.buyoutMissingDays?.length>0&&`Выкупы и возвраты требуют загрузки или сверки за ${coverage.buyoutMissingDays.length} дн.`,
@@ -88,16 +108,24 @@ function Efficiency({metric,scope,missingDays,coverage}) {
     metric.approximate&&"Часть данных предварительная.",
     coverage.productsIncomplete&&"Часть операций ожидает товарной привязки.",
   ].filter(Boolean);
+  if(!visible.length&&!notices.length)return null;
+  const columns=visible.length===1?"grid-cols-1":visible.length===2||visible.length===4?"grid-cols-2":"grid-cols-2 sm:grid-cols-3";
   return <section className="space-y-2 border-b border-[#E1E4EA] px-3 py-2.5 sm:px-4"
     aria-label={"Эффективность "+scope+" за период"}>
-    <dl className="grid grid-cols-3 gap-1.5 sm:gap-2">
-      {stats.map(([label,value,amount,tip,caption])=><div key={label}
-        className="min-w-0 rounded-xl border border-[#E1E4EA] bg-[#F4F5F7] px-1.5 py-2 sm:px-3" title={tip}>
-        <dt className={subtle}>{label}</dt>
-        <dd className={`mt-0.5 break-words font-semibold tabular-nums sm:text-xl ${tone(amount)}`}>{value}</dd>
-        {caption&&<span className={subtle}>{caption}</span>}
-      </div>)}
-    </dl>
+    {!!visible.length&&<dl className={`grid gap-1.5 sm:gap-2 ${columns}`}>
+      {visible.map(([id,label])=>{
+        const {value,amount,tip,caption,quantity}=stats[id];
+        return <div key={id}
+          className="min-w-0 rounded-xl border border-[#E1E4EA] bg-[#F4F5F7] px-1.5 py-2 sm:px-3" title={tip}>
+          <dt className={subtle}>{label}</dt>
+          <dd className={`mt-0.5 flex flex-wrap items-baseline gap-x-2 font-semibold tabular-nums sm:text-xl ${tone(amount)}`}>
+            <span className="min-w-0 break-words">{value}</span>
+            {quantity!=null&&<span className="whitespace-nowrap text-sm font-medium text-[#626879]">{quantity} шт.</span>}
+          </dd>
+          {caption&&<dd className={subtle}>{caption}</dd>}
+        </div>;
+      })}
+    </dl>}
     {!!notices.length&&<details className="min-w-0 text-xs open:basis-full">
       <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[#825516]">
         {metric.partial||metric.missingCost>0||metric.missingTax>0||metric.missingBeforeSpp||missingDays.length>0?"Неполные данные":"Предварительные данные"}
@@ -296,7 +324,18 @@ function Journal({rows,cost,tax,scope,product,byCode,filtered}) {
   </section>;
 }
 
-export default function OzonFinanceJournal({project,accountId,products}) {
+export default function OzonFinanceJournal({project,accountId,products,userId}) {
+  const storageKey=userId==null?null:`${project}:${accountId}:${userId}:ozonDashboards.v1`;
+  const [hidden,setHidden]=useState(()=>readHidden(storageKey));
+  const isVisible=id=>!hidden.includes(id);
+  function toggleDashboard(id) {
+    const next=isVisible(id)?[...hidden,id]:hidden.filter(value=>value!==id);
+    setHidden(next);
+    if(storageKey) {
+      try { localStorage.setItem(storageKey,JSON.stringify(next)); }
+      catch { /* При запрете записи выбор действует до закрытия сводки. */ }
+    }
+  }
   const [period,setPeriod]=useState(recentPeriod);
   const [scope,setScope]=useState("all");
   const [code,setCode]=useState("");
@@ -368,7 +407,7 @@ export default function OzonFinanceJournal({project,accountId,products}) {
         <h2 className="text-lg font-semibold">Сводка начислений</h2>
         <p className={subtle}>{project==="droprise"?"Дропрайс":"Мелори"} · Ozon</p>
       </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
         <div role="group" aria-label="Привязка" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-[#EDF0F4] p-0.5">
           {scopes.map(([id,label])=><button type="button" key={id} onClick={()=>setScope(id)} aria-pressed={scope===id}
             className={`${button} ${scope===id?"bg-white font-semibold shadow-sm":"text-[#626879]"}`}>{label}</button>)}
@@ -382,6 +421,8 @@ export default function OzonFinanceJournal({project,accountId,products}) {
               <option key={title} value={filterKey(id,title)}>{title}</option>)}
           </optgroup>)}
         </select>
+        <DashboardMenu options={dashboards} isVisible={isVisible} onToggle={toggleDashboard}
+          hint="Для сводки проекта в этом браузере"/>
       </div>
     </header>
     {!current&&<p role="status" className="p-4 text-[#626879]">Загружаем начисления…</p>}
@@ -389,7 +430,7 @@ export default function OzonFinanceJournal({project,accountId,products}) {
       <button type="button" className={`${button} ml-1 text-[#275D9C]`} onClick={()=>setRetry(n=>n+1)}>Повторить</button></div>}
     {current&&!current.error&&!report&&<p className="p-4 text-[#626879]">Начисления для этого кабинета пока недоступны</p>}
     {report&&<>
-      <Efficiency metric={metric} scope={product?`товара ${product.code}`:scope==="item"?"всех товаров":"кабинета"} missingDays={report.missingDays} coverage={report.coverage}/>
+      <Efficiency visible={dashboards.filter(([id])=>isVisible(id))} metric={metric} scope={product?`товара ${product.code}`:scope==="item"?"всех товаров":"кабинета"} missingDays={report.missingDays} coverage={report.coverage}/>
       <div className={`grid items-start gap-3 px-3 py-2.5 sm:px-4 ${scope==="item"?"lg:grid-cols-[220px_minmax(0,1fr)]":""}`}>
         {scope==="item"&&<ProductPicker products={product&&!product.metrics?[product,...report.products]:report.products}
           byCode={byCode} query={query} onQuery={setQuery} selected={product?.code??""} onSelect={setCode}/>}

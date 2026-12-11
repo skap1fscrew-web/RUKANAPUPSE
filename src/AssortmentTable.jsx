@@ -15,6 +15,7 @@ import YandexMiniCalculator from './YandexMiniCalculator';
 import { wbEconomics, wbOrderMetric } from "./lib/wbEconomics";
 import WbMiniCalculator from "./WbMiniCalculator";
 import { ozonEconomics } from "./lib/ozonEconomics";
+import DashboardMenu from "./DashboardMenu";
 import OzonFinanceJournal from "./OzonFinanceJournal";
 import { yandexEconomics } from "./lib/yandexEconomics";
 import {mergeMetricSetting, historyCutoff, historyDay} from "./lib/historyPolicy";
@@ -3227,7 +3228,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           />
         )}
 
-        {activeTab === "summary" && <SummaryTab project={project} ozAccount={ozCfg?.clientId} products={products} loaded={loaded} />}
+        {activeTab === "summary" && <SummaryTab userId={myProfile?.id ?? userEmail} project={project} ozAccount={ozCfg?.clientId} products={products} loaded={loaded} />}
         {activeTab === "rnp" && <RnpOverview ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} wbOrdersMeta={wbOrdersMeta} wbOrdSumMeta={wbOrdSumMeta} purchaseBatches={purchaseBatches} onOpen={(id, options) => { setCardUnitOpen(!!options?.unit); setCardModal(id); }} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} abcSettings={rnpAbc} onSetAbc={setRnpAbcForMarket} comments={rnpComments} onSaveComment={setRnpCommentForMarket} bloggerDB={rnpBloggerOptions} onSaveDayEntries={canSaveRnpDayEntries ? commitRnpDayEntries : undefined} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
 
         {activeTab === "strategy" && blockEl("strategy")}
@@ -6639,10 +6640,8 @@ function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], 
     return () => { controller.abort(); clearInterval(timer); };
   }, [project, previewStart, previewEnd]);
 
-  const [dashboardMenuOpen, setDashboardMenuOpen] = useState(false);
   const [requestedUnitVisible, setRequestedUnitVisible] = useState(initialUnitOpen);
   const [dashboardPreferences, setDashboardPreferences] = useState(() => ({[project]: lsGet(project + ":cardDashboards.v1", {})}));
-  const dashboardMenuRef = useRef(null), dashboardButtonRef = useRef(null);
   const hiddenDashboards = dashboardPreferences[project] || lsGet(project + ":cardDashboards.v1", {});
   const dashboardVisible = id => (id === "unit" && requestedUnitVisible) || hiddenDashboards?.[id] !== true;
   const stockVisible = dashboardVisible("stock");
@@ -6678,13 +6677,6 @@ function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], 
   const rightDashboardsVisible = visibleDashboards.some(([id]) => id !== "tasks");
   const tileDashboardsVisible = visibleDashboards.some(([id]) => !["tasks", "unit"].includes(id));
   useEffect(() => { if (dashboardPreferences[project]) lsSet(project + ":cardDashboards.v1", dashboardPreferences[project]); }, [project, dashboardPreferences]);
-  useEffect(() => {
-    if (!dashboardMenuOpen) return;
-    const outside = event => { if (!dashboardMenuRef.current?.contains(event.target)) setDashboardMenuOpen(false); };
-    const escape = event => { if (event.key === "Escape") { event.stopPropagation(); setDashboardMenuOpen(false); dashboardButtonRef.current?.focus(); } };
-    document.addEventListener("pointerdown", outside); document.addEventListener("keydown", escape, true);
-    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape, true); };
-  }, [dashboardMenuOpen]);
   const [statusOpen, setStatusOpen] = useState(false);
   const [ratesEdit, setRatesEdit] = useState(false);
   const curStatus = (statuses || []).find((s) => s.name === product.status);
@@ -6932,14 +6924,8 @@ function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], 
             </div>
           );
         })()}
-        <div ref={dashboardMenuRef} className="relative shrink-0 self-start">
-          <button ref={dashboardButtonRef} type="button" onClick={() => setDashboardMenuOpen(open => !open)} aria-label="Настроить дашборды" aria-expanded={dashboardMenuOpen} aria-haspopup="dialog" className={"flex h-9 w-9 items-center justify-center rounded-lg transition " + (dashboardMenuOpen ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]")}><SlidersHorizontal size={16} /></button>
-          {dashboardMenuOpen && <div role="dialog" aria-label="Отображение дашбордов" className="absolute right-0 top-full z-[80] mt-2 max-h-[70vh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-[#CBCFD8] bg-white p-3.5 text-[#636877] shadow-xl">
-            <div className="mb-1 flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-[#1E2023]">Дашборды <span className="ml-1 text-xs text-[#959DAD]">{visibleDashboards.length}</span></h3><button type="button" onClick={() => {setDashboardMenuOpen(false);dashboardButtonRef.current?.focus();}} aria-label="Закрыть настройки дашбордов" className="flex h-6 w-6 items-center justify-center rounded-md text-[#959DAD] hover:bg-[#EDF0F4] hover:text-[#636877]"><X size={14} /></button></div>
-            <div className="mb-2 text-[11px] text-[#959DAD]">Для всех товаров проекта в этом браузере</div>
-            {availableDashboards.map(([id,label]) => <button key={id} type="button" role="switch" aria-checked={dashboardVisible(id)} onClick={() => toggleDashboard(id)} className="flex min-h-9 w-full items-center justify-between gap-3 rounded-lg px-1 text-left text-sm font-semibold hover:bg-[#F6F7F9]"><span>{label}</span><span aria-hidden="true" className={"relative h-[18px] w-8 shrink-0 rounded-full " + (dashboardVisible(id) ? "bg-[#1E2023]" : "bg-[#CBCFD8]")}><span className={"absolute top-0.5 h-[14px] w-[14px] rounded-full bg-white transition-all " + (dashboardVisible(id) ? "left-[16px]" : "left-0.5")} /></span></button>)}
-          </div>}
-        </div>
+        <DashboardMenu options={availableDashboards} isVisible={dashboardVisible} onToggle={toggleDashboard}
+          hint="Для всех товаров проекта в этом браузере" />
         <button onClick={onClose} className="rounded-lg shrink-0 self-start p-2 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700" title="Закрыть"><X size={20} /></button>
       </div>
 
@@ -9991,9 +9977,9 @@ function nodeIsDone(n) { return (n.checklist && n.checklist.length) ? n.checklis
 
 // Обёртка: список карт-стратегий + переключатель. Новая карта создаётся по выбранному шаблону.
 // ---- Вкладка «РНП»: данные РНП из карточек по всем товарам (дни × строки) ----
-function SummaryTab({ project, ozAccount, products, loaded }) {
+function SummaryTab({ userId, project, ozAccount, products, loaded }) {
   if (loaded && ozAccount && isTimeweb) {
-    return <OzonFinanceJournal key={`${project}:${ozAccount}`} project={project} accountId={ozAccount} products={products} />;
+    return <OzonFinanceJournal key={`${project}:${ozAccount}:${userId}`} userId={userId} project={project} accountId={ozAccount} products={products} />;
   }
   return <section className="rounded-2xl border border-[#D9DDE6] bg-white px-4 py-3 text-[#1E2024]">
     <h2 className="text-lg font-semibold">Сводка начислений</h2>
