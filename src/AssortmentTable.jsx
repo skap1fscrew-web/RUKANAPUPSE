@@ -2569,7 +2569,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           <div className="flex items-center gap-3">
             {/* Убираем прозрачные поля PNG: видимый знак заполняет квадрат 42×42, равный высоте меню. */}
             <span role="img" aria-label="AllPlugs" className="h-[36px] w-[36px] shrink-0 bg-[#1E2023]" style={{ maskImage: `url(${allplugsLogo})`, WebkitMaskImage: `url(${allplugsLogo})`, maskSize: "106.6225% 105.9603%", WebkitMaskSize: "106.6225% 105.9603%", maskPosition: "50% 44.4444%", WebkitMaskPosition: "50% 44.4444%", maskRepeat: "no-repeat", WebkitMaskRepeat: "no-repeat" }} />
-            <div className="rounded-xl inline-flex border-[0.5px] border-neutral-200 bg-white p-1">
+            <div className="rounded-xl inline-flex border-[0.5px] border-transparent bg-white p-1">
               {navShown.map((t) => {
                 const on = activeTab === t.id;
                 return (
@@ -2616,27 +2616,27 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           })()}
           <div className="ml-auto flex items-center gap-2">
             {activeTab !== "base" && hasExpandable && products.length > 0 && (
-              <button onClick={allOpen ? collapseAll : expandAll} className="rounded-xl inline-flex items-center gap-1.5 border border-neutral-200 bg-white h-[42px] px-3.5 text-sm font-medium text-neutral-700 hover:bg-neutral-50">
+              <button onClick={allOpen ? collapseAll : expandAll} className="rounded-xl inline-flex items-center gap-1.5 border border-transparent bg-white h-[42px] px-3.5 text-sm font-medium text-neutral-700 hover:bg-neutral-50">
                 {allOpen ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
                 {allOpen ? "Свернуть всё" : "Развернуть всё"}
               </button>
             )}
             {activeTab === "purchases" && (
-            <button onClick={exportCsv} title={activeTab === "purchases" ? "Выгрузка партии в Excel (с фото)" : "Экспорт CSV"} className="rounded-xl inline-flex items-center justify-center border border-neutral-200 bg-white h-[42px] w-[42px] text-neutral-700 hover:bg-neutral-50">
+            <button onClick={exportCsv} title={activeTab === "purchases" ? "Выгрузка партии в Excel (с фото)" : "Экспорт CSV"} className="rounded-xl inline-flex items-center justify-center border border-transparent bg-white h-[42px] w-[42px] text-neutral-700 hover:bg-neutral-50">
               <Download size={16} />
             </button>
             )}
             {(activeTab === "tasks" || activeTab === "assortment" || activeTab === "duties") && (
-            <button onClick={() => openTrash(activeTab === "assortment" ? "products" : activeTab === "duties" ? "functions" : "jobs")} title="Корзина" className="relative rounded-xl inline-flex h-[42px] w-[42px] items-center justify-center border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50">
+            <button onClick={() => openTrash(activeTab === "assortment" ? "products" : activeTab === "duties" ? "functions" : "jobs")} title="Корзина" className="relative rounded-xl inline-flex h-[42px] w-[42px] items-center justify-center border border-transparent bg-white text-neutral-700 hover:bg-neutral-50">
               <Trash2 size={16} />
             </button>
             )}
-            <button onClick={() => { setSettingsTab("statuses"); setSettingsOpen(true); }} title="Настройки" className="rounded-xl inline-flex h-[42px] items-center gap-1.5 border-[0.5px] border-neutral-200 bg-white px-3.5 text-sm font-semibold text-[#636877] hover:bg-neutral-50">
+            <button onClick={() => { setSettingsTab("statuses"); setSettingsOpen(true); }} title="Настройки" className="rounded-xl inline-flex h-[42px] items-center gap-1.5 border-[0.5px] border-transparent bg-white px-3.5 text-sm font-semibold text-[#636877] hover:bg-neutral-50">
               <Settings2 size={15} /> Настройки
             </button>
             <ProjectSwitch project={project} onChange={switchProject} disabled={switchingProject || !loaded} />
         <div className="relative">
-          <button onClick={() => setProfileMenuOpen((v) => !v)} className="inline-flex h-[42px] items-center gap-2 rounded-xl border-[0.5px] border-neutral-200 bg-white pl-1.5 pr-3 hover:bg-neutral-50">
+          <button onClick={() => setProfileMenuOpen((v) => !v)} className="inline-flex h-[42px] items-center gap-2 rounded-xl border-[0.5px] border-transparent bg-white pl-1.5 pr-3 hover:bg-neutral-50">
             <PersonAvatar p={myProfile} size={28} />
             <span className="text-sm font-semibold text-[#636877]">{myProfile ? profileLabel(myProfile) : "Профиль"}</span>
             <ChevronDown size={13} className="text-neutral-400" />
@@ -7764,7 +7764,7 @@ function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, tas
   const searchingOps = fltType === "op" && !!fltSearch.trim();
 
   return (
-    <div className="flex flex-col rounded-2xl border-[0.5px] border-neutral-200 bg-white shadow-sm" style={{ maxHeight: `calc(${zvh(100)} - 128px)` }}>
+    <div className="flex flex-col rounded-2xl border-[0.5px] border-transparent bg-white" style={{ maxHeight: `calc(${zvh(100)} - 128px)` }}>
       <div className="ap-header tasks-toolbar mb-2 shrink-0 text-xs">
         <h2 className="mr-4 text-sm font-semibold text-[#1E2023]">Задачи</h2>
         <Segments label="Тип задачи" options={TASK_TYPE_META.map(({ key, label }) => [key, label])}
@@ -8585,8 +8585,8 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, selected
       {columns.map((col) => { const isStatusGroup = groupBy === "status"; const canCollapse = isStatusGroup || groupBy === "priority"; const collapsed = canCollapse && !!colsCollapsed[col.key]; const wideCol = wide && isStatusGroup && !collapsed; const columnId = `${boardId}-${col.key}`; return (
         <section key={col.key} aria-labelledby={columnId}
           {...dropHandlers(col)}
-          className={"flex shrink-0 flex-col rounded-2xl border p-2.5 transition " + (collapsed ? "w-auto self-start" : widePriority ? "w-[calc((100%-1.5rem)/3)] min-w-[19rem] self-start" : wideCol ? "w-[30rem]" : "w-72")}
-          style={{ border: `0.5px solid ${overCol === col.key ? "#fdba74" : "#CBCFD8"}`, background: overCol === col.key ? "#fff7ed" : "#F6F7F9" }}>
+          className={"tasks-column flex shrink-0 flex-col rounded-2xl p-2.5 transition " + (collapsed ? "w-auto self-start" : widePriority ? "w-[calc((100%-1.5rem)/3)] min-w-[19rem] self-start" : wideCol ? "w-[30rem]" : "w-72")}
+          data-drag-over={overCol === col.key || undefined}>
           <div className={"flex items-center gap-2 px-1 " + (collapsed ? "" : "mb-2")}>
             {canCollapse && <button type="button" aria-expanded={!collapsed} onClick={() => setColsCollapsed((o) => ({ ...o, [col.key]: !o[col.key] }))} title={collapsed ? "Раскрыть" : "Свернуть"} className="-ml-0.5 shrink-0 text-neutral-400 transition hover:text-neutral-700"><ChevronRight size={15} className={"transition " + (collapsed ? "" : "rotate-90")} /></button>}
             <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: col.color }} />
@@ -8618,7 +8618,7 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, selected
             </div>
           ))}
           {!collapsed && !isStatusGroup && (!widePriority || visibleStages.includes("done")) && (() => { const doneJobs = byCol[col.key].filter((j) => stageOf(j) === "done"); if (!widePriority && !doneJobs.length) return null; const open = !!doneOpen[col.key]; return (
-            <div {...(widePriority ? dropHandlers(col, "done") : {})} className={"mt-2 border-t border-neutral-200/70 pt-2 " + (overCol === `${col.key}:done` ? "bg-orange-50" : "")}>
+            <div {...(widePriority ? dropHandlers(col, "done") : {})} className={"tasks-done mt-2 pt-2 " + (overCol === `${col.key}:done` ? "bg-orange-50" : "")}>
               <button type="button" aria-expanded={open} onClick={() => setDoneOpen((o) => ({ ...o, [col.key]: !o[col.key] }))} className="flex w-full items-center gap-1.5 rounded-lg px-1.5 py-1 text-[11px] font-bold uppercase tracking-wide text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-600">
                 <ChevronRight size={13} className={"transition " + (open ? "rotate-90" : "")} />
                 {widePriority && <span className="h-1.5 w-1.5 shrink-0 rounded-sm" style={{ background: STAGES.done.color }} />}
