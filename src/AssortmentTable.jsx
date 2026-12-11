@@ -10792,7 +10792,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   // итого по дням (по показанным товарам)
   const W_F = showFund ? 80 : 0, W_L = 150, MIN_DAY_WIDTH = singleProduct ? 40 : 75, HEADER_H = 36;
   const otherColumnsMinWidth = W_F + W_L + dayList.length * MIN_DAY_WIDTH;
-  const W_P = singleProduct ? "clamp(190px, 19cqw, 300px)" : `clamp(250px, 100cqw - ${otherColumnsMinWidth}px, 290px)`;
+  const W_P = singleProduct ? "clamp(190px, 19cqw, 300px)" : `clamp(190px, 100cqw - ${otherColumnsMinWidth}px, 230px)`;
   const metricsLeft = showFund ? `calc(${W_P} + ${W_F}px)` : W_P;
   const minTableWidth = `calc(${W_P} + ${otherColumnsMinWidth}px)`;
   const stk = (left, w, bg, z = 3) => ({ position: "sticky", left, width: w, minWidth: w, maxWidth: w, background: bg, zIndex: z });
