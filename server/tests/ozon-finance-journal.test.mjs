@@ -8,9 +8,9 @@ import {fetchOzonBuyoutDay} from '../ozon-buyout-history.mjs';
 const rub = amount => ({amount:String(amount),currency:'RUB'});
 const first='2026-12-01', second='2026-12-02', today='2026-12-03';
 const finance=(id,day,cents,extra)=>({accrual_id:id,date:day,unit_number:'111-222-1',total_amount:rub(cents),...extra});
-const purchase=(id,day,sku,quantity,price,commission,posting='111-222-1')=>finance(id,day,price+commission,{
+const purchase=(id,day,sku,quantity,price,commission,posting='111-222-1',sellerPrice=price)=>finance(id,day,price+commission,{
   unit_number:posting,
-  posting:{products:[{sku,quantity,commission:{sale_amount:rub(price),sale_price:rub(price),
+  posting:{products:[{sku,quantity,commission:{sale_amount:rub(price),sale_price:rub(price),seller_price:rub(sellerPrice),
     sale_commission:rub(commission),coinvestment:rub(0),bonus:rub(0)}}]},
 });
 
@@ -44,9 +44,9 @@ test('Журнал сверяет сальдо с Ozon, сохраняет се�
         [day,JSON.stringify({accountId:'738786',source:'/v1/finance/accrual/by-day',accruals})]);
       await buyoutDay(day);
     };
-    await dayData(first,[purchase(1,first,22,2,5000,-1000),finance(2,first,-60,{non_item_fee:{type_id:41}}),
+    await dayData(first,[purchase(1,first,22,2,5000,-1000,undefined,6500),finance(2,first,-60,{non_item_fee:{type_id:41}}),
       finance(3,first,-100,{non_item_fee:{type_id:12}})]);
-    await dayData(second,[purchase(4,second,22,1,-2500,500),purchase(5,second,33,1,700,-200,'111-222-2')]);
+    await dayData(second,[purchase(4,second,22,1,-2500,500,undefined,-3250),purchase(5,second,33,1,700,-200,'111-222-2')]);
     const original=await loadOzonFinanceJournal(db,'droprise',first,first,{today});
     assert.equal(original.rows.reduce((sum,row)=>sum+row.cents,0),384000);
     assert.equal(original.rows.find(row=>row.scope==='pending').cents,-500);
@@ -66,12 +66,15 @@ test('Журнал сверяет сальдо с Ozon, сохраняет се�
     assert.equal(returned.metrics.all.missingCost,1);
     assert.equal(returned.metrics.all.accrualsCents,-200000);
     assert.equal(returned.metrics.all.excludedAccrualsCents,50000);
+    assert.equal(returned.metrics.all.margin,null);
 
     const joint=await loadOzonFinanceJournal(db,'droprise',first,second,{today});
     assert.equal(joint.metrics.all.profitCents,64000);
     assert.equal(joint.metrics.all.costCents,100000);
     assert.equal(joint.metrics.all.roi,64);
-    assert.equal(joint.metrics.all.margin,25.6);
+    assert.equal(joint.metrics.all.beforeSppCents,325000);
+    assert.equal(joint.metrics.all.margin,64000/325000*100);
+    assert.equal(joint.products.find(row=>row.code==='05532').metrics.beforeSppCents,325000);
     assert.equal(joint.costParts.find(row=>row.sku==='33').included,false);
     assert.equal(joint.costParts.find(row=>row.sku==='33').costStatus,'no-cost-snapshot');
     assert.equal(joint.costParts.find(row=>row.sku==='33').exclusion,'missing-operation-cost');
@@ -106,7 +109,7 @@ test('Журнал сверяет сальдо с Ozon, сохраняет се�
 
     const buyoutPosting='112-334-1';
     const buyoutResponse=(amount,quantity,number=buyoutPosting)=>({products:[{
-      posting_number:number,sku:22,offer_id:'05532_blue',name:'Наушники',quantity,amount,
+      posting_number:number,sku:22,offer_id:'05532_blue',name:'Наушники',quantity,amount,seller_price_per_instance:4500,
     }]});
     const loadBuyout=(day,report)=>fetchOzonBuyoutDay({clientId:'738786',apiKey:'fixture'},day,async(url,request)=>{
       assert.equal(new URL(url).pathname,'/v1/finance/products/buyout');
@@ -120,9 +123,20 @@ test('Журнал сверяет сальдо с Ozon, сохраняет се�
     assert.equal(bought.rows.reduce((sum,row)=>sum+row.cents,0),834000);
     assert.equal(bought.rows.find(row=>row.kind==='buyout').units,2);
     assert.equal(bought.metrics.all.profitCents,198000);
+    assert.equal(bought.metrics.all.beforeSppCents,1550000);
+    assert.equal(bought.metrics.all.margin,198000/1550000*100);
     const refunded=await loadOzonFinanceJournal(db,'droprise',second,second,{today});
     assert.equal(refunded.rows.find(row=>row.kind==='buyoutReturn').cents,-225000);
     assert.equal(refunded.costParts.find(row=>row.posting===buyoutPosting).costCents,-180000);
+    assert.equal(refunded.metrics.all.beforeSppCents,-775000);
+
+    const [legacyBuyout]=await loadBuyout(first,buyoutResponse(4500,2));
+    delete legacyBuyout.beforeSppCents;
+    await buyoutDay(first,[legacyBuyout]);
+    const legacy=await loadOzonFinanceJournal(db,'droprise',first,first,{today});
+    assert.equal(legacy.metrics.all.profitCents,198000);
+    assert.equal(legacy.metrics.all.margin,null);
+    assert.equal(legacy.metrics.all.missingBeforeSpp,true);
 
     await buyoutDay(first,await loadBuyout(first,buyoutResponse(5000,2,'111-222-1')));
     const overlap=await loadOzonFinanceJournal(db,'droprise',first,first,{today});

@@ -1,7 +1,7 @@
 import accrualTypes from './ozon-accrual-types.json' with {type:'json'};
 import {historyDay} from './history-policy.mjs';
 import {moneyCents} from './logistics-history.mjs';
-import {forEachOzonItemAccrual,loadOzonFinancePilot,ozonAccountAccrualTypes,OZON_MOSKVIN} from './ozon-finance-summary.mjs';
+import {forEachOzonItemAccrual,loadOzonFinancePilot,ozonAccountAccrualTypes,ozonSellerTotalCents,OZON_MOSKVIN} from './ozon-finance-summary.mjs';
 import {catalogueIndex,FINANCE_SOURCE,loadOzonAdvertisingByDay,postingProducts} from './ozon-rnp-accruals.mjs';
 import {ozonIncomeTax,ozonIncomeTaxSettings,salesWithCoinvestment} from './ozon-rnp-tax.mjs';
 import {loadOzonTaxSettings} from './tax-settings.mjs';
@@ -65,6 +65,7 @@ export function liveJournalDay(snapshot, links, adverts, postings) {
       if (sale) {
         const units = Number(quantity);
         sales.push({day,code:code ?? null,sku,ref,posting,cents:amount,
+          beforeSppCents:ozonSellerTotalCents(commission.seller_price,amount),
           units:Number.isSafeInteger(units)&&units>0?units:null,taxBase:salesWithCoinvestment(commission,amount)});
       }
     }
@@ -94,6 +95,7 @@ function archiveJournalDay(pilot,daily,products,account,pending) {
     }
     if (item.sold || item.returned) {
       sales.push({day,code,cents:Object.values(item.lines.realization ?? {}).reduce((sum,cents)=>sum+cents,0),
+        beforeSppCents:item.beforeSppCents,
         taxBase:item.salesWithCoinvestmentCents, costCents:item.costCents, archive:true,
         costStatus:item.costCents==null?'no-cost-snapshot':'archive',approximate:false,sold:item.sold,returned:item.returned});
     }
@@ -132,7 +134,7 @@ function addMarketplaceBuyouts(day,entries,links,productNames) {
       kind:returned?'buyoutReturn':'buyout',title:returned?'Возвраты после выкупа':'Выкупы маркетплейсом',
       source:'Ozon · отчёт по выкупам',code,sku,posting,units,cents});
     day.sales.push({day:day.day,ref:`buyout:${posting}`,kind:returned?'buyoutReturn':'buyout',
-      posting,code,sku,units,cents,taxBase:cents});
+      posting,code,sku,units,cents,taxBase:cents,beforeSppCents:entry.beforeSppCents});
   }
   return overlap;
 }
@@ -150,18 +152,20 @@ function economics(rows,complete,approximate,hasDays) {
   const costCents = hasCalculation ? total(included,'costCents') : null;
   const taxCents = hasCalculation ? total(included,'taxCents') : null;
   const profitCents = hasCalculation ? accrualsCents-costCents-taxCents : null;
-  const revenueCents = total(included,'revenueCents');
+  const missingBeforeSpp = included.some(entry=>entry.beforeSppCents===null);
+  const beforeSppCents = hasCalculation&&!missingBeforeSpp ? total(included,'beforeSppCents') : null;
   return {profitCents,accrualsCents,excludedAccrualsCents,costCents,taxCents,missingCost,missingTax,
+    beforeSppCents,missingBeforeSpp,
     approximate,partial:!complete||included.length!==rows.length,
     roi:profitCents!=null&&costCents>0 ? profitCents/costCents*100 : null,
-    margin:profitCents!=null&&revenueCents>0 ? profitCents/revenueCents*100 : null};
+    margin:profitCents!=null&&beforeSppCents>0 ? profitCents/beforeSppCents*100 : null};
 }
 
 function taxGroups(rows,sales,rates) {
   const groups = new Map();
   function group(code,scope) {
     const key=code?'item:'+code:scope;
-    if (!groups.has(key)) groups.set(key,{code,costCents:0,taxCents:0,revenueCents:0,accrualsCents:0,lines:{realization:{},compensation:{}},hasTax:false});
+    if (!groups.has(key)) groups.set(key,{code,costCents:0,taxCents:0,beforeSppCents:0,accrualsCents:0,lines:{realization:{},compensation:{}},hasTax:false});
     return groups.get(key);
   }
   for (const row of rows) {
@@ -172,13 +176,14 @@ function taxGroups(rows,sales,rates) {
     const kind = row.kind==='compensation'?'compensation':'realization';
     if (kind==='compensation' && row.scope==='pending') continue;
     entry.lines[kind].amount = (entry.lines[kind].amount ?? 0)+row.cents;
-    if (kind==='realization') entry.revenueCents+=row.cents;
-    else entry.hasTax=true;
+    if (kind==='compensation') entry.hasTax=true;
   }
   for (const sale of sales) {
     const entry = group(sale.code,sale.code?'item':'pending');
     entry.hasTax = true;
     entry.costCents = entry.costCents==null||!Number.isSafeInteger(sale.costCents) ? null : entry.costCents+sale.costCents;
+    entry.beforeSppCents = entry.beforeSppCents===null||!Number.isSafeInteger(sale.beforeSppCents) ? null :
+      entry.beforeSppCents+sale.beforeSppCents;
     entry.salesWithCoinvestmentCents = entry.salesWithCoinvestmentCents===null||!Number.isSafeInteger(sale.taxBase) ? null :
       (entry.salesWithCoinvestmentCents ?? 0)+sale.taxBase;
   }

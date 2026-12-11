@@ -51,7 +51,9 @@ function Efficiency({metric,scope,missingDays,coverage}) {
     [metric.partial?"ЧП по учтённым операциям":"ЧП",money(metric.profitCents,true),metric.profitCents,
       "Начисления за вычетом себестоимости и налога"],
     ["ROI",metric.roi==null?"—":percent.format(metric.roi)+" %",metric.roi,"Чистая прибыль / себестоимость с учётом возвратов"],
-    ["Маржинальность",metric.margin==null?"—":percent.format(metric.margin)+" %",metric.margin,"Чистая прибыль / реализация с учётом возвратов"],
+    ["Маржинальность",metric.margin==null?"—":percent.format(metric.margin)+" %",metric.margin,
+      metric.missingBeforeSpp?"Для части учтённых операций Ozon не передал цену до СПП":
+        `Чистая прибыль / продажи и выкупы по цене до СПП за вычетом возвратов${metric.beforeSppCents>0?` (${money(metric.beforeSppCents)})`:""}`],
   ];
   const notices=[
     missingDays.length>0&&`В сводке отсутствуют начисления за ${missingDays.map(shortDay).join(", ")}.`,

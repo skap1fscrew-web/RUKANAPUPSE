@@ -2,6 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import {historyDay} from './history-policy.mjs';
 import {fetchOzonFinanceSource,moneyCents} from './logistics-history.mjs';
+import {ozonSellerTotalCents} from './ozon-finance-summary.mjs';
 
 const source = '/v1/finance/products/buyout';
 const settings = {droprise:'droprise_settings',melori:'settings'};
@@ -17,7 +18,8 @@ export async function fetchOzonBuyoutDay(config,day,fetcher=fetch) {
     const cents = moneyCents({amount:row.amount,currency:'RUB'});
     if (!posting || !/^\d+$/.test(sku) || !Number.isSafeInteger(row.quantity) || units < 1 ||
         (row.quantity < 0 && cents > 0)) throw new Error('BUYOUT_ENTRY');
-    return {posting,sku,offer:String(row.offer_id ?? '').trim(),name:String(row.name ?? ''),units,cents};
+    const beforeSppCents = ozonSellerTotalCents({amount:row.seller_price_per_instance,currency:'RUB'},cents,units);
+    return {posting,sku,offer:String(row.offer_id ?? '').trim(),name:String(row.name ?? ''),units,cents,beforeSppCents};
   }).filter(row=>row.cents !== 0);
 }
 
@@ -54,7 +56,9 @@ async function syncProject(connection,project,today,retryAt,signal,logger) {
     where history.day >= '2025-01-01'::date and history.day < $3::date
       and not (history.day=any($4::date[]))
       and (saved.fetched_at is null or (history.day >= $3::date-14
-        and (saved.fetched_at at time zone 'Europe/Moscow')::date < $3::date))
+        and (saved.fetched_at at time zone 'Europe/Moscow')::date < $3::date)
+        or exists (select 1 from jsonb_array_elements(saved.entries) as entry(value)
+          where not (entry.value ? 'beforeSppCents')))
     order by history.day desc
     limit 100
   `,[project,accountId,today,postponed]);

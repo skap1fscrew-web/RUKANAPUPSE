@@ -1,5 +1,5 @@
 import {fetchOzonAccrualDay,fetchOzonFinanceSource,moneyCents} from './logistics-history.mjs';
-import {loadOzonFinancePilot,OZON_MOSKVIN,validOzonFinanceRange} from './ozon-finance-summary.mjs';
+import {loadOzonFinancePilot,ozonSellerTotalCents,OZON_MOSKVIN,validOzonFinanceRange} from './ozon-finance-summary.mjs';
 import {salesWithCoinvestment} from './ozon-rnp-tax.mjs';
 
 function skuCodes(products) {
@@ -34,7 +34,9 @@ function daySales(accruals,daily,links,requireFinanceTotals) {
       const units = Number(product.quantity);
       const withCoinvestment = salesWithCoinvestment(commission,cents);
       if (!code || !Number.isSafeInteger(units) || units < 1 || withCoinvestment == null) throw new Error('UNVERIFIED_SALE');
-      const item = sales.get(code) ?? {sold:0,returned:0,netCents:0,salesCents:0,salesWithCoinvestmentCents:0};
+      const item = sales.get(code) ?? {sold:0,returned:0,netCents:0,salesCents:0,salesWithCoinvestmentCents:0,beforeSppCents:0};
+      const sellerCents = ozonSellerTotalCents(commission.seller_price,cents);
+      item.beforeSppCents = item.beforeSppCents===null||sellerCents===null ? null : item.beforeSppCents+sellerCents;
       if (cents > 0) {
         item.sold += units;
         item.salesCents += cents;
@@ -86,6 +88,7 @@ export async function enrichOzonOctoberSales(pilot,catalogue,fetchDay,fetchMissi
       changes.set(saved,{
         ...(row.sold > 0 ? {salesCents:row.salesCents} : {}),
         salesWithCoinvestmentCents:row.salesWithCoinvestmentCents,
+        beforeSppCents:row.beforeSppCents ?? saved.beforeSppCents ?? null,
       });
     }
   }
@@ -97,7 +100,8 @@ export async function enrichOzonOctoberSales(pilot,catalogue,fetchDay,fetchMissi
 
 function needsSales(record) {
   return (record.sold > 0 && record.salesCents == null) ||
-    ((record.sold > 0 || record.returned > 0) && record.salesWithCoinvestmentCents == null);
+    ((record.sold > 0 || record.returned > 0) &&
+      (record.salesWithCoinvestmentCents == null || !Object.hasOwn(record,'beforeSppCents')));
 }
 
 async function backfill(pool,fetcher,logger) {

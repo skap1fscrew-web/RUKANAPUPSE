@@ -17,6 +17,16 @@ const number = value => {
 const feeGroup = type => LOGISTICS_TYPES.has(type) ? 'logistics' : skuFees.get(type) || 'other';
 const sum = (items, select) => items.reduce((total, item) => total + select(item), 0);
 
+export function ozonSellerTotalCents(price, saleCents, units = 1) {
+  try {
+    const cents = Math.abs(moneyCents(price)) * units;
+    return Number.isSafeInteger(cents) && cents > 0 ? Math.sign(saleCents) * cents : null;
+  } catch (error) {
+    if (!String(error.message).startsWith('LOGISTICS_')) throw error;
+    return null;
+  }
+}
+
 export function forEachOzonItemAccrual(row, typeNames, add) {
   let total = 0;
   const record = (product, kind, title, amount, saleCommission) => {
@@ -121,6 +131,10 @@ export function buildOzonFinancePilot({accrualDays, types, catalog, orders, clic
       daily.transactions++;
       let actual = forEachOzonItemAccrual(row, typeNames, (sku, kind, title, cents, quantity, commission) => {
         const target = addProduct(day, sku, kind, title, cents);
+        if (commission && cents !== 0 && target.beforeSppCents !== null) {
+          const value = ozonSellerTotalCents(commission.seller_price,cents);
+          target.beforeSppCents = value == null ? null : (target.beforeSppCents ?? 0) + value;
+        }
         if (commission && cents !== 0 && target.salesWithCoinvestmentCents !== null) {
           const value = salesWithCoinvestment(commission,cents);
           target.salesWithCoinvestmentCents = value == null ? null : (target.salesWithCoinvestmentCents ?? 0) + value;

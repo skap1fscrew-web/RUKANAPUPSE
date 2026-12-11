@@ -15,18 +15,19 @@ const previous = {
 const row = (id,sku,quantity,amount,price,co,bonus) => ({
   accrual_id:id,date:day,total_amount:rub(amount),
   posting:{products:[{sku,quantity,commission:{
+    seller_price:rub(quantity===2?16000:-8000),
     sale_amount:rub(amount),sale_price:rub(price),coinvestment:rub(co),bonus:rub(bonus),
   }}]},
 });
 const source = [row('1',22,2,15000,7000,100,7900),row('2',11,1,-7500,-4200,-40,-3260)];
 
-test('Октябрь дополняется суммами продаж и соинвеста, существующие начисления сохраняются', async () => {
+test('Октябрь дополняется суммами продаж, соинвеста и цен до СПП', async () => {
   const updated = await enrichOzonOctoberSales(previous,catalogue,async key=>{
     assert.equal(key,day);
     return source;
   });
   assert.deepEqual(updated,{...previous,products:[{
-    ...previous.products[0],salesCents:1500000,salesWithCoinvestmentCents:286000,
+    ...previous.products[0],salesCents:1500000,salesWithCoinvestmentCents:286000,beforeSppCents:800000,
   }]});
   assert.deepEqual(await enrichOzonOctoberSales(updated,catalogue,async()=>source),updated);
   const recovered = await enrichOzonOctoberSales(previous,[{offer_id:'05532',sku:22}],async()=>source,async missing=>{
