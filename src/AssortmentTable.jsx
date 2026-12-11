@@ -8610,7 +8610,7 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, selected
   }
   const [doneOpen, setDoneOpen] = useState({});
   const jobCard = (j) => { const prod = prodById[j.productId]; const jtags = (Array.isArray(j.tags) ? j.tags : []).map((id) => tagById[id]).filter(Boolean); const cl = Array.isArray(j.checklist) ? j.checklist : []; const cdone = cl.filter((c) => c.done).length; const open_ = !j.done && stageOf(j) !== "done" && !!j.date; const over = open_ && j.date < todayStr; const tdy = open_ && j.date === todayStr; const bright = over || tdy;  const overDays = over ? Math.round((new Date(todayStr) - new Date(j.date)) / 86400000) : 0; const tone = over ? { bg: "#EA2A5D", bd: "#EA2A5D" } : tdy ? { bg: "#FF6633", bd: "#FF6633" } : j.priority === "high" ? { bg: "#fef2f2", bd: "#fca5a5" } : j.priority === "med" ? { bg: "#fffbeb", bd: "#fcd34d" } : { bg: PRIORITIES.low.bg, bd: "#CBCFD8" }; return (
-    <div key={j.id} draggable onDragStart={() => { dragRef.current = j.id; }} onDragEnd={finishDrag} onClick={() => onOpen(j)} className="cursor-pointer rounded-xl p-2.5 transition hover:shadow-sm" style={{ background: tone.bg, border: `${!bright && j.priority !== "high" && j.priority !== "med" ? "0.5px" : "1px"} solid ${tone.bd}` }}>
+    <div key={j.id} draggable onDragStart={() => { dragRef.current = j.id; }} onDragEnd={finishDrag} onClick={() => onOpen(j)} className="cursor-pointer rounded-xl p-2.5 transition hover:shadow-sm" style={{ background: tone.bg, border: `${!bright && j.priority !== "high" && j.priority !== "med" ? "0.5px" : "1px"} solid ${groupBy === "priority" ? "transparent" : tone.bd}` }}>
       <div className={"mb-2 min-w-0 [overflow-wrap:anywhere] text-sm font-semibold leading-snug " + (j.done ? "text-neutral-400 line-through" : bright ? "text-white" : "text-neutral-800")}>{(markIcon(j.mark) ? markIcon(j.mark) + " " : "") + (stripProdSuffix(j.title, prod && prod.name) || "Без названия")}</div>
       <div className={"grid h-[22px] grid-cols-[1fr_auto_1fr] items-center gap-1.5" + (bright ? " [&_svg]:stroke-white [&_svg]:opacity-90" : "")}>
         <div className="flex min-w-0 items-center gap-1.5 justify-self-start">
@@ -8632,6 +8632,7 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, selected
       {columns.map((col) => { const isStatusGroup = groupBy === "status"; const canCollapse = isStatusGroup || groupBy === "priority"; const collapsed = canCollapse && !!colsCollapsed[col.key]; const wideCol = wide && isStatusGroup && !collapsed; const columnId = `${boardId}-${col.key}`; return (
         <section key={col.key} aria-labelledby={columnId}
           {...dropHandlers(col)}
+          data-group={groupBy}
           className={"tasks-column flex shrink-0 flex-col rounded-2xl p-2.5 transition " + (collapsed ? "w-auto self-start" : widePriority ? "w-[calc((100%-1.5rem)/3)] min-w-[19rem] self-start" : wideCol ? "w-[30rem]" : "w-72")}
           data-drag-over={overCol === col.key || undefined}>
           <div className={"flex items-center gap-2 px-1 " + (collapsed ? "" : "mb-2")}>
