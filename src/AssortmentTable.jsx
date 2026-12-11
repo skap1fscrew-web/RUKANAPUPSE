@@ -7702,6 +7702,18 @@ function DaySummary({ project, myId, jobs = [], opTypes = [], opDone = {}, peopl
   );
 }
 
+function TaskToolbarButton({ icon: Icon, label, title = label, active, onClick, expanded }) {
+  return (
+    <button type="button" title={title} aria-label={label} onClick={onClick}
+      aria-pressed={expanded === undefined ? active : undefined} aria-expanded={expanded}
+      className={"inline-flex h-[28.8px] min-w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] text-xs font-semibold transition-colors " +
+        (active ? "bg-[#1E2023] px-2.5 text-white" : "text-[#636879] hover:text-[#1E2023]")}>
+      <Icon size={16} aria-hidden="true" />
+      {active && label}
+    </button>
+  );
+}
+
 function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, taskTags = [], people = [], myId = null, onUpdateJob, products, batches = [], opTypes, opDone, onToggleDone, onEditOp, onAddJob, onOpen, onOpenBatch }) {
   const now = new Date();
   const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() });
@@ -7766,21 +7778,22 @@ function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, tas
     <div className="flex flex-col rounded-2xl border-[0.5px] border-transparent bg-white" style={{ maxHeight: `calc(${zvh(100)} - 128px)` }}>
       <div className="tasks-toolbar flex shrink-0 flex-wrap items-center gap-2 px-4 py-3 text-xs">
         <h2 className="mr-4 text-sm font-semibold text-[#1E2023]">ЗАДАЧИ</h2>
-        <div className="inline-flex h-[28.8px] items-stretch rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]" title="Быстрый фильтр по типу задачи">
-          {TASK_TYPE_META.map(({ key, label, Icon }) => { const on = fltType === key && !focusMode; return (
-            <button key={key} title={label} onClick={() => { setFocusMode(false); setFltType(key); }} className="flex h-[25.2px] w-8 items-center justify-center rounded-md transition" style={on ? { background: "#fff", color: "#636877", boxShadow: "0 1px 2px rgba(0,0,0,.08)" } : { color: "#636877" }}><Icon size={15} /></button>
-          ); })}
+        <div className="inline-flex items-center gap-0.5" role="group" aria-label="Тип задач">
+          {TASK_TYPE_META.map(({ key, label, toolbarLabel, Icon }) => (
+            <TaskToolbarButton key={key} icon={Icon} title={label} label={toolbarLabel}
+              active={!focusMode && fltType === key} onClick={() => { setFocusMode(false); setFltType(key); }} />
+          ))}
         </div>
-        {!focusMode && <div className="inline-flex h-[28.8px] items-stretch rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">
+        {!focusMode && <div className="inline-flex items-center gap-0.5 border-l border-[#E2E5EB] pl-2" role="group" aria-label="Вид задач">
           {viewOptions.map(([id, Icon, title]) => (
-              <button key={id} onClick={() => setView(id)} title={title} className={"flex h-[25.2px] w-8 items-center justify-center rounded-md transition " + (view === id ? "bg-white text-[#636877] shadow-sm" : "text-[#636877]")}><Icon size={16} /></button>
+            <TaskToolbarButton key={id} icon={Icon} label={title} active={view === id} onClick={() => setView(id)} />
           ))}
         </div>}
-        <div className="inline-flex h-[28.8px] items-stretch rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">
-          <button onClick={() => setFocusMode((value) => !value)} title="Фокус — повестка на сегодня" aria-pressed={focusMode} className={"inline-flex h-[25.2px] items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition " + (focusMode ? "bg-white text-[#636877] shadow-sm" : "text-[#636877]")}><Target size={15}  />Фокус</button>
-        </div>
-        <div className="inline-flex h-[28.8px] items-stretch rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">
-          <button onClick={() => setReportsOpen((value) => !value)} title="Итоги — отчёт по выполненным задачам" aria-label="Итоги" aria-expanded={reportsOpen} className={"inline-flex h-[25.2px] items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition " + (reportsOpen ? "bg-white text-[#636877] shadow-sm" : "text-[#636877]")}><ClipboardCheck size={15}  />Итоги</button>
+        <div className="inline-flex items-center gap-0.5 border-l border-[#E2E5EB] pl-2" role="group" aria-label="Фокус и итоги">
+          <TaskToolbarButton icon={Target} label="Фокус" title="Фокус — повестка на сегодня"
+            active={focusMode} onClick={() => setFocusMode(value => !value)} />
+          <TaskToolbarButton icon={ClipboardCheck} label="Итоги" title="Итоги — отчёт по выполненным задачам"
+            active={reportsOpen} expanded={reportsOpen} onClick={() => setReportsOpen(value => !value)} />
         </div>
         {reportsOpen && <DaySummary project={project} myId={myId} jobs={jobs} opTypes={opTypes} opDone={opDone} people={people} products={products} batches={batches} onClose={() => setReportsOpen(false)} />}
         {!focusMode && <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -9198,9 +9211,9 @@ function GanttBoard({ searchingOps, onPrevM, onNextM, jobs, products, batches = 
 }
 
 const TASK_TYPE_META = [
-  { key: "op", label: "Операционная", short: "Операц.", Icon: Repeat, tint: "#6366f1", bg: "#eef2ff", hint: "раздел «Операционные»" },
-  { key: "project", label: "Проектная", short: "Проектная", Icon: FileText, tint: "#7c3aed", bg: "#f5f3ff", hint: "раздел «Проектные»" },
-  { key: "product", label: "Товар", short: "Товар", Icon: Box, tint: "#ea580c", bg: "#fff7ed", hint: "раздел «Задачи по товарам»" },
+  { key: "op", toolbarLabel: "Операционные", label: "Операционная", short: "Операц.", Icon: Repeat, tint: "#6366f1", bg: "#eef2ff", hint: "раздел «Операционные»" },
+  { key: "project", toolbarLabel: "Проектные", label: "Проектная", short: "Проектная", Icon: FileText, tint: "#7c3aed", bg: "#f5f3ff", hint: "раздел «Проектные»" },
+  { key: "product", toolbarLabel: "По товарам", label: "Товар", short: "Товар", Icon: Box, tint: "#ea580c", bg: "#fff7ed", hint: "раздел «Задачи по товарам»" },
 ];
 // ===== Материалы задачи: таблицы с «/»-панелью (как в Notion) =====
 const TT_STATUSES = [
