@@ -10895,7 +10895,13 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
               {list.map((p, index) => {
                 const dividerClass = index < list.length - 1 ? "rnp-product-divider" : undefined;
                 const category = abcCategory(abcSettings[rnpAbcKey(marketplace, p.id)]);
-                const b = rnpBudget(p, ozAd); const pct = b.allocated > 0 ? Math.min(100, Math.round(b.spent / b.allocated * 100)) : 0; const bar = pct < 70 ? "#16a34a" : pct < 95 ? "#f59e0b" : "#dc2626";
+                const b = rnpBudget(p, ozAd);
+                const pct = b.allocated > 0 ? Math.min(100, Math.round(b.spent / b.allocated * 100)) : 0;
+                const bar = pct < 70 ? "#5CF7B2" : pct < 95 ? "#f59e0b" : "#dc2626";
+                const balanceColor = b.allocated > 0 && !b.fund?.upcoming ? (pct < 70 ? "#007B55" : bar) : "#636877";
+                const fundTitle = b.fund
+                  ? "Фонд партии " + b.fund.batchName + ". Затрачено " + rub(b.spent) + " ₽ из " + rub(b.allocated) + " ₽"
+                  : "Остаток фонда. Затрачено " + rub(b.spent) + " ₽" + (b.allocated > 0 ? " из " + rub(b.allocated) + " ₽ (" + pct + "%)" : "");
                 const metricRows = productMetricRows(p.id);
                 const trs = metricRows.length ? metricRows : [{task:null}];
                 return trs.map(({task:t, groupStart, detail, toggle, expanded}, ti) => (
@@ -10938,21 +10944,21 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                           </div>
                         </td>
                         <td rowSpan={trs.length} className={dividerClass} style={{ ...stk(W_P, W_F, "#fff", 2), display: showFund ? undefined : "none", borderBottom: "1px solid #E0E3EA", borderRight: "1px solid #E0E3EA", verticalAlign: "middle", padding: "0 6px" }}>
-                          <div className="relative flex flex-col leading-[1.15]">
-                            {b.fund ? (
-                              <>
-                                <b className="text-[14px] font-extrabold" style={{ color: b.fund.upcoming ? "#a3a3a3" : (b.allocated > 0 ? bar : "#a3a3a3") }} title={"Фонд партии " + b.fund.batchName + ". Затрачено " + rub(b.spent) + " ₽ из " + rub(b.allocated) + " ₽"}>{b.allocated > 0 ? rub(b.ostatok) : "—"}</b>
-                                <span className="text-[9.5px] font-semibold text-neutral-400">из {rub(b.allocated)}</span>
-                              </>
-                            ) : (
-                              <>
-                                <b className="text-[14px] font-extrabold" style={{ color: b.allocated > 0 ? bar : "#a3a3a3" }} title={"Остаток фонда. Затрачено " + rub(b.spent) + " ₽" + (b.allocated > 0 ? " из " + rub(b.allocated) + " ₽ (" + pct + "%)" : "")}>{b.allocated > 0 ? rub(b.ostatok) : "—"}</b>
-                                <span className="flex items-baseline gap-0.5 text-[9.5px] font-semibold text-neutral-400">из <input value={(p.rnp.budget && p.rnp.budget.allocated) ?? ""} onChange={(e) => onSetBudget && onSetBudget(p.id, e.target.value)} inputMode="decimal" placeholder="0" title="Фонд маркетинга, ₽ — вручную" className="w-[52px] rounded border border-transparent bg-transparent px-0.5 text-[9.5px] font-semibold text-neutral-500 placeholder:text-neutral-300 hover:border-neutral-200 focus:border-neutral-300 focus:text-neutral-800 focus:outline-none focus:ring-2 focus:ring-orange-200" /></span>
-                              </>
+                          <div className="flex flex-col gap-0.5 leading-[1.15] tabular-nums">
+                            <b className="break-words text-[16px] font-semibold" style={{color:balanceColor}} title={fundTitle}>{b.allocated > 0 ? rub(b.ostatok) : "—"}</b>
+                            {b.fund ? <span className="break-words text-[11px] text-[#636877]">из {rub(b.allocated)}</span> : (
+                              <label className="flex items-baseline gap-0.5 text-[11px] text-[#636877]">
+                                из <input value={p.rnp?.budget?.allocated ?? ""} onChange={(e) => onSetBudget && onSetBudget(p.id, e.target.value)} inputMode="decimal" placeholder="0" title="Фонд маркетинга, ₽ — вручную" className="w-[52px] rounded border border-transparent bg-transparent px-0.5 text-[#636877] placeholder:text-neutral-400 hover:border-neutral-200 focus:border-neutral-300 focus:text-neutral-800 focus:outline-none focus:ring-2 focus:ring-orange-200" />
+                              </label>
                             )}
                           </div>
-                          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-neutral-100"><i className="block h-full" style={{ width: Math.max(pct, b.spent > 0 ? 3 : 0) + "%", background: bar }} /></div>
-                          {b.fund ? <div className="mt-0.5 flex items-center justify-between text-[9.5px] font-extrabold text-neutral-400"><span>{b.fund.upcoming ? "старт " : "с "}{dm(b.fund.start)}</span><button onClick={(e) => openFund(e, p.id)} title="Выбрать фонд и дату старта" className="flex h-[18px] w-[18px] items-center justify-center rounded-[5px] text-neutral-400 hover:text-neutral-800"><Settings2 size={14} /></button></div> : <button onClick={(e) => openFund(e, p.id)} title="Выбрать фонд из закупки и дату старта" className="mt-1 rounded-lg border border-dashed border-neutral-300 px-1.5 text-[9.5px] font-bold leading-[15px] text-neutral-400 hover:border-orange-300 hover:text-orange-600">+ фонд</button>}
+                          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-[#E8ECF1]"><i className="block h-full rounded-full" style={{ width: Math.max(pct, b.spent > 0 ? 3 : 0) + "%", background: bar }} /></div>
+                          {b.fund ? (
+                            <div className="mt-0.5 flex items-center justify-between text-[11px] text-[#636877]">
+                              <span>{b.fund.upcoming ? "старт " : "с "}{dm(b.fund.start)}</span>
+                              <button type="button" onClick={(e) => openFund(e, p.id)} title="Выбрать фонд и дату старта" className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] text-[#636877] hover:bg-[#EDF0F4] hover:text-[#1E2023]"><Settings2 size={11} /></button>
+                            </div>
+                          ) : <button onClick={(e) => openFund(e, p.id)} title="Выбрать фонд из закупки и дату старта" className="mt-1 rounded-lg border border-dashed border-neutral-300 px-1.5 text-[9.5px] font-bold leading-[15px] text-neutral-400 hover:border-orange-300 hover:text-orange-600">+ фонд</button>}
                         </td>
                       </>
                     )}
