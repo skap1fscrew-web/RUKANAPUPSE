@@ -124,7 +124,7 @@ function ProductPicker({products,byCode,query,onQuery,selected,onSelect}) {
           :<span className="grid h-[43px] w-8 shrink-0 place-items-center rounded-md bg-[#F4F5F7] text-[#626879]"><ImageIcon size={16} aria-hidden="true"/></span>)}
         <span className="min-w-0 break-words text-xs">
           {row.code&&<span className="block text-[11px] font-semibold text-[#626879]">{row.code}</span>}
-          {row.name&&<span className={row.code?"font-semibold":undefined}>{row.name}</span>}
+          {row.name&&<span className={row.code?"line-clamp-2 font-semibold":undefined} title={row.code?row.name:undefined}>{row.name}</span>}
         </span>
       </button>)}
       {!matching.length&&<p className={`${subtle} px-2 py-2`}>Товары не найдены</p>}
