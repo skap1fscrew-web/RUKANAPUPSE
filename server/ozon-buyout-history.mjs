@@ -32,11 +32,12 @@ export async function loadOzonBuyoutDays(pool,project,accountId,from,to) {
   return new Map(result.rows.map(row=>[row.day,row.entries]));
 }
 
-async function syncProject(connection,project,today,signal,logger) {
+async function syncProject(connection,project,today,retryAt,signal,logger) {
   const table = settings[project];
   const config = (await connection.query(`select value from ${table} where key='ozCfg'`)).rows[0]?.value;
   if (!config?.clientId || !config.apiKey) return;
   const accountId = String(config.clientId);
+  const postponed = [...retryAt].filter(([,at])=>at>Date.now()).map(([day])=>day);
   const {rows:dates} = await connection.query(`
     with history as (
       select accrual_day as day from app_private.ozon_logistics_days
@@ -51,11 +52,12 @@ async function syncProject(connection,project,today,signal,logger) {
     left join app_private.ozon_buyout_days saved
       on saved.project=$1 and saved.account_id=$2 and saved.operation_day=history.day
     where history.day >= '2025-01-01'::date and history.day < $3::date
+      and not (history.day=any($4::date[]))
       and (saved.fetched_at is null or (history.day >= $3::date-14
         and (saved.fetched_at at time zone 'Europe/Moscow')::date < $3::date))
     order by history.day desc
     limit 100
-  `,[project,accountId,today]);
+  `,[project,accountId,today,postponed]);
   let saved = 0;
   let rateLimited = false;
   for (const {day} of dates) {
@@ -72,11 +74,13 @@ async function syncProject(connection,project,today,signal,logger) {
           set entries=excluded.entries,fetched_at=excluded.fetched_at
       `,[project,accountId,day,JSON.stringify(entries)]);
       saved += result.rowCount;
+      retryAt.delete(day);
       rateLimited = false;
     } catch (error) {
       if (signal.aborted) break;
       const reason = /^[A-Z0-9_]+$/.test(error.message) ? error.message : 'ERROR';
       logger.error('ozon_buyout_day_failed',{project,day,reason});
+      retryAt.set(day,Date.now()+30*60000);
       if (['LOGISTICS_HTTP_401','LOGISTICS_HTTP_403'].includes(reason)) break;
       if (reason==='LOGISTICS_HTTP_429' && rateLimited) break;
       rateLimited = reason==='LOGISTICS_HTTP_429';
@@ -90,6 +94,7 @@ export async function startOzonBuyoutHistory(pool,{enabled=true,logger=console}=
   if (!enabled) return ()=>{};
   await pool.query(await readFile(new URL('./sql/010-ozon-buyout-days.sql',import.meta.url),'utf8'));
   const controller = new AbortController();
+  const retries = {droprise:new Map(),melori:new Map()};
   let running = false;
   const tick = async()=>{
     if (running || controller.signal.aborted) return;
@@ -100,14 +105,16 @@ export async function startOzonBuyoutHistory(pool,{enabled=true,logger=console}=
       if (!(await connection.query('select pg_try_advisory_lock($1) as locked',[advisoryLock])).rows[0].locked) return;
       try {
         const today = historyDay();
-        for (const project of Object.keys(settings)) await syncProject(connection,project,today,controller.signal,logger);
+        for (const project of Object.keys(settings)) {
+          await syncProject(connection,project,today,retries[project],controller.signal,logger);
+        }
       } finally {await connection.query('select pg_advisory_unlock($1)',[advisoryLock]);}
     } catch {
       if (!controller.signal.aborted) logger.error('ozon_buyout_history_failed');
     } finally {connection?.release();running=false;}
   };
   void tick();
-  const timer = setInterval(()=>void tick(),3600000);
+  const timer = setInterval(()=>void tick(),5*60000);
   timer.unref();
   return ()=>{clearInterval(timer);controller.abort();};
 }
