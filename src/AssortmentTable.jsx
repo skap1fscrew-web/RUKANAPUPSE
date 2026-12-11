@@ -15,7 +15,6 @@ import YandexMiniCalculator from './YandexMiniCalculator';
 import { wbEconomics, wbOrderMetric } from "./lib/wbEconomics";
 import WbMiniCalculator from "./WbMiniCalculator";
 import { ozonEconomics } from "./lib/ozonEconomics";
-import OzonFinanceSummary from "./OzonFinanceSummary";
 import OzonFinanceJournal from "./OzonFinanceJournal";
 import { yandexEconomics } from "./lib/yandexEconomics";
 import {mergeMetricSetting, historyCutoff, historyDay} from "./lib/historyPolicy";
@@ -1170,29 +1169,28 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const [wbAdKey, setWbAdKey] = useState(""); // ключ WB, категория «Продвижение»
   const [wbWay, setWbWay] = useState(null); // товары «в пути»: { updatedAt, items: { "артикул|nmId": {to, from, toSum, fromSum} } }
   const [wayLoading, setWayLoading] = useState(false);
-  const [wayMsg, setWayMsg] = useState("");
   const wayTriedRef = useRef(0);
   const fetchWbWay = async () => {
     const key = wbApiKey || wbAdKey;
-    if (!key) { setWayMsg("Нет API-ключа WB (Настройки → API ВБ)"); return; }
-    setWayLoading(true); setWayMsg("");
+    if (!key) return;
+    setWayLoading(true);
     try {
       const resp = await invokeFunction("wb-stocks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey: key }) });
-      if (resp.status === 429) { setWayMsg("WB ограничил частоту запросов — повторите через минуту"); return; }
+      if (resp.status === 429) return;
       const data = await resp.json().catch(() => null);
       if (!resp.ok) throw new Error((data && data.error) || ("wb-stocks " + resp.status));
       if (!data || !data.items) throw new Error("пустой ответ");
       setWbWay(data);
       try { await upsertSetting("wbWay", data); } catch (_) {}
-    } catch (e) { setWayMsg("Не удалось загрузить: " + (e.message || e)); }
+    } catch (_) {}
     finally { setWayLoading(false); }
   };
   useEffect(() => {
-    if ((activeTab !== "summary" && !cardModal) || !loaded || wayLoading) return;
-    const stale = !wbWay || !wbWay.updatedAt || wbWay.v !== 2 || (cardModal && !Object.hasOwn(wbWay, "transit")) || Date.now() - new Date(wbWay.updatedAt).getTime() > 30 * 60 * 1000;
+    if (!cardModal || !loaded || wayLoading) return;
+    const stale = !wbWay || !wbWay.updatedAt || wbWay.v !== 2 || !Object.hasOwn(wbWay, "transit") || Date.now() - new Date(wbWay.updatedAt).getTime() > 30 * 60 * 1000;
     if (stale && Date.now() - wayTriedRef.current > 5 * 60 * 1000 && (wbApiKey || wbAdKey)) { wayTriedRef.current = Date.now(); fetchWbWay(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, cardModal, loaded, wbWay, wbApiKey, wbAdKey]);
+  }, [cardModal, loaded, wbWay, wbApiKey, wbAdKey]);
   const [ozCfg, setOzCfg] = useState({}); // ключи Озона: { clientId, apiKey, perfId, perfSecret }
   const [ozData, setOzData] = useState(null); // кэш oz-sum
   const [ozAd, setOzAd] = useState(null); // кэш oz-adv
@@ -1224,14 +1222,14 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     setOzLoading(false);
   };
   useEffect(() => {
-    if ((activeTab !== "summary" && !cardModal) || !loaded || ozLoading) return;
+    if (!cardModal || !loaded || ozLoading) return;
     const c = ozCfg || {};
     if (!c.clientId || !c.apiKey) return;
-    const updatedAt = cardModal ? ozData?.stockSnapshotAt : ozData?.updatedAt;
+    const updatedAt = ozData?.stockSnapshotAt;
     const stale = !updatedAt || Date.now() - Date.parse(updatedAt) > 30 * 60 * 1000;
     if (stale && Date.now() - ozTriedRef.current > 5 * 60 * 1000) { ozTriedRef.current = Date.now(); fetchOz(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, cardModal, loaded, ozData, ozCfg]);
+  }, [cardModal, loaded, ozData, ozCfg]);
   const [msCfg, setMsCfg] = useState({}); // МойСклад: { token }
   const [msData, setMsData] = useState(null); // кэш ms-stock
   const [msLoading, setMsLoading] = useState(false);
@@ -3229,7 +3227,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           />
         )}
 
-        {activeTab === "summary" && <SummaryTab project={project} ozAccount={ozCfg?.clientId} products={products} wbOrders={wbOrders} way={wbWay} wayLoading={wayLoading} wayMsg={wayMsg} onRefreshWay={fetchWbWay} oz={ozData} ozAd={ozAd} ozReady={!!(ozCfg && ozCfg.clientId && ozCfg.apiKey)} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} />}
+        {activeTab === "summary" && <SummaryTab project={project} ozAccount={ozCfg?.clientId} products={products} loaded={loaded} />}
         {activeTab === "rnp" && <RnpOverview ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} wbOrdersMeta={wbOrdersMeta} wbOrdSumMeta={wbOrdSumMeta} purchaseBatches={purchaseBatches} onOpen={(id, options) => { setCardUnitOpen(!!options?.unit); setCardModal(id); }} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} abcSettings={rnpAbc} onSetAbc={setRnpAbcForMarket} comments={rnpComments} onSaveComment={setRnpCommentForMarket} bloggerDB={rnpBloggerOptions} onSaveDayEntries={canSaveRnpDayEntries ? commitRnpDayEntries : undefined} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
 
         {activeTab === "strategy" && blockEl("strategy")}
@@ -9993,313 +9991,15 @@ function nodeIsDone(n) { return (n.checklist && n.checklist.length) ? n.checklis
 
 // Обёртка: список карт-стратегий + переключатель. Новая карта создаётся по выбранному шаблону.
 // ---- Вкладка «РНП»: данные РНП из карточек по всем товарам (дни × строки) ----
-// ===== Сводка по кабинету WB: структура заказов/выкупов + график по дням =====
-const SUM_GO = ["#15803d", "#22c55e", "#4ade80", "#86efac"], SUM_GS = ["#0f766e", "#14b8a6", "#2dd4bf", "#99f6e4"], SUM_GRAY = "#d4d4d4";
-function sumPath(vals, x, y) {
-  if (!vals.length) return "";
-  let d = `M${x(0)},${y(vals[0])}`;
-  for (let i = 0; i < vals.length - 1; i++) { const cx = (x(i) + x(i + 1)) / 2; d += ` C${cx},${y(vals[i])} ${cx},${y(vals[i + 1])} ${x(i + 1)},${y(vals[i + 1])}`; }
-  return d;
-}
-function SummaryDonut({ parts, total, label }) {
-  const R = 15.9; let off = 0;
-  return (
-    <div className="relative h-[116px] w-[116px] shrink-0">
-      <svg viewBox="0 0 42 42" width="116" height="116" style={{ transform: "rotate(-90deg)" }}>
-        <circle cx="21" cy="21" r={R} fill="none" stroke="#f3f3f3" strokeWidth="7" />
-        {total > 0 && parts.map((p, i) => { const pc = p.n / total * 100; const el = <circle key={i} cx="21" cy="21" r={R} fill="none" stroke={p.color} strokeWidth="7" strokeDasharray={`${Math.max(pc - 0.8, 0)} ${100 - Math.max(pc - 0.8, 0)}`} strokeDashoffset={-off} />; off += pc; return el; })}
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center"><b className="text-xl font-extrabold tabular-nums text-neutral-900">{total.toLocaleString("ru-RU")}</b><span className="text-[10px] text-neutral-500">{label}</span></div>
-    </div>
-  );
-}
-const SUM_OZ = ["#1e40af", "#2563eb", "#60a5fa", "#bfdbfe"];
-const sumK = (v) => (v / 1000).toFixed(3); // рубли, тысячи через точку, всегда три знака: 167.300
-const sumShort = (v) => v >= 1e6 ? (Math.round(v / 1e5) / 10).toLocaleString("ru-RU") + "м" : v >= 1000 ? Math.round(v / 1000) + "к" : String(Math.round(v));
-// Универсальный линейный график сводки: series = [{ vals, color, labels }]
-function SumLineChart({ days, series, labelEvery = 1, gid = "c", mode = "both" }) {
-  const W = 1000, H = 330, padL = 52, padR = 28, padT = 40, padB = 28;
-  const mxRaw = Math.max(1, ...series.flatMap((sr) => sr.vals));
-  const mag = Math.pow(10, Math.floor(Math.log10(mxRaw)));
-  const step = [1, 2, 5, 10].map((m) => m * mag).find((st) => mxRaw / st <= 5) || mag * 10;
-  const mx = Math.ceil(mxRaw * 1.1 / step) * step;
-  const x = (i) => padL + (days.length === 1 ? 0 : i * (W - padL - padR) / (days.length - 1));
-  const y = (v) => H - padB - (v / mx) * (H - padT - padB);
-  const grid = []; for (let v = 0; v <= mx + 1e-9; v += step) grid.push(v);
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ maxHeight: 400 }}>
-      <defs>{series.map((sr, k) => <linearGradient key={k} id={`${gid}${k}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={sr.color} stopOpacity=".2" /><stop offset="1" stopColor={sr.color} stopOpacity="0" /></linearGradient>)}</defs>
-      {grid.map((v) => <g key={v}><line x1={padL} x2={W - padR} y1={y(v)} y2={y(v)} stroke="#eee" /><text x={0} y={y(v) + 4} fontSize="11" fill="#a3a3a3">{sumShort(v)}</text></g>)}
-      {series.map((sr, k) => <path key={"a" + k} d={`${sumPath(sr.vals, x, y)} L${x(days.length - 1)},${y(0)} L${x(0)},${y(0)}Z`} fill={`url(#${gid}${k})`} />)}
-      {series.map((sr, k) => <path key={"l" + k} d={sumPath(sr.vals, x, y)} fill="none" stroke={sr.color} strokeWidth="3" strokeLinecap="round" />)}
-      {series.map((sr, k) => sr.vals.map((v, i) => <g key={k + "p" + i}><circle cx={x(i)} cy={y(v)} r="3.5" fill="#fff" stroke={sr.color} strokeWidth="2" />{sr.labels && i % labelEvery === 0 && (sr.sub ? <g fontWeight="700" textAnchor="middle" stroke="#fff" strokeWidth="4" paintOrder="stroke">{mode !== "rub" && <text x={x(i)} y={y(v) - (mode === "both" ? 26 : 12)} fontSize="14" fill={sr.color}>{v}</text>}{mode !== "pcs" && <text x={x(i)} y={y(v) - (mode === "both" ? 12 : 12)} fontSize={mode === "rub" ? 13 : 10.5} fill={mode === "rub" ? sr.color : "#525252"}>{sr.sub[i]}</text>}</g> : <text x={x(i)} y={y(v) - 10} fontSize="12" fontWeight="700" textAnchor="middle" fill={sr.color}>{sumShort(v)}</text>)}</g>))}
-      {days.map((d, i) => i % labelEvery === 0 && <text key={d.key} x={x(i)} y={H - 6} fontSize="11" textAnchor="middle" fill="#a3a3a3">{d.n}</text>)}
-    </svg>
-  );
-}
-function SummaryTab({ project, ozAccount, products = [], wbOrders = {}, way = null, wayLoading = false, wayMsg = "", onRefreshWay, oz = null, ozAd = null, ozReady = false, ozLoading = false, ozMsg = "", onRefreshOz }) {
-  const moscowOzon = project === "droprise" && String(ozAccount) === "738786";
-  const [mp, setMp] = useState(() => { const v = lsGet("sum.mp", moscowOzon ? "oz" : "wb"); return v === "oz" || v === "all" ? v : "wb"; }); // кабинет: wb | oz | all
-  const [ozView, setOzView] = useState("journal");
-  useEffect(() => lsSet("sum.mp", mp), [mp]);
-  const [ozSer, setOzSer] = useState("orders");
-  const [span, setSpan] = useState(() => lsGet("sum.span", 14));
-  const [cut, setCut] = useState(() => lsGet("sum.cut", "product"));
-  const [ser, setSer] = useState("both");
-  const [lab, setLab] = useState(() => { const v = lsGet("sum.lab", "both"); return v === "pcs" || v === "rub" ? v : "both"; }); // подписи на графике: шт · шт + ₽ · ₽
-  useEffect(() => lsSet("sum.lab", lab), [lab]);
-  useEffect(() => lsSet("sum.span", span), [span]);
-  useEffect(() => lsSet("sum.cut", cut), [cut]);
-  const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-  const days = useMemo(() => { const out = []; const t = new Date(); t.setHours(0, 0, 0, 0); for (let i = span - 1; i >= 0; i--) { const d = new Date(t); d.setDate(d.getDate() - i); out.push({ key: iso(d), n: d.getDate() }); } return out; }, [span]);
-  const data = useMemo(() => {
-    const per = products.map((p) => {
-      let o = 0, s = 0; const od = [], sd = [], os = [], ss = [];
-      let sumAll = 0, nAll = 0; for (const d of days) { sumAll += rnpOrderSum(p, d.key); nAll += rnpOrdN(p, d.key); }
-      const avg = nAll > 0 ? sumAll / nAll : 0; // средняя цена до СПП за период — на дни без заказов
-      for (const d of days) {
-        const a = rnpWbCount({ id: "orders" }, p, d.key, wbOrders) || 0, b = rnpWbCount({ src: "sales" }, p, d.key, wbOrders) || 0;
-        const n = rnpOrdN(p, d.key), pr = n > 0 ? rnpOrderSum(p, d.key) / n : avg;
-        o += a; s += b; od.push(a); sd.push(b); os.push(rnpOrderSum(p, d.key)); ss.push(b * pr);
-      }
-      return { p, o, s, od, sd, os, ss };
-    });
-    const col = (k) => days.map((_, i) => per.reduce((x, r) => x + r[k][i], 0));
-    return { per, od: col("od"), sd: col("sd"), os: col("os"), ss: col("ss") };
-  }, [products, wbOrders, days]);
-  const wayTot = useMemo(() => {
-    const t = { to: 0, from: 0, toSum: 0, fromSum: 0, st: 0, stSum: 0, byTo: [], byFrom: [], bySt: [] };
-    if (!way || !way.items) return t;
-    for (const p of products) {
-      const w = way.items[p.code || ""] || way.items[String(p.wb || "")];
-      if (!w) continue;
-      t.to += w.to; t.from += w.from; t.toSum += w.toSum; t.fromSum += w.fromSum; t.st += w.st || 0; t.stSum += w.stSum || 0;
-      const nm = p.name || p.code || p.wb || "Товар";
-      if (w.to) t.byTo.push([nm, w.to, w.toSum]);
-      if (w.from) t.byFrom.push([nm, w.from, w.fromSum]);
-      if (w.st) t.bySt.push([nm, w.st, w.stSum || 0]);
-    }
-    t.byTo.sort((a, b) => b[2] - a[2]); t.byFrom.sort((a, b) => b[2] - a[2]); t.bySt.sort((a, b) => b[2] - a[2]);
-    return t;
-  }, [products, way]);
-  const fmtMoney = (n) => n >= 1e6 ? (Math.round(n / 1e4) / 100).toLocaleString("ru-RU") + " млн ₽" : Math.round(n).toLocaleString("ru-RU") + " ₽";
-  const wayTime = way && way.updatedAt ? new Date(way.updatedAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : "";
-  const WayTile = ({ icon, title, qty, sum, color, bg, by }) => (
-    <div className="flex flex-1 items-center gap-3 rounded-2xl border border-neutral-200 bg-white px-4 py-3" title={by.length ? by.slice(0, 8).map(([n, q, sm]) => `${n}: ${q} шт · ${Math.round(sm).toLocaleString("ru-RU")} ₽`).join("\n") : undefined}>
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-lg" style={{ background: bg }}>{icon}</span>
-      <div className="min-w-0 flex-1">
-        <div className="text-xs font-bold text-neutral-500">{title}</div>
-        <div className="flex flex-wrap items-baseline gap-x-3">
-          <span className="text-2xl font-extrabold tabular-nums" style={{ color }}>{qty == null ? "—" : <>{qty.toLocaleString("ru-RU")} <span className="text-xs font-semibold text-neutral-400">шт</span></>}</span>
-          {sum != null && <span className="text-lg font-extrabold tabular-nums text-neutral-800">{fmtMoney(sum)}</span>}
-        </div>
-      </div>
-    </div>
-  );
-  const sumA0 = (a) => a.reduce((x2, y2) => x2 + y2, 0);
-  const totO = data.od.reduce((a, b) => a + b, 0), totS = data.sd.reduce((a, b) => a + b, 0);
-  const PtLabel = ({ x: lx, y: ly, v, sum, mode, up, color }) => { const both = mode === "both", dy1 = up ? (both ? -26 : -10) : (both ? 22 : 20), dy2 = up ? -12 : 36; return (<g fontWeight="700" textAnchor="middle" stroke="#fff" strokeWidth="4" paintOrder="stroke">{mode !== "rub" && <text x={lx} y={ly + dy1} fontSize={both ? 14 : 12} fill={color}>{v}</text>}{mode !== "pcs" && <text x={lx} y={mode === "rub" ? ly + (up ? -10 : 20) : ly + dy2 + (up ? 0 : -1)} fontSize={mode === "rub" ? 12 : 10.5} fill={mode === "rub" ? color : "#525252"}>{sumK(sum)}</text>}</g>); };
-  // структура: топ-4 + «Остальные»
-  const group = (key, colors) => {
-    const m = new Map();
-    for (const r of data.per) { const k = cut === "subject" ? (r.p.subject || "Без предмета") : (r.p.name || r.p.code || r.p.wb || "Без названия"); m.set(k, (m.get(k) || 0) + r[key]); }
-    const arr = [...m.entries()].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
-    const top = arr.slice(0, 4).map(([name, n], i) => ({ name, n, color: colors[i] }));
-    const rest = arr.slice(4).reduce((s, [, n]) => s + n, 0);
-    if (rest > 0) top.push({ name: "Остальные", n: rest, color: SUM_GRAY });
-    return top;
-  };
-  const partsO = group("o", SUM_GO), partsS = group("s", SUM_GS);
-  // график
-  const W = 1000, H = 420, padL = 52, padR = 28, padT = 44, padB = 44;
-  const mxRaw = Math.max(1, ...(ser === "sales" ? data.sd : ser === "orders" ? data.od : [...data.od, ...data.sd]));
-  const step = mxRaw <= 10 ? 2 : mxRaw <= 40 ? 10 : mxRaw <= 100 ? 20 : mxRaw <= 250 ? 50 : 100;
-  const mx = Math.ceil(mxRaw * 1.12 / step) * step;
-  const x = (i) => padL + (days.length === 1 ? 0 : i * (W - padL - padR) / (days.length - 1));
-  const y = (v) => H - padB - (v / mx) * (H - padT - padB);
-  const showO = ser !== "sales", showS = ser !== "orders";
-  const labelEvery = span <= 14 ? 1 : span <= 30 ? 2 : 3;
-  const grid = []; for (let v = 0; v <= mx; v += step) grid.push(v);
-  const Seg = ({ items, value, onChange }) => (
-    <div className="inline-flex rounded-lg bg-neutral-100 p-0.5">{items.map(([id, l]) => <button key={id} onClick={() => onChange(id)} className={"h-7 rounded-md px-3 text-xs font-semibold transition " + (value === id ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-800")}>{l}</button>)}</div>
-  );
-  const Struct = ({ title, parts, total, label }) => (
-    <div className="rounded-2xl border border-neutral-200 bg-white p-4">
-      <h3 className="mb-3 text-sm font-extrabold text-neutral-900">{title}</h3>
-      {total > 0 ? (
-        <div className="flex items-center gap-4">
-          <SummaryDonut parts={parts} total={total} label={label} />
-          <div className="min-w-0 flex-1">
-            {parts.map((p, i) => (
-              <div key={i} className="flex h-[26px] items-center gap-2 text-[13px]">
-                <i className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: p.color }} />
-                <span className="min-w-0 flex-1 truncate font-semibold text-neutral-800" title={p.name}>{p.name}</span>
-                <span className="text-neutral-400 tabular-nums">{p.n}</span>
-                <b className="w-10 text-right font-extrabold tabular-nums text-neutral-900">{Math.round(p.n / total * 100)}%</b>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : <div className="py-8 text-center text-sm text-neutral-400">Нет данных за период</div>}
-    </div>
-  );
-  const hdr = (
-    <div className="flex flex-wrap items-center gap-3">
-      <h2 className="mr-auto text-lg font-extrabold text-neutral-900">{mp === "wb" ? "Сводка по кабинету WB" : mp === "oz" ? "Сводка по кабинету Озон" : "Сводка по кабинетам"}</h2>
-      <Seg items={[["wb", "WB"], ["oz", "Озон"], ["all", "Всё вместе"]]} value={mp} onChange={setMp} />
-      <Seg items={[[7, "7 дней"], [14, "14 дней"], [30, "30 дней"]]} value={span} onChange={setSpan} />
-    </div>
-  );
-  const WB_C = "#a4258b", OZ_C = "#005bff";
-  const sumA = (a) => a.reduce((x2, y2) => x2 + y2, 0);
-  const ozOrders = (oz && oz.orders) || {};
-  const ozOd = days.map((d) => (ozOrders[d.key] || {}).n || 0), ozRd = days.map((d) => (ozOrders[d.key] || {}).sum || 0), ozAdd = days.map((d) => (ozAd && ozAd.ad && ozAd.ad[d.key]) || 0);
-  const ozTotO = sumA(ozOd), ozTotR = sumA(ozRd), ozTotA = sumA(ozAdd);
-  const ozDrr = ozTotR > 0 && ozTotA > 0 ? Math.round(ozTotA / ozTotR * 1000) / 10 : null;
-  const ozTime = oz && oz.updatedAt ? new Date(oz.updatedAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : "";
-  const ozBy = (w) => w && w.items ? Object.entries(w.items).map(([n, v]) => [n, v.n, v.sum]).sort((a, b) => b[2] - a[2] || b[1] - a[1]) : [];
-  const ozWayTo = (oz && oz.way && oz.way.to) || { n: 0, sum: 0 }, ozWayFrom = (oz && oz.way && oz.way.from) || { n: 0, sum: 0 };
-  const ozStock = (oz?.stockCoverage?.available ?? oz?.stockCoverage?.stock) ? oz.stock : null;
-  const ozParts = (() => {
-    const m = new Map();
-    for (const d of days) { const pr = (ozOrders[d.key] || {}).p || {}; for (const [nm, n] of Object.entries(pr)) m.set(nm, (m.get(nm) || 0) + n); }
-    const arr = [...m.entries()].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
-    const top = arr.slice(0, 4).map(([name, n], i) => ({ name, n, color: SUM_OZ[i] }));
-    const rest = arr.slice(4).reduce((s2, [, n]) => s2 + n, 0);
-    if (rest > 0) top.push({ name: "Остальные", n: rest, color: SUM_GRAY });
-    return top;
-  })();
-  const refreshBtn = (
-    <div className="flex shrink-0 flex-col items-end justify-center gap-1 text-[11px] text-neutral-400">
-      <button onClick={() => onRefreshOz && onRefreshOz()} disabled={ozLoading || !ozReady} className="h-8 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-600 hover:bg-neutral-50 disabled:opacity-50">{ozLoading ? "Загрузка…" : "Обновить Озон"}</button>
-      <span className="max-w-[220px] text-right">{ozMsg || (ozTime ? `обновлено в ${ozTime}` : "данных пока нет")}</span>
-    </div>
-  );
-  const labelEvery2 = span <= 14 ? 1 : span <= 30 ? 2 : 3;
-  const Split = ({ a, b }) => { const t = a + b; return <div className="my-2.5 flex h-2 overflow-hidden rounded-full bg-neutral-100"><i style={{ width: t > 0 ? (a / t * 100) + "%" : "0%", background: WB_C }} /><i style={{ width: t > 0 ? (b / t * 100) + "%" : "0%", background: OZ_C }} /></div>; };
-  const Line2 = ({ name, color, val }) => <div className="flex items-center justify-between py-0.5 text-[13.5px] text-neutral-600"><span className="inline-flex items-center gap-1.5"><i className="h-2 w-2 rounded-full" style={{ background: color }} />{name}</span><b className="tabular-nums text-neutral-900">{val}</b></div>;
-  const financeAvailable = isTimeweb && ozReady && ["droprise","melori"].includes(project);
-  const ozMarketSelector = <Seg items={[["wb","WB"],["oz","Озон"],["all","Всё вместе"]]} value={mp} onChange={setMp}/>;
-  const backToJournal = <button type="button" className="rounded-lg bg-[#EDF0F4] px-3 py-2 text-sm font-semibold text-[#626879]"
-    onClick={()=>setOzView("journal")}>Журнал начислений</button>;
-  if (mp === "oz" && financeAvailable && ozView === "journal") return <OzonFinanceJournal key={`${project}:${ozAccount}`}
-    project={project} accountId={ozAccount} products={products} marketSelector={ozMarketSelector} onShowOrders={()=>setOzView("orders")}/>;
-  if (mp === "oz" && moscowOzon) return <OzonFinanceSummary
-    marketSelector={<>{ozMarketSelector}{financeAvailable&&backToJournal}</>}
-    oz={oz} ozLoading={ozLoading} onRefreshOz={onRefreshOz} initialView="orders"/>;
-  if (mp === "oz") {
-    if (!ozReady) return (
-      <div className="space-y-3">{hdr}
-        <div className="rounded-2xl border border-dashed border-neutral-300 bg-white p-10 text-center text-sm text-neutral-500">Озон не подключён. Добавьте ключи: Настройки → Озон.</div>
-      </div>
-    );
-    const ser = ozSer === "rev" ? { vals: ozRd, tot: fmtMoney(ozTotR), name: "выручка", color: "#0ea5e9" } : ozSer === "ad" ? { vals: ozAdd, tot: fmtMoney(ozTotA), name: "реклама", color: "#ea580c" } : { vals: ozOd, tot: ozTotO.toLocaleString("ru-RU"), name: "заказов", color: OZ_C, sub: ozRd.map(sumK) };
-    return (
-      <div className="space-y-3">{hdr}{financeAvailable&&backToJournal}
-        <div className="flex flex-wrap items-stretch gap-3">
-          <WayTile icon="🚚" title="В пути до покупателя" qty={ozWayTo.n} sum={ozWayTo.sum} color="#005bff" bg="#e0ebff" by={ozBy(ozWayTo)} />
-          <WayTile icon="↩️" title="В пути от покупателя" qty={ozWayFrom.n} sum={ozWayFrom.sum} color="#ea580c" bg="#ffedd5" by={ozBy(ozWayFrom)} />
-          <WayTile icon="📦" title="Остатки на складах Озон" qty={ozStock?.n} sum={ozStock?.sum} color="#4f46e5" bg="#e0e7ff" by={ozBy(ozStock)} />
-          {refreshBtn}
-        </div>
-        <div className="grid gap-3 lg:grid-cols-[1.9fr_1fr]">
-          <div className="rounded-2xl border border-neutral-200 bg-white p-5">
-            <div className="mb-1 flex flex-wrap items-start gap-6">
-              <div><b className="block text-3xl font-extrabold tabular-nums" style={{ color: OZ_C }}>{ozTotO.toLocaleString("ru-RU")}</b><span className="text-xs text-neutral-500">заказов</span></div>
-              <div><b className="block text-3xl font-extrabold tabular-nums text-sky-500">{fmtMoney(ozTotR)}</b><span className="text-xs text-neutral-500">выручка</span></div>
-              <div><b className="block text-3xl font-extrabold tabular-nums text-orange-600">{ozDrr != null ? String(ozDrr).replace(".", ",") + "%" : "—"}</b><span className="text-xs text-neutral-500">{ozAd ? `ДРР · реклама ${fmtMoney(ozTotA)}` : "ДРР · реклама не подключена"}</span></div>
-              <div className="ml-auto flex flex-wrap items-center gap-2">{ozSer === "orders" && <Seg items={[["pcs", "Только шт"], ["both", "Шт + ₽"], ["rub", "Только ₽"]]} value={lab} onChange={setLab} />}<Seg items={[["orders", "Заказы"], ["rev", "Выручка"], ["ad", "Реклама"]]} value={ozSer} onChange={setOzSer} /></div>
-            </div>
-            <SumLineChart days={days} series={[{ vals: ser.vals, color: ser.color, labels: true, sub: ser.sub }]} labelEvery={labelEvery2} gid="oz" mode={lab} />
-            <div className="mt-1 text-[11px] text-neutral-400">Данные Озон за последние 30 дней, обновляются при открытии сводки. Заказы без отменённых; суммы в рублях (167.300 = 167 300 ₽) — до соинвеста (цена продавца).</div>
-          </div>
-          <div className="flex flex-col gap-3"><Struct title="Структура заказов" parts={ozParts} total={ozTotO} label="заказов" /></div>
-        </div>
-      </div>
-    );
+function SummaryTab({ project, ozAccount, products, loaded }) {
+  if (loaded && ozAccount && isTimeweb) {
+    return <OzonFinanceJournal key={`${project}:${ozAccount}`} project={project} accountId={ozAccount} products={products} />;
   }
-  if (mp === "all") {
-    const wbR = sumA(days.map((d) => products.reduce((a, p2) => a + (rnpOrderSum(p2, d.key) || 0), 0)));
-    const wbA = sumA(days.map((d) => products.reduce((a, p2) => a + (rnpAdDay(p2, d.key) || 0), 0)));
-    const totR = wbR + ozTotR, totA = wbA + ozTotA;
-    const drr = (a, r) => r > 0 && a > 0 ? String(Math.round(a / r * 1000) / 10).replace(".", ",") + "%" : "—";
-    const Card = ({ title, big, a, b, la, lb }) => (
-      <div className="rounded-2xl border border-neutral-200 bg-white p-4">
-        <div className="text-xs font-bold text-neutral-500">{title}</div>
-        <div className="text-3xl font-extrabold tabular-nums text-neutral-900">{big}</div>
-        <Split a={a} b={b} />
-        <Line2 name="WB" color={WB_C} val={la} /><Line2 name="Озон" color={OZ_C} val={lb} />
-      </div>
-    );
-    return (
-      <div className="space-y-3">{hdr}
-        <div className="grid gap-3 md:grid-cols-3">
-          <Card title="Заказов" big={(totO + ozTotO).toLocaleString("ru-RU")} a={totO} b={ozTotO} la={totO.toLocaleString("ru-RU")} lb={ozTotO.toLocaleString("ru-RU")} />
-          <Card title="Выручка (заказы, до СПП у WB)" big={fmtMoney(totR)} a={wbR} b={ozTotR} la={fmtMoney(wbR)} lb={fmtMoney(ozTotR)} />
-          <Card title="Реклама · ДРР" big={drr(totA, totR)} a={wbA} b={ozTotA} la={`${fmtMoney(wbA)} · ${drr(wbA, wbR)}`} lb={ozAd ? `${fmtMoney(ozTotA)} · ${drr(ozTotA, ozTotR)}` : "не подключена"} />
-        </div>
-        <div className="grid gap-3 lg:grid-cols-[1.6fr_1fr]">
-          <div className="rounded-2xl border border-neutral-200 bg-white p-5">
-            <div className="mb-1 flex items-center gap-4"><h3 className="mr-auto text-sm font-extrabold text-neutral-900">Заказы по дням</h3><span className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-500"><i className="h-2 w-2 rounded-full" style={{ background: WB_C }} />WB</span><span className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-500"><i className="h-2 w-2 rounded-full" style={{ background: OZ_C }} />Озон</span></div>
-            <SumLineChart days={days} series={[{ vals: data.od, color: WB_C }, { vals: ozOd, color: OZ_C }]} labelEvery={labelEvery2} gid="al" />
-          </div>
-          <div className="rounded-2xl border border-neutral-200 bg-white p-4">
-            <h3 className="mb-2 text-sm font-extrabold text-neutral-900">В пути · остатки</h3>
-            <Line2 name="🚚 к покупателю" color="transparent" val={`${(wayTot.to + ozWayTo.n).toLocaleString("ru-RU")} шт · ${fmtMoney(wayTot.toSum + ozWayTo.sum)}`} />
-            <Line2 name="↩️ от покупателя" color="transparent" val={`${(wayTot.from + ozWayFrom.n).toLocaleString("ru-RU")} шт · ${fmtMoney(wayTot.fromSum + ozWayFrom.sum)}`} />
-            <Line2 name="📦 на складах" color="transparent" val={ozReady && !ozStock ? "—" : `${(wayTot.st + (ozStock?.n ?? 0)).toLocaleString("ru-RU")} шт · ${fmtMoney(wayTot.stSum + (ozStock?.sum ?? 0))}`} />
-            <div className="mt-3 text-[11px] text-neutral-400">WB и Озон суммируются; отдельно по кабинету — переключатель сверху. {ozReady ? (ozMsg || "") : "Озон не подключён (Настройки → Озон)."}</div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className="space-y-3">
-      {hdr}
-      <div className="flex flex-wrap items-stretch gap-3">
-        <WayTile icon="🚚" title="В пути к клиенту" qty={wayTot.to} sum={wayTot.toSum} color="#16a34a" bg="#dcfce7" by={wayTot.byTo} />
-        <WayTile icon="↩️" title="В пути от клиента" qty={wayTot.from} sum={wayTot.fromSum} color="#ea580c" bg="#ffedd5" by={wayTot.byFrom} />
-        <WayTile icon="📦" title="Остатки на складах WB" qty={wayTot.st} sum={wayTot.stSum} color="#2563eb" bg="#dbeafe" by={wayTot.bySt} />
-        <div className="flex shrink-0 flex-col items-end justify-center gap-1 text-[11px] text-neutral-400">
-          <button onClick={() => onRefreshWay && onRefreshWay()} disabled={wayLoading} className="h-8 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-600 hover:bg-neutral-50 disabled:opacity-50">{wayLoading ? "Загрузка…" : "↻ Обновить"}</button>
-          <span>{wayMsg || (wayTime ? `обновлено в ${wayTime} · цена до СПП` : "данных пока нет")}</span>
-        </div>
-      </div>
-      <div className="grid gap-3 lg:grid-cols-[1.9fr_1fr]">
-        <div className="rounded-2xl border border-neutral-200 bg-white p-5">
-          <div className="mb-1 flex flex-wrap items-start gap-4">
-            <div className="flex gap-8">
-              <div><b className="block text-3xl font-extrabold tabular-nums" style={{ color: "#a10d88" }}>{totO.toLocaleString("ru-RU")}</b><span className="text-xs text-neutral-500">заказов</span><span className="block text-sm font-bold tabular-nums text-neutral-700">{fmtMoney(sumA0(data.os))}</span></div>
-              <div><b className="block text-3xl font-extrabold tabular-nums" style={{ color: "#481173" }}>{totS.toLocaleString("ru-RU")}</b><span className="text-xs text-neutral-500">выкупов</span><span className="block text-sm font-bold tabular-nums" data-uncertain="true" title="Предварительная сумма выкупов">{fmtMoney(sumA0(data.ss))}</span></div>
-              <div><b className="block text-3xl font-extrabold tabular-nums text-neutral-800">{totO > 0 ? (Math.round(totS / totO * 1000) / 10).toLocaleString("ru-RU") + "%" : "—"}</b><span className="text-xs text-neutral-500">выкуп к заказам</span></div>
-            </div>
-            <div className="ml-auto flex flex-wrap items-center gap-2"><Seg items={[["pcs", "Только шт"], ["both", "Шт + ₽"], ["rub", "Только ₽"]]} value={lab} onChange={setLab} /><Seg items={[["both", "Оба"], ["orders", "Заказы"], ["sales", "Выкупы"]]} value={ser} onChange={setSer} /></div>
-          </div>
-          <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ maxHeight: 420 }}>
-            <defs>
-              <linearGradient id="sumGa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#cb11ab" stopOpacity=".22" /><stop offset="1" stopColor="#cb11ab" stopOpacity="0" /></linearGradient>
-              <linearGradient id="sumGb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#481173" stopOpacity=".2" /><stop offset="1" stopColor="#481173" stopOpacity="0" /></linearGradient>
-            </defs>
-            {grid.map((v) => <g key={v}><line x1={padL} x2={W - padR} y1={y(v)} y2={y(v)} stroke="#eee" /><text x={0} y={y(v) + 4} fontSize="11" fill="#a3a3a3">{v}</text></g>)}
-            {showO && <path d={`${sumPath(data.od, x, y)} L${x(days.length - 1)},${y(0)} L${x(0)},${y(0)}Z`} fill="url(#sumGa)" />}
-            {showS && <path d={`${sumPath(data.sd, x, y)} L${x(days.length - 1)},${y(0)} L${x(0)},${y(0)}Z`} fill="url(#sumGb)" />}
-            {showO && <path d={sumPath(data.od, x, y)} fill="none" stroke="#cb11ab" strokeWidth="3" strokeLinecap="round" />}
-            {showS && <path d={sumPath(data.sd, x, y)} fill="none" stroke="#481173" strokeWidth="3" strokeLinecap="round" />}
-            {showO && data.od.map((v, i) => <g key={"o" + i}><circle cx={x(i)} cy={y(v)} r="3.5" fill="#fff" stroke="#cb11ab" strokeWidth="2" />{i % labelEvery === 0 && <PtLabel x={x(i)} y={y(v)} v={v} sum={data.os[i]} mode={lab} up color="#a10d88" />}</g>)}
-            {showS && data.sd.map((v, i) => <g key={"s" + i}><circle cx={x(i)} cy={y(v)} r="3.5" fill="#fff" stroke="#481173" strokeWidth="2" />{i % labelEvery === 0 && <PtLabel x={x(i)} y={y(v)} v={v} sum={data.ss[i]} mode={lab} color="#481173" />}</g>)}
-            {days.map((d, i) => i % labelEvery === 0 && <text key={d.key} x={x(i)} y={H - 8} fontSize="11" textAnchor="middle" fill="#a3a3a3">{d.n}</text>)}
-          </svg>
-          <div className="mt-1 text-[11px] text-neutral-400">Суммы на графике — в рублях (167.300 = 167 300 ₽): заказы по цене до СПП, выкупы — оценка (выкупы × средняя цена до СПП). Данные из РНП: если период длиннее загруженного в РНП, дни вне него будут пустыми. Обновить заказы можно в РНП (↻ у строки «Заказы»).</div>
-        </div>
-        <div className="flex flex-col gap-3">
-          <Seg items={[["product", "Товары"], ["subject", "Предметы"]]} value={cut} onChange={setCut} />
-          <Struct title="Структура заказов" parts={partsO} total={totO} label="заказов" />
-          <Struct title="Структура выкупов" parts={partsS} total={totS} label="выкупов" />
-        </div>
-      </div>
-    </div>
-  );
+  return <section className="rounded-2xl border border-[#D9DDE6] bg-white px-4 py-3 text-[#1E2024]">
+    <h2 className="text-lg font-semibold">Сводка начислений</h2>
+    <p className="mt-1 text-sm text-[#626879]" role="status">{!loaded ? "Загружаем настройки Ozon…" :
+      !ozAccount ? "Подключите Ozon в настройках проекта." : "Сводка Ozon доступна в версии Timeweb."}</p>
+  </section>;
 }
 
 function loadRnpOverviewRows() {

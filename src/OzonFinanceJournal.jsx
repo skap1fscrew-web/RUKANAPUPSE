@@ -226,7 +226,7 @@ function Journal({rows,cost,scope,product,byCode,onDay,operationType}) {
   </section>;
 }
 
-export default function OzonFinanceJournal({project,accountId,marketSelector,products,onShowOrders}) {
+export default function OzonFinanceJournal({project,accountId,products}) {
   const [period,setPeriod]=useState(recentPeriod);
   const [scope,setScope]=useState("all");
   const [code,setCode]=useState("");
@@ -265,12 +265,9 @@ export default function OzonFinanceJournal({project,accountId,marketSelector,pro
     return {parts,amount:parts.some(row=>row.included)?-metric.costCents:null,partial:metric.partial};
   },[report,metric,scope,product,type]);
   return <div className="rounded-2xl border border-[#D9DDE6] bg-white text-sm text-[#1E2024]">
-    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E1E4EA] px-3 py-2.5 sm:px-4">
-      <div><h2 className="text-lg font-semibold">Сводка начислений</h2>
-        <p className={subtle}>{project==="droprise"?"Дропрайс":"Мелори"} · Ozon</p></div>
-      <div className="flex flex-wrap items-center gap-2">{marketSelector}
-        <button type="button" className={`${button} bg-[#EDF0F4] text-[#626879]`} onClick={onShowOrders}>Заказы и остатки</button>
-      </div>
+    <header className="border-b border-[#E1E4EA] px-3 py-2.5 sm:px-4">
+      <h2 className="text-lg font-semibold">Сводка начислений</h2>
+      <p className={subtle}>{project==="droprise"?"Дропрайс":"Мелори"} · Ozon</p>
     </header>
     <div className="relative flex flex-wrap items-center gap-2 border-b border-[#E1E4EA] px-3 py-2.5 sm:px-4">
       <div role="group" aria-label="Привязка" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-[#EDF0F4] p-0.5">
