@@ -1,4 +1,5 @@
-import { supabase } from "./supabase";
+import { isTimeweb, supabase } from "./supabase";
+import { equalPurchaseValue, mergePurchaseBatches } from "./purchaseBatchMerge";
 
 export function projectTables(project = "melori") {
   if (!["melori", "droprise"].includes(project)) throw new Error("Неизвестный проект");
@@ -58,6 +59,32 @@ export function createProjectCloud(project = "melori") {
     return supabase.from(key === "profiles" ? "settings" : tables.settings).upsert({ key, value, updated_at: new Date().toISOString() });
   }
 
+  const purchaseBatchKey = "purchaseBatches";
+  const settings = () => supabase.from(tables.settings);
+  async function readPurchaseBatchesRow() {
+    const { data, error } = await settings().select("value").eq("key", purchaseBatchKey).maybeSingle();
+    if (error) throw error;
+    if (data && !Array.isArray(data.value)) throw new Error("Не удалось прочитать список закупок");
+    return data;
+  }
+
+  async function savePurchaseBatches(base, local) {
+    if (!isTimeweb) throw new Error("Сохранение закупок доступно в рабочей версии AllPlugs");
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const row = await readPurchaseBatchesRow();
+      const previous = row?.value ?? [];
+      const merged = mergePurchaseBatches(base, local, previous);
+      if (equalPurchaseValue(previous, merged)) return previous;
+      const query = row
+        ? settings().update({ value: merged }).eq("key", purchaseBatchKey).eq("value", JSON.stringify(previous))
+        : settings().insert({ key: purchaseBatchKey, value: merged });
+      const { data, error } = await query.select("value").maybeSingle();
+      if (error && (row || error.status !== 409)) throw error;
+      if (data) return data.value;
+    }
+    throw new Error("Закупки меняются в другой вкладке. Сохранение будет повторено.");
+  }
+
   // — задачи построчно —
   async function upsertJobRow(j) {
     return supabase.from(tables.jobs).upsert({ id: j.id, data: j, updated_at: new Date().toISOString() });
@@ -107,6 +134,8 @@ export function createProjectCloud(project = "melori") {
 
   return {
     fetchAll, subscribe,
+    readPurchaseBatches: async () => (await readPurchaseBatchesRow())?.value ?? [],
+    savePurchaseBatches: (base, local) => write("setting:" + purchaseBatchKey, () => savePurchaseBatches(base, local)),
     fetchReportNotes: async () => {
       const { data, error } = await supabase.from(tables.settings).select("key,value").like("key", "report-note:%");
       if (error) throw error;

@@ -33,6 +33,15 @@ export function compileQuery(input, service=false) {
   return {text:`SELECT ${projection} FROM public.${table}${suffix} ORDER BY ${meta.key} LIMIT ${bind(limit)} OFFSET ${bind(offset)}`,values};
  }
  if(!['insert','upsert','update','delete'].includes(operation))throw new ApiError(400,'Недоступная операция');
+ if (table === 'settings' || table === 'droprise_settings') {
+  const key = row?.key ?? filters.find(filter => filter.column === 'key' && filter.operator === 'eq')?.value;
+  if (key === 'purchaseBatches' && operation !== 'insert') {
+   const expectedValue = filters.find(filter => filter.column === 'value' && filter.operator === 'eq');
+   if (operation !== 'update' || typeof expectedValue?.value !== 'string' || !Array.isArray(row?.value)) {
+    throw new ApiError(409, 'Обновите AllPlugs для сохранения закупок');
+   }
+  }
+ }
  if(operation==='delete') {
   if(!filters.some(f=>f.column===meta.key&&f.operator==='eq'))throw new ApiError(400,'Укажите запись для удаления');
   return {text:`DELETE FROM public.${table}${suffix} RETURNING ${projection}`,values};

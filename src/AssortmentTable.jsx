@@ -27,6 +27,7 @@ import { calculatorDraftKey } from "./lib/useCalculatorDraft";
 import { createProjectCloud } from "./lib/cloud";
 import { applyStage, mkLog, stageOf, STAGES, STAGE_ORDER, uid, withJobHistory } from "./lib/jobState";
 import { stableJson } from "./lib/stableJson";
+import { usePurchaseBatches } from "./lib/usePurchaseBatches";
 import ProjectSwitch from "./ProjectSwitch";
 import "./PurchasesBoard.css";
 import allplugsLogo from "./logo.png";
@@ -1022,7 +1023,7 @@ const SubjectsDatalist = memo(function SubjectsDatalist({ subjects }) {
 const BATCH_ARCHIVE_PREFIX = "purchaseBatchArchive:";
 
 export default function AssortmentTable({ userEmail = null, onSignOut, project = "melori", onProjectChange, initialTab = null, serverReadOnly = false, projectCloud, taskBoardRef, pinnedTaskId, onTogglePinnedTask, onMinimizePinnedTask }) {
-  const { fetchAll, upsertProduct, deleteProductRow, upsertSetting, upsertJobRow, deleteJobRow, subscribe } = useMemo(() => projectCloud ?? createProjectCloud(project), [project, projectCloud]);
+  const { fetchAll, upsertProduct, deleteProductRow, upsertSetting, upsertJobRow, deleteJobRow, subscribe, readPurchaseBatches, savePurchaseBatches } = useMemo(() => projectCloud ?? createProjectCloud(project), [project, projectCloud]);
   const [projectLoadError, setProjectLoadError] = useState("");
   const [switchingProject, setSwitchingProject] = useState(false);
   const projectStorageKey = (key) => project === "melori" ? key : project + ":" + key;
@@ -1034,7 +1035,13 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const [metricsByGroup, setMetricsByGroup] = useState(DEFAULT_METRICS_BY_GROUP);
   const [warehouses, setWarehouses] = useState(DEFAULT_WAREHOUSES);
   const [purchases, setPurchases] = useState([]);
-  const [purchaseBatches, setPurchaseBatches] = useState([]); // блок «Закупки» — партии [{id,name,status,cny,usd,cargo,items:[{id,productId,priceCny,qty}]}]
+  const { batches: purchaseBatches, edit: setPurchaseBatches, load: loadPurchaseBatches, receive: receivePurchaseBatches, flush: flushPurchaseBatches } = usePurchaseBatches({
+    draftKey: projectStorageKey("allplugs-purchase-draft:" + (userEmail || "")),
+    enabled: serverReadOnly === false,
+    read: readPurchaseBatches,
+    save: savePurchaseBatches,
+    onError: (error) => setToast({ text: error.message, showPurchases: false }),
+  });
   const [batchArchive, setBatchArchive] = useState({});
   const [rnpAbc, setRnpAbc] = useState({});
   const [rnpComments, setRnpComments] = useState({});
@@ -1307,8 +1314,8 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
       else localStorage.removeItem(pendingJobsKey);
     } catch (error) { console.error("[Задачи] не удалось сохранить локальную очередь", error); }
   };
-  const listSettingsRef = useRef({ bloggerDB: [], razdachDB: [], purchases: [], purchaseBatches: [], jobs: [], opTypes: [], subjects: [], customDBs: [], dbColumns: {} });
-  listSettingsRef.current = { bloggerDB, razdachDB, purchases, purchaseBatches, jobs, opTypes, subjects, customDBs, dbColumns };
+  const listSettingsRef = useRef({ bloggerDB: [], razdachDB: [], purchases: [], jobs: [], opTypes: [], subjects: [], customDBs: [], dbColumns: {} });
+  listSettingsRef.current = { bloggerDB, razdachDB, purchases, jobs, opTypes, subjects, customDBs, dbColumns };
 
   useLayoutEffect(() => {
     if (!taskBoardRef || !loaded) return;
@@ -1363,7 +1370,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         if (Array.isArray(settings.statuses) && settings.statuses.length) { setStatuses(settings.statuses); syncedRef.current.settings.statuses = stableJson(settings.statuses); }
         if (Array.isArray(settings.warehouses) && settings.warehouses.length) { setWarehouses(settings.warehouses); syncedRef.current.settings.warehouses = stableJson(settings.warehouses); }
         if (Array.isArray(settings.purchases)) { setPurchases(settings.purchases); syncedRef.current.settings.purchases = stableJson(settings.purchases); }
-        if (Array.isArray(settings.purchaseBatches)) { setPurchaseBatches(settings.purchaseBatches); syncedRef.current.settings.purchaseBatches = stableJson(settings.purchaseBatches); }
+        loadPurchaseBatches(Array.isArray(settings.purchaseBatches) ? settings.purchaseBatches : []);
         setBatchArchive(Object.fromEntries(Object.entries(settings)
           .filter(([key, value]) => key.startsWith(BATCH_ARCHIVE_PREFIX) && typeof value === "string")
           .map(([key, value]) => [key.slice(BATCH_ARCHIVE_PREFIX.length), value])));
@@ -1410,16 +1417,14 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           const ct = cycleTriggersFromCycle(nc); setCycleTriggers(ct);
           // перенос ключей дедупа в партиях: уже сработавшие этапы не должны создать задачи повторно
           if (Array.isArray(settings.purchaseBatches)) {
-            let touched = false;
-            const migB = settings.purchaseBatches.map((b) => {
+            setPurchaseBatches((batches) => batches.map((b) => {
               const f = b && b.cycle && b.cycle.fired;
               if (!f || typeof f !== "object") return b;
               const nf = { ...f }; let ch = false;
               Object.keys(f).forEach((k) => { const m = /^(.+):(e|c)$/.exec(k); if (m && f[k]) { const nk = "cyc_" + m[1] + "_" + (m[2] === "c" ? "complete" : "enter"); if (!nf[nk]) { nf[nk] = true; ch = true; } } });
-              if (ch) { touched = true; return { ...b, cycle: { ...b.cycle, fired: nf } }; }
+              if (ch) return { ...b, cycle: { ...b.cycle, fired: nf } };
               return b;
-            });
-            if (touched) setPurchaseBatches(migB);
+            }));
           }
         }
         if (settings.unitConst && typeof settings.unitConst === "object") { setUnitConst((c) => ({ ...c, ...settings.unitConst })); syncedRef.current.settings.unitConst = stableJson(settings.unitConst); }
@@ -1553,7 +1558,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   // сохранение общих настроек
   useEffect(() => {
     if (!loaded) return;
-    const items = { statuses, warehouses, purchases, purchaseBatches, bloggerDB, razdachDB, defaultTasks, taskLabels, taskTags, taskTriggers, cycleTriggers, analyticsCriteria, kanbanCols, opTypes, opDone, subjects, customDBs, dbColumns, focusLine, focusLines, strategy, duties, agents, profiles, prodCycle, unitConst, wbApiKey, ozCfg, msCfg, wbOrders, wbOrdersMeta, wbAdKey, wbAdSpend, wbAdMeta, wbSales, wbSalesMeta, wbOrdSum, wbOrdSumMeta, rnp: { startDate: rnpStartDate, days: rnpDays } };
+    const items = { statuses, warehouses, purchases, bloggerDB, razdachDB, defaultTasks, taskLabels, taskTags, taskTriggers, cycleTriggers, analyticsCriteria, kanbanCols, opTypes, opDone, subjects, customDBs, dbColumns, focusLine, focusLines, strategy, duties, agents, profiles, prodCycle, unitConst, wbApiKey, ozCfg, msCfg, wbOrders, wbOrdersMeta, wbAdKey, wbAdSpend, wbAdMeta, wbSales, wbSalesMeta, wbOrdSum, wbOrdSumMeta, rnp: { startDate: rnpStartDate, days: rnpDays } };
 
     // Сразу (синхронно) помечаем изменённые ключи «грязными», чтобы входящее
     // realtime-эхо старого значения не затёрло свежую правку до её записи в БД.
@@ -1596,7 +1601,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
       }
     }, 600);
     return () => clearTimeout(t);
-  }, [statuses, warehouses, purchases, purchaseBatches, bloggerDB, razdachDB, defaultTasks, taskLabels, taskTags, taskTriggers, cycleTriggers, analyticsCriteria, kanbanCols, opTypes, opDone, subjects, customDBs, dbColumns, focusLine, focusLines, strategy, duties, agents, profiles, prodCycle, unitConst, wbApiKey, ozCfg, msCfg, wbOrders, wbOrdersMeta, wbAdKey, wbAdSpend, wbAdMeta, wbSales, wbSalesMeta, wbOrdSum, wbOrdSumMeta, rnpStartDate, rnpDays, loaded]);
+  }, [statuses, warehouses, purchases, bloggerDB, razdachDB, defaultTasks, taskLabels, taskTags, taskTriggers, cycleTriggers, analyticsCriteria, kanbanCols, opTypes, opDone, subjects, customDBs, dbColumns, focusLine, focusLines, strategy, duties, agents, profiles, prodCycle, unitConst, wbApiKey, ozCfg, msCfg, wbOrders, wbOrdersMeta, wbAdKey, wbAdSpend, wbAdMeta, wbSales, wbSalesMeta, wbOrdSum, wbOrdSumMeta, rnpStartDate, rnpDays, loaded]);
 
   // Построчное сохранение задач (таблица jobs). Пишем только изменённые строки,
   // удаляем только исчезнувшие — чужая старая копия массива больше не затирает соседние задачи.
@@ -1691,6 +1696,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
       },
       onJobDelete: (id) => { if (dirtyJobsRef.current.has(id)) return; delete syncedJobsRef.current[id]; setJobs((prev) => prev.filter((x) => x.id !== id)); },
       onSetting: (key, value) => {
+        if (key === "purchaseBatches") { receivePurchaseBatches(value); return; }
         const js = stableJson(value);
         if (syncedRef.current.settings[key] === js) return;
         if (dirtyRef.current.settings.has(key)) return;
@@ -1719,7 +1725,6 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         if (key === "statuses") setStatuses(value);
         else if (key === "warehouses") setWarehouses(value);
         else if (key === "purchases") setPurchases(value);
-        else if (key === "purchaseBatches") setPurchaseBatches(value || []);
         else if (key.startsWith(BATCH_ARCHIVE_PREFIX) && typeof value === "string") {
           setBatchArchive((current) => ({ ...current, [key.slice(BATCH_ARCHIVE_PREFIX.length)]: value }));
         }
@@ -2536,6 +2541,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     setSwitchingProject(true);
     try {
       const results = await Promise.all([
+        flushPurchaseBatches(),
         ...allProducts.filter((row) => syncedRef.current.products.get(row.id) !== JSON.stringify(row)).map(upsertProduct),
         ...jobs.filter((row) => syncedJobsRef.current[row.id] !== JSON.stringify(row)).map(upsertJobRow),
         ...Object.entries(desiredRef.current.settings).filter(([key, value]) => syncedRef.current.settings[key] !== value).map(([key, value]) => upsertSetting(key, JSON.parse(value))),
@@ -4190,11 +4196,13 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
   const active = workingBatches.find((b) => b.id === activeId) || workingBatches[0] || null;
   useEffect(() => { onActiveChange && onActiveChange(active ? active.id : null); }, [active && active.id]);
 
-  const addBatch = () => { const id = uid(); const b = { id, name: `Партия #${list.length + 1}`, status: "draft", cny: defaultRates.cny || "", usd: defaultRates.usd || "", cargo: defaultRates.cargo || "", commission: "", insurance: "", items: [], payments: [] }; onChange([...list, b]); setActiveId(id); };
-  const dupBatch = (id) => { const src = list.find((b) => b.id === id); if (!src) return; const nid = uid(); const copy = JSON.parse(JSON.stringify({ ...src, id: nid, name: `${src.name} (копия)`, items: (src.items || []).map((it) => ({ ...it, id: uid() })) })); const at = list.findIndex((b) => b.id === id); const next = list.slice(); next.splice(at + 1, 0, copy); onChange(next); setActiveId(nid); };
-  const renameBatch = (id, name) => onChange(list.map((b) => (b.id === id ? { ...b, name: name.trim() || "Партия" } : b)));
-  const removeBatch = (id) => { onChange(list.filter((b) => b.id !== id)); if (id === activeId) setActiveId(null); };
-  const patchBatch = (p) => onChange(list.map((b) => (b.id === active.id ? { ...b, ...p } : b)));
+  const addBatch = () => { const id = uid(); const b = { id, name: `Партия #${list.length + 1}`, status: "draft", cny: defaultRates.cny || "", usd: defaultRates.usd || "", cargo: defaultRates.cargo || "", commission: "", insurance: "", items: [], payments: [] }; onChange((current) => [...current, b]); setActiveId(id); };
+  const dupBatch = (id) => { const src = list.find((b) => b.id === id); if (!src) return; const nid = uid(); const copy = JSON.parse(JSON.stringify({ ...src, id: nid, name: `${src.name} (копия)`, items: (src.items || []).map((it) => ({ ...it, id: uid() })) })); onChange((current) => { const at = current.findIndex((b) => b.id === id); const next = current.slice(); next.splice(at + 1, 0, copy); return next; }); setActiveId(nid); };
+  const renameBatch = (id, name) => onChange((current) => current.map((b) => (b.id === id ? { ...b, name: name.trim() || "Партия" } : b)));
+  const removeBatch = (id) => { onChange((current) => current.filter((b) => b.id !== id)); if (id === activeId) setActiveId(null); };
+  const patchBatch = (patch) => onChange((current) => current.map((batch) => (batch.id === active.id
+    ? { ...batch, ...(typeof patch === "function" ? patch(batch) : patch) }
+    : batch)));
   // производственный цикл партии
   const cyc = active && active.cycle;
   const cycStarted = !!(cyc && cyc.started && Array.isArray(cyc.stages));
@@ -4209,7 +4217,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
   const startCycle = () => { patchBatch({ cycle: { started: true, startDate: todayISO(), fired: {}, cycleId: pickedCycle ? pickedCycle.id : null, stages: buildCycleStages(pickedCycle) } }); setCycOpen(true); };
   const switchCycle = (id) => { const cy = (cycles || []).find((c) => c.id === id); if (!cy) return; if (!window.confirm(`Заменить этапы партии этапами цикла «${cy.name}»? Отметки «пройдено» сохранятся для совпадающих этапов.`)) return; patchCyc({ cycleId: id, stages: buildCycleStages(cy, cycSt) }); };
   const swapCycStage = (oldId, L) => patchCyc({ stages: cycSt.map((s) => (s.id === oldId ? { ...s, id: L.id, name: L.name } : s)) });
-  const patchCyc = (p) => patchBatch({ cycle: { ...(active.cycle || {}), ...p } });
+  const patchCyc = (p) => patchBatch((batch) => ({ cycle: { ...(batch.cycle || {}), ...p } }));
   cycFresh.current = { cyc: active && active.cycle, patch: patchCyc };
   const renameCycStage = (id, name) => patchCyc({ stages: cycSt.map((s) => (s.id === id ? { ...s, name } : s)) });
   const moveCycStageTo = (from, to) => { if (from == null || from === to || to < 0 || to >= cycSt.length) return; const a = cycSt.slice(); const [it] = a.splice(from, 1); a.splice(to, 0, it); patchCyc({ stages: a }); };
@@ -4258,20 +4266,20 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
   };
   const fmtDM = (iso) => { if (!iso) return ""; const d = new Date(iso); return isNaN(d) ? "" : String(d.getDate()).padStart(2, "0") + "." + String(d.getMonth() + 1).padStart(2, "0"); };
   const stageDev = (s) => { const d = cycDates[s.id]; if (!s.actualDate || !d || !d.endISO) return null; return Math.round((new Date(s.actualDate) - new Date(d.endISO)) / 86400000); }; // >0 позже плана
-  const addItem = (productId) => { patchBatch({ items: [...(active.items || []), { id: uid(), productId, priceCny: "", qty: "" }] }); setPicker(false); setPq(""); };
-  const setItem = (iid, k, v) => patchBatch({ items: active.items.map((it) => (it.id === iid ? { ...it, [k]: v } : it)) });
-  const removeItem = (iid) => patchBatch({ items: active.items.filter((it) => it.id !== iid) });
+  const addItem = (productId) => { patchBatch((batch) => ({ items: [...(batch.items || []), { id: uid(), productId, priceCny: "", qty: "" }] })); setPicker(false); setPq(""); };
+  const setItem = (iid, k, v) => patchBatch((batch) => ({ items: batch.items.map((it) => (it.id === iid ? { ...it, [k]: v } : it)) }));
+  const removeItem = (iid) => patchBatch((batch) => ({ items: batch.items.filter((it) => it.id !== iid) }));
   // количество по размерам: обновляем qtyBySize и пересчитываем общий qty = сумма
-  const setItemSizeQty = (iid, sid, v) => patchBatch({ items: active.items.map((it) => {
+  const setItemSizeQty = (iid, sid, v) => patchBatch((batch) => ({ items: batch.items.map((it) => {
     if (it.id !== iid) return it;
     const qbs = { ...(it.qtyBySize || {}), [sid]: v };
     const sum = Object.values(qbs).reduce((a, x) => a + (isNaN(toNum(x)) ? 0 : toNum(x)), 0);
     return { ...it, qtyBySize: qbs, qty: String(sum) };
-  }) });
+  }) }));
   // фактическая оплата поставщику частями
-  const addPayment = () => patchBatch({ payments: [...(active.payments || []), { id: uid(), amount: "", note: "", date: new Date().toISOString().slice(0, 10) }] });
-  const setPayment = (pid, k, v) => patchBatch({ payments: (active.payments || []).map((p) => (p.id === pid ? { ...p, [k]: v } : p)) });
-  const removePayment = (pid) => patchBatch({ payments: (active.payments || []).filter((p) => p.id !== pid) });
+  const addPayment = () => patchBatch((batch) => ({ payments: [...(batch.payments || []), { id: uid(), amount: "", note: "", date: new Date().toISOString().slice(0, 10) }] }));
+  const setPayment = (pid, k, v) => patchBatch((batch) => ({ payments: (batch.payments || []).map((p) => (p.id === pid ? { ...p, [k]: v } : p)) }));
+  const removePayment = (pid) => patchBatch((batch) => ({ payments: (batch.payments || []).filter((p) => p.id !== pid) }));
 
   const fmtRub = (n) => (isNaN(n) ? "—" : Math.round(n).toLocaleString("ru-RU") + " ₽");
   const fmtCny = (n) => (isNaN(n) ? "—" : (Math.round(n * 100) / 100).toLocaleString("ru-RU") + " ¥");

@@ -279,7 +279,7 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
   }catch(error){
    const code=error.status || (error.code==='23505'?409:error.code==='22P02'?400:500);
    if(code>=500)logger.error('api_error',{path:new URL(request.url).pathname,code:error.code||'internal'});
-   return json({error:code===500?'Ошибка сервера. Повторите позже.':code===409?'Запись уже существует':code===400&&!(error instanceof ApiError)?'Некорректные данные':error.message},code);
+   return json({error:code===500?'Ошибка сервера. Повторите позже.':code===409&&!(error instanceof ApiError)?'Запись уже существует':code===400&&!(error instanceof ApiError)?'Некорректные данные':error.message},code);
   }
  };
 }
