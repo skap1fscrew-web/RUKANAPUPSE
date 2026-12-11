@@ -78,6 +78,7 @@ export async function syncLogistics(pool,project,days,{
 }={}){
  const table=project==='melori'?'settings':project==='droprise'?'droprise_settings':null;if(!table)throw new Error('PROJECT');
  const cfg=(await pool.query(`select value from ${table} where key='ozCfg'`)).rows[0]?.value;if(!cfg?.clientId||!cfg.apiKey)throw new Error('LOGISTICS_CREDENTIALS');
+ const recoveryDays=new Set();
  if(recoverThrough){
   const {rows:gaps}=await pool.query(`
    with bounds as (
@@ -88,13 +89,21 @@ export async function syncLogistics(pool,project,days,{
    )
    select calendar.day::date::text as day
    from bounds cross join lateral generate_series(bounds.first,least(bounds.last,$3::date-7),interval '1 day') calendar(day)
-   where not exists (
-    select 1 from app_private.ozon_logistics_days
-    where project=$1 and accrual_day=calendar.day::date
-   )
+   left join app_private.ozon_logistics_days saved
+    on saved.project=$1 and saved.accrual_day=calendar.day::date
+   where saved.accrual_day is null or (saved.payload->>'accountId'=$2 and (
+    saved.payload->>'source' is distinct from '/v1/finance/accrual/by-day'
+    or jsonb_typeof(saved.payload->'accruals') is distinct from 'array'
+    or exists (
+     select 1 from jsonb_array_elements(case when jsonb_typeof(saved.payload->'accruals')='array'
+      then saved.payload->'accruals' else '[]'::jsonb end) entry
+     where entry->>'date' is distinct from saved.accrual_day::text
+    )
+   ))
    order by calendar.day desc limit 7
   `,[project,String(cfg.clientId),recoverThrough]);
-  days=[...new Set([...days,...gaps.map(row=>row.day)])];
+  for(const {day} of gaps)recoveryDays.add(day);
+  days=[...new Set([...days,...recoveryDays])];
  }
  if(!days.length)return;
  // Используем сохранённый полный каталог, включая архивные offer_id и все SKU источников.
@@ -102,7 +111,7 @@ export async function syncLogistics(pool,project,days,{
  if(!snapshot?.products?.length)throw new Error('LOGISTICS_NO_CATALOGUE');
  const skuMap={};for(const p of snapshot.products)for(const sku of [p.sku,...(p.sources||[]).map(x=>x.sku)])if(sku){const code=String(p.offer_id).split('_')[0];if(skuMap[String(sku)]&&skuMap[String(sku)]!==code)throw new Error('LOGISTICS_SKU_CONFLICT');skuMap[String(sku)]=code;}
  for(const day of days){
-  if(isFrozenDay(day)&&(await pool.query('select 1 from app_private.ozon_logistics_days where project=$1 and accrual_day=$2',[project,day])).rowCount)continue;
+  if(isFrozenDay(day)&&!recoveryDays.has(day)&&(await pool.query('select 1 from app_private.ozon_logistics_days where project=$1 and accrual_day=$2',[project,day])).rowCount)continue;
   const rows=await fetchOzonAccrualDay(cfg,day,fetcher);
   const summary=summarizeLogistics(rows,skuMap);
   await pool.query('insert into app_private.ozon_logistics_days(project,accrual_day,payload) values($1,$2,$3) on conflict(project,accrual_day) do update set payload=excluded.payload,updated_at=now()',[project,day,JSON.stringify({v:5,source:'/v1/finance/accrual/by-day',accountId:String(cfg.clientId),...summary,accruals:rows})]);
@@ -121,8 +130,10 @@ export async function startLogisticsHistory(pool,{enabled=true,logger=console}={
    try{
     const today=moscowDay();
     for(const project of ['droprise','melori']){
-     const refreshed=(await connection.query('select 1 from app_private.ozon_logistics_days where project=$1 and accrual_day=$2 and updated_at::date=current_date',[project,today])).rowCount;
-     if(!refreshed){const days=Array.from({length:7},(_,i)=>moscowDay(new Date(Date.now()-i*86400000))).reverse();await syncLogistics(pool,project,days,{logger});}
+     try {
+      const refreshed=(await connection.query('select 1 from app_private.ozon_logistics_days where project=$1 and accrual_day=$2 and updated_at::date=current_date',[project,today])).rowCount;
+      if(!refreshed){const days=Array.from({length:7},(_,i)=>moscowDay(new Date(Date.now()-i*86400000))).reverse();await syncLogistics(pool,project,days,{logger});}
+     } catch {logger.error('logistics_sync_failed',{project});}
     }
     for(const project of ['droprise','melori']){
      try {await syncLogistics(pool,project,[],{logger,recoverThrough:today});}

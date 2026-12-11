@@ -61,14 +61,15 @@ test('Пропуски внутри истории начислений догр
    insert into app_private.ozon_logistics_days(project,accrual_day,payload) values ('droprise',$1,$2)
   `,[day,JSON.stringify({accountId,source:'/v1/finance/accrual/by-day',accruals})]);
   await snapshot('2026-11-20','previous-account',[]);
-  await snapshot('2026-11-23','738786',[{accrual_id:23}]);
-  await snapshot('2026-11-26','738786',[{accrual_id:26}]);
+  await snapshot('2026-11-23','738786',[{accrual_id:23,date:'2026-11-23'}]);
+  await snapshot('2026-11-25','738786',[{accrual_id:22,date:'2026-11-22'}]);
+  await snapshot('2026-11-26','738786',[{accrual_id:26,date:'2026-11-26'}]);
   const requested=[];
   await syncLogistics(db,'droprise',[],{recoverThrough:'2026-12-11',logger:{info(){}},fetcher:async(url,request)=>{
    const {date}=JSON.parse(request.body);
    assert.equal(request.headers['Client-Id'],'738786');
    requested.push(date);
-   return Response.json({accruals:[posting(Number(date.slice(-2)),date,[service(29,'-100')])]});
+   return Response.json({accruals:[{...posting(Number(date.slice(-2)),date,[service(29,'-100')]),date}]});
   }});
   assert.deepEqual(requested,['2026-11-25','2026-11-24']);
   const {rows}=await db.query(`
