@@ -20,7 +20,7 @@ import { yandexEconomics } from "./lib/yandexEconomics";
 import {mergeMetricSetting, historyCutoff, historyDay} from "./lib/historyPolicy";
 import { createPortal } from "react-dom";
 import { invokeFunction, isTimeweb } from "./lib/supabase";
-import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useId, memo, Fragment } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useId, startTransition, memo, Fragment } from "react";
 import ReconciliationBoard from "./ReconciliationBoard";
 import OzonMiniCalculator from "./OzonMiniCalculator";
 import ProductCardCalculator from "./ProductCardCalculator";
@@ -10430,12 +10430,13 @@ function readRnpRowSettings(key, marketplace) {
 function RnpProductImage({ src, onOpen }) {
   return (
     <button onClick={onOpen} title="Открыть карточку" className="shrink-0 overflow-hidden rounded-md" style={{ width: 66.75, height: 89 }}>
-      <img src={src} alt="" className="h-full w-full object-cover" />
+      <img src={src} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
     </button>
   );
 }
 
 const RNP_PRODUCT_ACTION = "flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition";
+const RNP_PRODUCT_BATCH_SIZE = 8;
 
 function closingPriceTitle(market, snapshot, price) {
   const title = `Цена ${market} до СПП на конец дня · ${new Date(snapshot.capturedAt).toLocaleString("ru-RU")}`;
@@ -10450,6 +10451,8 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   useEffect(() => lsSet(project + ":rnp.marketplace", marketplace), [project, marketplace]);
   useLayoutEffect(()=>{if(project!=="droprise"&&marketplace==="ym")setMarketplace("wb");},[project,marketplace]);
   const tableScrollRef = useRef(null);
+  const loadMoreProductsRef = useRef(null);
+  const [productBatch, setProductBatch] = useState(null);
   const savedScrollRef = useRef({ top: 0, left: 0 });
   const switchMarketplace = (id) => {
     const el = tableScrollRef.current;
@@ -10589,10 +10592,20 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
       ...(!singleProduct && marketplace === source && groupDay >= iso(start) && groupPriceFrom < iso(start) ? {priceFrom: groupPriceFrom} : {}),
     })}`, {credentials: "include", signal: controller.signal})
       .then(async (response) => { const data = await response.json(); if (!response.ok) throw new Error(data.error || "Не удалось загрузить историю остатков"); return data; });
-    const marketRequest = load(marketplace === "ym" ? "ozon" : marketplace);
-    Promise.all([marketRequest, marketplace === "ozon" ? marketRequest : load("ozon")])
-      .then(([data, own]) => setStockHistory({scope: stockScope, days: data.days || {}, ownDays: own.days || {}, priceDays: data.priceDays || {}, logisticsDays: data.logisticsDays || {}}))
-      .catch((error) => { if (error.name !== "AbortError") setStockError("История остатков временно недоступна"); });
+    const accept = patch => {
+      if (!controller.signal.aborted) {
+        setStockHistory(previous => ({...(previous.scope === stockScope ? previous : {}), scope: stockScope, ...patch}));
+      }
+    };
+    load(marketplace === "ym" ? "ozon" : marketplace)
+      .then(data => accept({
+        days: data.days || {}, priceDays: data.priceDays || {}, logisticsDays: data.logisticsDays || {},
+        ...(marketplace !== "wb" ? {ownDays: data.days || {}} : {}),
+      }))
+      .catch(() => { if (!controller.signal.aborted) setStockError("История остатков временно недоступна"); });
+    if (marketplace === "wb") {
+      load("ozon").then(data => accept({ownDays: data.days || {}})).catch(() => {});
+    }
     return () => controller.abort();
   }, [stockScope]);
   const [ymHistory,setYmHistory]=useState({});
@@ -10785,6 +10798,19 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const grouping = activeGroup && activeGroup.id !== "all";
   const productsById = grouping ? new Map(filteredProducts.map(product => [product.id, product])) : null;
   const list = grouping ? activeGroup.ids.map(id => productsById.get(id)) : filteredProducts;
+  const batchScope = JSON.stringify([project, activeGroup?.id, st, pur, saleFilter, q.trim().toLowerCase()]);
+  const productLimit = productBatch?.scope === batchScope ? productBatch.limit : RNP_PRODUCT_BATCH_SIZE;
+  const hasMoreProducts = list.length > productLimit;
+  useEffect(() => {
+    if (!hasMoreProducts) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      startTransition(() => setProductBatch({scope: batchScope, limit: productLimit + RNP_PRODUCT_BATCH_SIZE}));
+    }, {root: tableScrollRef.current, rootMargin: "0px 0px 480px"});
+    observer.observe(loadMoreProductsRef.current);
+    return () => observer.disconnect();
+  }, [batchScope, hasMoreProducts, productLimit]);
   const activeComment = commentSelection?.scope === commentScope &&
     shownGroups.some(group => group.id === RNP_COMMENT_ROW) &&
     list.some(product => product.id === commentSelection.productId) ? commentSelection : null;
@@ -10931,7 +10957,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
             </thead>
             <tbody>
               {grouping && !list.length && <tr><td colSpan={dayList.length + (showFund ? 3 : 2)}><div className="sticky left-0 max-w-[360px] px-4 py-8 text-[#636877]">{activeGroup.unavailable || (activeGroup.unknown ? "По доступным данным совпадений пока нет" : "По этому условию товаров нет")}</div></td></tr>}
-              {list.map((p, index) => {
+              {(hasMoreProducts ? list.slice(0, productLimit) : list).map((p, index) => {
                 const dividerClass = index < list.length - 1 ? "rnp-product-divider" : undefined;
                 const category = abcCategory(abcSettings[rnpAbcKey(marketplace, p.id)]);
                 const b = rnpBudget(p, ozAd);
@@ -11244,6 +11270,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                   </tr>
                 ));
               })}
+              {hasMoreProducts && <tr aria-hidden="true"><td colSpan={dayList.length + (showFund ? 3 : 2)} ref={loadMoreProductsRef} style={{height: 1, padding: 0}} /></tr>}
             </tbody>
           </table>
         </RnpTableScroll>
