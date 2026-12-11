@@ -336,7 +336,6 @@ body { margin: 0; }
 /* Сохраняем размеры доски при смене масштаба и подсветке перетаскивания. */
 .tasks-toolbar {
   border-bottom:1px solid transparent;
-  box-shadow:inset 0 -0.5px #e3e7ed;
 }
 .tasks-column {
   background:#f6f7f9;
