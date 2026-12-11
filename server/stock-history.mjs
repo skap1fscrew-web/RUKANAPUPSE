@@ -1,5 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
+import {ozonProductDisplay} from './ozon-product-display.mjs';
 const sleep=(ms,signal)=>delay(ms,undefined,{signal});
 export const moscowDay=(now=new Date())=>new Date(now.getTime()+3*3600000).toISOString().slice(0,10);
 export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep,signal}={}) {
@@ -43,7 +44,7 @@ export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep,s
   const batch=ids.slice(i,i+100),data=await call('/v3/product/info/list',{product_id:batch});
   if(!Array.isArray(data.items)||data.items.length!==batch.length||new Set(data.items.map(x=>x.id)).size!==batch.length||data.items.some(x=>!batch.includes(x.id)))throw new Error('OZON_INCOMPLETE_DETAILS');
   for(const item of data.items){
-   products.push({id:item.id,offer_id:item.offer_id,sku:item.sku,sources:item.sources,stocks:item.stocks});
+   products.push({id:item.id,offer_id:item.offer_id,sku:item.sku,sources:item.sources,stocks:item.stocks,...ozonProductDisplay(item)});
    if(item.sku)skus.add(item.sku);
    for(const source of item.sources||[])if(source.sku)skus.add(source.sku);
   }

@@ -177,5 +177,33 @@ test('Журнал сверяет сальдо с Ozon, сохраняет се�
     const overlap=await loadOzonFinanceJournal(db,'droprise',first,first,{today});
     assert.equal(overlap.rows.reduce((sum,row)=>sum+row.cents,0),384000);
     assert.deepEqual(overlap.coverage.buyoutMissingDays,[first]);
+
+    await setting('ozCfg',{clientId:'738786',apiKey:'fixture'});
+    await db.query("update app_private.stock_snapshots set payload=$1 where project='droprise'",[JSON.stringify({products:[
+      {offer_id:'04754',sku:3901238031},
+      {offer_id:'05532_blue',sku:22,name:'Наушники',image:'https://cdn1.ozone.ru/snapshot.jpg'},
+    ]})]);
+    const catalogueDay='2026-12-06';
+    await dayData(catalogueDay,[purchase(10,catalogueDay,3901238031,1,2000,-400),purchase(11,catalogueDay,22,1,1000,-100)]);
+    const calls=[];
+    const fetcher=async(url,request)=>{
+      calls.push([new URL(url).pathname,request.headers['Client-Id'],JSON.parse(request.body)]);
+      return Response.json({items:[
+        {offer_id:'05532_blue',name:'Чужое имя'},
+        {offer_id:'04754',name:'Huawei FreeLace Lite, зелёные',primary_image:['https://cdn1.ozone.ru/04754.jpg']},
+      ]});
+    };
+    const report=await loadOzonFinanceJournal(db,'droprise',catalogueDay,catalogueDay,{today:after,fetcher});
+    assert.deepEqual(calls,[['/v3/product/info/list','738786',{offer_id:['04754']}]]);
+    const [external,known]=report.products;
+    assert.equal(external.code,'04754');
+    assert.equal(external.name,'Huawei FreeLace Lite, зелёные');
+    assert.equal(external.image,'https://cdn1.ozone.ru/04754.jpg');
+    assert.equal(external.accruals,160000);
+    assert.equal(known.name,'Наушники');
+    assert.equal(known.image,'https://cdn1.ozone.ru/snapshot.jpg');
+    const cached=await loadOzonFinanceJournal(db,'droprise',catalogueDay,catalogueDay,{today:after,fetcher});
+    assert.equal(calls.length,1);
+    assert.equal(cached.products[0].image,external.image);
   } finally {await db.close();}
 });

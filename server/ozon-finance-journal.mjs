@@ -8,6 +8,7 @@ import {loadOzonTaxSettings} from './tax-settings.mjs';
 import {resolveOzonJournalCosts} from './ozon-journal-costs.mjs';
 import {loadOzonBuyoutDays} from './ozon-buyout-history.mjs';
 import {journalCategory} from './ozon-journal-categories.mjs';
+import {lookupOzonProductDisplays,ozonProductDisplay} from './ozon-product-display.mjs';
 
 const names = new Map(Object.entries(accrualTypes).map(([id,name]) => [Number(id),name]));
 const total = (rows,key) => rows.reduce((sum,row) => sum + row[key],0);
@@ -257,10 +258,27 @@ function groupArchive(rows,from,to) {
   return byDay;
 }
 
-export async function loadOzonFinanceJournal(pool,project,from,to,{today=historyDay(),readOnly=false}={}) {
+async function addProductDisplays(products,catalogue,recordedOffers,config,fetcher) {
+  const byCode = new Map();
+  for (const product of catalogue) {
+    const code = baseCode(product.offer_id);
+    if (code&&(!byCode.has(code)||product.offer_id===code)) byCode.set(code,product);
+  }
+  const withProfiles = products.map(product=>{
+    const entry = byCode.get(product.code);
+    const offer = entry?.offer_id ?? recordedOffers.get(product.code) ?? product.code;
+    return {product,offer,profile:ozonProductDisplay(entry ?? {})};
+  });
+  const missing = withProfiles.filter(({profile})=>!profile.name||!profile.image).map(({offer})=>offer);
+  const fetched = await lookupOzonProductDisplays(config,missing,fetcher);
+  return withProfiles.map(({product,offer,profile})=>({...product,...profile,...fetched.get(offer)}));
+}
+
+export async function loadOzonFinanceJournal(pool,project,from,to,{today=historyDay(),readOnly=false,fetcher=fetch}={}) {
   const table = project==='droprise'?'droprise_settings':'settings';
   const config = (await pool.query(`
-    select value->>'clientId' as account_id, nullif(value->>'perfId','') is not null as performance
+    select value->>'clientId' as account_id, value->>'apiKey' as api_key,
+      nullif(value->>'perfId','') is not null as performance
     from ${table} where key='ozCfg'
   `)).rows[0];
   const accountId = config?.account_id;
@@ -284,6 +302,7 @@ export async function loadOzonFinanceJournal(pool,project,from,to,{today=history
   const catalogueProducts=catalogue.rows[0]?.products ?? [];
   const links=catalogueIndex(catalogueProducts);
   const productNames = new Map(catalogueProducts.filter(row=>row.offer_id&&row.name).map(row=>[baseCode(row.offer_id),row.name]));
+  const recordedOffers = new Map();
   const postings=postingProducts(history.rows);
   const dayMap=new Map();
   if (pilot) {
@@ -294,7 +313,12 @@ export async function loadOzonFinanceJournal(pool,project,from,to,{today=history
       const {day}=daily;
       if (day<from||day>to) continue;
       const items=products.get(day)??[];
-      for (const row of items) if (!row.unmapped&&!productNames.has(baseCode(row.code))) productNames.set(baseCode(row.code),row.name);
+      for (const row of items) {
+        if (row.unmapped) continue;
+        const code = baseCode(row.code);
+        if (!productNames.has(code)) productNames.set(code,row.name);
+        if (!recordedOffers.has(code)) recordedOffers.set(code,row.code);
+      }
       const result=archiveJournalDay(pilot,daily,items,account.get(day)??[],pending.get(day)??[]);
       if (result) dayMap.set(day,result);
     }
@@ -311,6 +335,7 @@ export async function loadOzonFinanceJournal(pool,project,from,to,{today=history
   const archiveBuyoutCosts = [];
   for (const [day,entries] of buyoutDays) {
     if (!entries.length) continue;
+    for (const entry of entries) if (entry.offer) recordedOffers.set(baseCode(entry.offer),entry.offer);
     const date = dayMap.get(day) ?? {day,rows:[],sales:[],financeAvailable:false};
     dayMap.set(day,date);
     const start = date.sales.length;
@@ -320,6 +345,7 @@ export async function loadOzonFinanceJournal(pool,project,from,to,{today=history
   await resolveOzonJournalCosts(pool,project,accountId,[...live,...archiveBuyoutCosts],{today,readOnly});
   const dates=latest.rows[0];
   const first=isMoskvin&&(!dates.first||OZON_MOSKVIN.from<dates.first)?OZON_MOSKVIN.from:dates.first;
-  return {...summarizeOzonJournal([...dayMap.values()],from,to,dates.last??(pilot?OZON_MOSKVIN.to:null),today,taxRates,productNames,buyoutMissingDays),
-    first,accountId};
+  const report = summarizeOzonJournal([...dayMap.values()],from,to,dates.last??(pilot?OZON_MOSKVIN.to:null),today,taxRates,productNames,buyoutMissingDays);
+  const products = await addProductDisplays(report.products,catalogueProducts,recordedOffers,{clientId:accountId,apiKey:config.api_key},fetcher);
+  return {...report,products,first,accountId};
 }

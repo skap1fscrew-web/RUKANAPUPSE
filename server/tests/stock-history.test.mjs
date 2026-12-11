@@ -16,11 +16,13 @@ test('Ozon проходит каталог по курсору, сохраняе
  const result=await collectStocks('ozon',{clientId:'1',apiKey:'test'},{pause:async()=>{},fetcher:async(url,options)=>{
   const body=JSON.parse(options.body);calls.push([url,body]);
   if(url.endsWith('/v3/product/list'))return reply({result:body.last_id?{items:[{product_id:2}],total_items:2,last_id:'b'}:{items:[{product_id:1}],total_items:2,last_id:'a'}});
-  if(url.endsWith('/v3/product/info/list'))return reply({items:[1,2].map(id=>({id,offer_id:`0${id}`,sku:id*10,sources:[],stocks:{stocks:[]}}))});
+  if(url.endsWith('/v3/product/info/list'))return reply({items:[1,2].map(id=>({id,offer_id:`0${id}`,sku:id*10,sources:[],stocks:{stocks:[]},
+   name:`Товар ${id}`,primary_image:[`https://cdn1.ozone.ru/${id}.jpg`]}))});
   return reply({items:[{sku:10,warehouse_id:7,valid_stock_count:0,outbound_pending_delivery:3},{sku:20,warehouse_id:8,valid_stock_count:4}]});
  }});
  assert.equal(calls.filter(x=>x[0].endsWith('/v3/product/list')).length,2);
  assert.equal(result.products[0].offer_id,'01');assert.equal(result.rows[0].valid_stock_count,0);
+ assert.equal(result.products[0].name,'Товар 1');assert.equal(result.products[0].image,'https://cdn1.ozone.ru/1.jpg');
 });
 test('Повтор строки Ozon прерывает снимок',async()=>{
  await assert.rejects(collectStocks('ozon',{clientId:'1',apiKey:'test'},{pause:async()=>{},fetcher:async url=>{

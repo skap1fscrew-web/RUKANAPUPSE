@@ -58,6 +58,7 @@ const shortDay = day => shortDates.format(new Date(day+"T12:00:00Z"));
 const tone = value => value<0?"text-[#A6433D]":value>0?"text-[#08745D]":"";
 const operationAmount = row => row.cents;
 const includedCostAmount = part => part.included&&part.costCents!=null?-part.costCents:null;
+const displayName = (name,code) => typeof name==="string"&&name.trim()!==code ? name.trim() : "";
 
 function recentPeriod() {
   const to=lastClosedDay();
@@ -109,7 +110,9 @@ function Efficiency({metric,scope,missingDays,coverage}) {
 
 function ProductPicker({products,byCode,query,onQuery,selected,onSelect}) {
   const term=query.trim().toLocaleLowerCase("ru");
-  const enriched=products.map(row=>({...row,photo:byCode.get(row.code)?.image,name:byCode.get(row.code)?.name||row.name}));
+  const enriched=products.map(row=>({
+    ...row,photo:byCode.get(row.code)?.image,name:displayName(byCode.get(row.code)?.name||row.name,row.code),
+  }));
   const matching=enriched.filter(row=>`${row.code} ${row.name}`.toLocaleLowerCase("ru").includes(term));
   return <aside className="min-w-0 rounded-xl border border-[#D9DDE6] p-2" aria-label="Выбор товара">
     <p className="mb-1 font-semibold">Товары</p>
@@ -121,7 +124,7 @@ function ProductPicker({products,byCode,query,onQuery,selected,onSelect}) {
           :<span className="grid h-[43px] w-8 shrink-0 place-items-center rounded-md bg-[#F4F5F7] text-[#626879]"><ImageIcon size={16} aria-hidden="true"/></span>)}
         <span className="min-w-0 break-words text-xs">
           {row.code&&<span className="block text-[11px] font-semibold text-[#626879]">{row.code}</span>}
-          <span className={row.code?"font-semibold":undefined}>{row.name}</span>
+          {row.name&&<span className={row.code?"font-semibold":undefined}>{row.name}</span>}
         </span>
       </button>)}
       {!matching.length&&<p className={`${subtle} px-2 py-2`}>Товары не найдены</p>}
@@ -151,7 +154,7 @@ function CostEntries({parts,byCode}) {
     <ul className="divide-y divide-[#E1E4EA] border-t border-[#E1E4EA]">
       {parts.slice(0,limit).map(part=>{
         const amount=part.costCents==null?null:-part.costCents;
-        const productName=part.code&&byCode.get(part.code)?.name;
+        const productName=displayName(byCode.get(part.code)?.name,part.code);
         const operation=part.archive?`Продано ${part.sold}, возвраты ${part.returned}`:
           (part.kind&&kinds[part.kind])||(part.cents>0?"Продажа":"Возврат");
         const source=part.archive?"МойСклад · архив по дням":part.sourceDay&&
@@ -225,7 +228,7 @@ function OperationBreakdown({rows,byCode,showScope}) {
   return <div className="pb-2 pl-4 pr-2">
     <ul className="divide-y divide-[#E1E4EA] border-y border-[#E1E4EA]">
       {rows.slice(0,limit).map(row=>{
-        const name=row.code&&byCode.get(row.code)?.name;
+        const name=displayName(byCode.get(row.code)?.name,row.code);
         const details=[row.source,row.ref&&"Начисление "+row.ref,row.posting&&"Отправление "+row.posting,row.sku&&"SKU "+row.sku,row.units&&row.units+" шт.",row.note].filter(Boolean);
         return <li key={row.id} className="flex items-start justify-between gap-2 py-1.5">
           <div className="min-w-0 break-words">
@@ -257,8 +260,9 @@ function Journal({rows,cost,tax,scope,product,byCode,filtered}) {
   const groups=useMemo(()=>groupOperations(rows),[rows]);
   const subtotal=rows.reduce((sum,row)=>sum+row.cents,0);
   const showInternal=!!(cost||tax);
+  const name=product&&displayName(byCode.get(product.code)?.name||product.name,product.code);
   return <section className="min-w-0 space-y-2" aria-label="Журнал начислений">
-    {product&&<h3 className="break-words font-semibold">{product.code} · {byCode.get(product.code)?.name||product.name}</h3>}
+    {product&&<h3 className="break-words font-semibold">{product.code}{name&&` · ${name}`}</h3>}
     {rows.length>0&&<>
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <h3 className="font-semibold">{scope==="all"&&!filtered?"Начисления Ozon":"Начисления Ozon по выборке"}</h3>
@@ -319,8 +323,15 @@ export default function OzonFinanceJournal({project,accountId,products}) {
   const byCode=useMemo(()=>{
     const byCode=new Map((report?.products??[]).map(row=>[row.code,row]));
     for(const row of products) {
-      const code=String(row.code??"").split("_")[0];
-      if(code)byCode.set(code,{...byCode.get(code),...row});
+      const offer=String(row.code??"");
+      const code=offer.split("_")[0];
+      if(!code)continue;
+      const fallback=byCode.get(code);
+      const name=displayName(row.name,code);
+      byCode.set(code,{...fallback,...row,
+        name:name&&name!==offer?name:fallback?.name,
+        image:row.image||fallback?.image,
+      });
     }
     return byCode;
   },[products,report]);
