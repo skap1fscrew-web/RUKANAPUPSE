@@ -1,6 +1,6 @@
 import { rest, getSetting, TOKEN } from '../_shared/tg.ts';
 import { telegramUser } from './auth.ts';
-import { BLOGGER_TOKEN, sendBloggerMessage } from '../_shared/blogger-bot.ts';
+import { BLOGGER_TOKEN } from '../_shared/blogger-bot.ts';
 const origin = Deno.env.get('APP_ORIGIN') || 'https://skap1fscrew-web-rukanapupse-09ae.twc1.net';
 const headers = { 'Content-Type':'application/json', 'Access-Control-Allow-Origin':origin, 'Access-Control-Allow-Headers':'content-type', 'Access-Control-Allow-Methods':'POST, OPTIONS', 'Vary':'Origin' };
 const json = (body: unknown, status=200) => new Response(JSON.stringify(body), { status, headers });
@@ -61,20 +61,8 @@ Deno.serve(async req => {
       blogger={name:text(b.name||'',200),status:'новый',inst:link(b.inst),tg:link(b.tg),tiktok:link(b.tiktok),price:money(b.price),rating:Math.min(5,Math.max(0,money(b.rating))),image:link(b.image)};
       if(!blogger.name) throw new Error('Укажите имя блогера');
     }
-    const saved=await rest('rpc/save_telegram_blogger',{method:'POST',body:JSON.stringify({p_actor:profile.id,p_request:body.requestId,p_product:f.productId,p_date:f.date,p_entry:entry,p_blogger:blogger,p_notify:dedicated})});
+    const saved=await rest('rpc/save_telegram_blogger',{method:'POST',body:JSON.stringify({p_actor:profile.id,p_request:body.requestId,p_product:f.productId,p_date:f.date,p_entry:entry,p_blogger:blogger,p_notify_chat:dedicated?user:null})});
     if(!saved.ok) { console.error('blogger save failed',saved.status); throw new Error('Не удалось сохранить. Проверьте товар и блогера и повторите попытку'); }
-    const {notify,...result}=await saved.json();
-    if(dedicated&&notify){
-      try {
-        await sendBloggerMessage({
-          chat_id:user,
-          text:`Запись добавлена в РНП Мелори.\n${result.blogger} · ${result.code} ${result.product}\n${result.date.split('-').reverse().join('.')}`,
-        });
-      } catch {
-        // Запись уже сохранена. Сбой уведомления не отменяет интеграцию.
-        console.warn('blogger_confirmation_failed');
-      }
-    }
-    return json({result});
+    return json({result:await saved.json()});
   } catch(e) { return json({error:(e as Error).message || 'Ошибка сохранения'},400); }
 });

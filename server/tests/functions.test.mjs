@@ -4,6 +4,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {readFile} from 'node:fs/promises';
 import {legacyRest} from '../legacy-rest.mjs';
 import {historyDay} from '../history-policy.mjs';
+import {telegramBloggerDelivery} from '../telegram-blogger-delivery.mjs';
 const setup=async()=>{const db=new PGlite();for(const name of ['001-core.sql','002-blogger.sql'])await db.exec(await readFile(new URL('../sql/'+name,import.meta.url),'utf8'));return {db,pool:{query:(...a)=>db.query(...a),connect:async()=>({query:(...a)=>db.query(...a),release(){}})}};};
 test('Внутренний REST отдаёт облегчённые поля уведомлений',async()=>{
  const {db,pool}=await setup();try{await db.query('insert into jobs(id,data) values($1,$2)',['test',JSON.stringify({id:'test',title:'Задача',assignees:['a'],files:['not-needed']})]);
@@ -45,13 +46,24 @@ test('Telegram использует последнюю себестоимост�
   assert.deepEqual(await preview.json(),{value:1014.25,day:previous});
   const send=async(p_request,prod)=>await (await legacyRest(pool,new Request(internal+'save_telegram_blogger',{
    method:'POST',headers:{'content-type':'application/json'},
-   body:JSON.stringify({p_actor:'owner',p_request,p_product:product,p_date:day,p_entry:{prod},p_blogger:{name:'Блогер'},p_notify:true}),
+   body:JSON.stringify({p_actor:'owner',p_request,p_product:product,p_date:day,p_entry:{prod},p_blogger:{name:'Блогер'},p_notify:true,p_notify_chat:123}),
   }))).json();
   assert.equal((await send(request,null)).notify,true);
   assert.equal((await send(request,null)).notify,false);
   assert.equal((await send('490d0d75-748c-4fab-863a-cefdbe155707',0)).notify,true);
   const {rows:[row]}=await db.query('select data from products where id=$1',[product]);
   assert.deepEqual(row.data.rnp.entries['bloggers:'+day].map(entry=>entry.prod),[1014.25,0]);
+  const deliver=(body,secret='test-secret')=>telegramBloggerDelivery(pool,new Request('https://allplugs.test/api/telegram-blogger-delivery',{
+   method:'POST',headers:{'x-telegram-bot-api-secret-token':secret},body:JSON.stringify(body),
+  }),'test-secret');
+  await assert.rejects(deliver({action:'claim'},'wrong'),{status:401});
+  const claimed=await deliver({action:'claim'});
+  assert.equal(claimed.messages.length,2);
+  assert.ok(claimed.messages.every(message=>message.chatId===123&&message.date===day));
+  assert.deepEqual((await deliver({action:'claim'})).messages,[]);
+  for(const {id} of claimed.messages)await deliver({action:'complete',id,lease:claimed.lease});
+  await send(request,null);
+  assert.deepEqual((await deliver({action:'claim'})).messages,[]);
  } finally {await db.close();}
 });
 test('Собранные обработчики исполняются в Node и не обращаются наружу без входных данных',async()=>{

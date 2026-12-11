@@ -16,7 +16,8 @@ export async function legacyRest(pool,request) {
    await c.query('begin');
    await c.query("select set_config('app.actor',$1,true)",['telegram:'+String(b.p_actor)]);
    let alreadySaved=false;
-   if(b.p_notify===true||b.p_entry?.prod===null){
+   const notify=Number.isSafeInteger(b.p_notify_chat)&&b.p_notify_chat>0;
+   if(b.p_notify===true||notify||b.p_entry?.prod===null){
     // Используем тот же ключ блокировки, что и функция сохранения.
     await c.query('select pg_advisory_xact_lock(hashtextextended(($1::uuid)::text,0))',[b.p_request]);
     alreadySaved=(await c.query('select 1 from public.telegram_blogger_requests where id=$1',[b.p_request])).rows.length>0;
@@ -26,8 +27,13 @@ export async function legacyRest(pool,request) {
     : b.p_entry;
    const {rows}=await c.query('select public.save_telegram_blogger($1,$2,$3,$4,$5,$6) as result',
     [b.p_actor,b.p_request,b.p_product,b.p_date,JSON.stringify(entry),JSON.stringify(b.p_blogger)]);
+   if(notify&&!alreadySaved){
+    await c.query("update public.telegram_blogger_requests set result=result||jsonb_build_object('delivery',jsonb_build_object('chatId',$2::bigint)) where id=$1",
+     [b.p_request,b.p_notify_chat]);
+   }
    await c.query('commit');
-   return Response.json(b.p_notify===true?{...rows[0].result,notify:!alreadySaved}:rows[0].result);
+   const {delivery,...result}=rows[0].result;
+   return Response.json(b.p_notify===true?{...result,notify:!alreadySaved}:result);
   }
   catch(e){await c.query('rollback');throw e;}finally{c.release();}
  }

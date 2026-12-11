@@ -20,6 +20,7 @@ import {isFrozenDay,historyCutoff,historyDay} from './history-policy.mjs';
 import {ApiError,runQuery,changes} from './data.mjs';
 import {login,session,logout,sessionCookie,requireCsrf,requestReset,resetPassword,sameSecret,rateLimit,sha} from './auth.mjs';
 import {legacyRest} from './legacy-rest.mjs';
+import {telegramBloggerDelivery} from './telegram-blogger-delivery.mjs';
 const integrations=new Set(['wb-stocks','wb-adv','wb-funnel','wb-orders','wb-sales','wb-orders-sum','wb-rating','oz-sum','oz-adv','ms-stock']);
 const telegram=new Set(['tg-blogger','tg-blogger-webhook','tg-webhook','tg-tick']);
 export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,telegramEnabled=false,sendMail,loadFunction,logger=console}) {
@@ -34,6 +35,10 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
    const source=request.headers.get('origin');
    if(source&&source!==origin)throw new ApiError(403,'Недопустимый источник запроса');
    if(path==='/api/app-config'&&request.method==='GET')return json({readOnly});
+   if(path==='/api/telegram-blogger-delivery') {
+    if(!telegramEnabled||readOnly)throw new ApiError(503,'Telegram в этом окружении отключён');
+    return json(await telegramBloggerDelivery(pool,request,process.env.TG_BLOGGER_WEBHOOK_SECRET));
+   }
    if(path.startsWith('/rest/v1/')) {
     if(!sameSecret(request.headers.get('authorization'),'Bearer '+serviceKey))throw new ApiError(401,'Нет доступа');
     if(readOnly&&request.method!=='GET')throw new ApiError(503,'Сервис временно доступен только для чтения');

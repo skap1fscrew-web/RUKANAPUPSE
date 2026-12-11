@@ -37,6 +37,14 @@ AllPlugs. Последняя себестоимость берётся из ис
 `APP_ORIGIN` и `TG_BLOGGER_BOT_USERNAME`. Для входящего шлюза дополнительно
 передайте его полный адрес в `TG_BLOGGER_WEBHOOK_URL`.
 
+Если Timeweb не может обращаться к Telegram, отдельный Worker
+`telegram-relay/blogger-worker.mjs` открывает форму из чата и отправляет
+подтверждения из очереди AllPlugs. В Worker задаются `BLOGGER_MINI_APP_URL`
+(`/?miniapp=blogger&bot=integrations`) и `BLOGGER_DELIVERY_URL`
+(`/api/telegram-blogger-delivery`) с абсолютным HTTPS-адресом AllPlugs.
+Для очереди на Worker используется Cron Trigger `* * * * *` и тот же секрет
+вебхука, что в `TG_BLOGGER_WEBHOOK_SECRET` на Timeweb.
+
 ## Сборка
 
 ```sh
