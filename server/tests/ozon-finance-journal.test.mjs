@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 import {loadOzonFinanceJournal} from '../ozon-finance-journal.mjs';
+import {fetchOzonBuyoutDay} from '../ozon-buyout-history.mjs';
 
 const rub = amount => ({amount:String(amount),currency:'RUB'});
 const first='2026-12-01', second='2026-12-02', today='2026-12-03';
@@ -28,13 +29,21 @@ test('Журнал сверяет сальдо с Ozon, сохраняет се�
         '{"products":[{"offer_id":"05532","sku":22,"name":"Наушники"},{"offer_id":"05522","sku":33}]}');
     `);
     await db.exec(await readFile(new URL('../sql/009-ozon-sale-costs.sql',import.meta.url),'utf8'));
+    await db.exec(await readFile(new URL('../sql/010-ozon-buyout-days.sql',import.meta.url),'utf8'));
     const snapshot=(day,average)=>({version:2,day,direct:true,uncertain:false,items:{'05532':{average,uncertain:false}}});
     const setting=(key,value)=>db.query(`insert into droprise_settings values($1,$2) on conflict(key) do update set value=excluded.value`,[key,JSON.stringify(value)]);
     await setting('inventoryCost:'+first,snapshot(first,1000));
     await setting('inventoryCost:'+second,snapshot(second,1900));
     await setting('ozAdDay:'+first,{complete:true,scope:'SKU',bySku:{22:55}});
-    const dayData=(day,accruals)=>db.query(`insert into app_private.ozon_logistics_days values ('droprise',$1,now(),$2)`,
-      [day,JSON.stringify({accountId:'738786',source:'/v1/finance/accrual/by-day',accruals})]);
+    const buyoutDay=(day,entries=[],account='738786')=>db.query(`
+      insert into app_private.ozon_buyout_days(project,account_id,operation_day,entries) values ('droprise',$1,$2,$3)
+      on conflict (project,account_id,operation_day) do update set entries=excluded.entries
+    `,[account,day,JSON.stringify(entries)]);
+    const dayData=async(day,accruals)=>{
+      await db.query(`insert into app_private.ozon_logistics_days values ('droprise',$1,now(),$2)`,
+        [day,JSON.stringify({accountId:'738786',source:'/v1/finance/accrual/by-day',accruals})]);
+      await buyoutDay(day);
+    };
     await dayData(first,[purchase(1,first,22,2,5000,-1000),finance(2,first,-60,{non_item_fee:{type_id:41}}),
       finance(3,first,-100,{non_item_fee:{type_id:12}})]);
     await dayData(second,[purchase(4,second,22,1,-2500,500),purchase(5,second,33,1,700,-200,'111-222-2')]);
@@ -92,5 +101,30 @@ test('Журнал сверяет сальдо с Ozon, сохраняет се�
     await setting('inventoryCost:'+saleDay,snapshot(saleDay,3100));
     const locked=await loadOzonFinanceJournal(db,'droprise',returnDay,returnDay,{today:after});
     assert.equal(locked.costParts[0].costCents,-200000);
+
+    const buyoutPosting='112-334-1';
+    const buyoutResponse=(amount,quantity,number=buyoutPosting)=>({products:[{
+      posting_number:number,sku:22,offer_id:'05532_blue',name:'Наушники',quantity,amount,
+    }]});
+    const loadBuyout=(day,report)=>fetchOzonBuyoutDay({clientId:'738786',apiKey:'fixture'},day,async(url,request)=>{
+      assert.equal(new URL(url).pathname,'/v1/finance/products/buyout');
+      assert.deepEqual(JSON.parse(request.body),{date_from:day,date_to:day});
+      return Response.json(report);
+    });
+    await buyoutDay(first,await loadBuyout(first,buyoutResponse(4500,2)));
+    await buyoutDay(second,await loadBuyout(second,buyoutResponse(-2250,-1)));
+    await buyoutDay(first,await loadBuyout(first,buyoutResponse(90000,1)), '2175209');
+    const bought=await loadOzonFinanceJournal(db,'droprise',first,first,{today});
+    assert.equal(bought.rows.reduce((sum,row)=>sum+row.cents,0),834000);
+    assert.equal(bought.rows.find(row=>row.kind==='buyout').units,2);
+    assert.equal(bought.metrics.all.profitCents,198000);
+    const refunded=await loadOzonFinanceJournal(db,'droprise',second,second,{today});
+    assert.equal(refunded.rows.find(row=>row.kind==='buyoutReturn').cents,-225000);
+    assert.equal(refunded.costParts.find(row=>row.posting===buyoutPosting).costCents,-180000);
+
+    await buyoutDay(first,await loadBuyout(first,buyoutResponse(5000,2,'111-222-1')));
+    const overlap=await loadOzonFinanceJournal(db,'droprise',first,first,{today});
+    assert.equal(overlap.rows.reduce((sum,row)=>sum+row.cents,0),384000);
+    assert.deepEqual(overlap.coverage.buyoutMissingDays,[first]);
   } finally {await db.close();}
 });

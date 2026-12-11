@@ -7,6 +7,7 @@ const scopes = [["all","Все"],["item","Товары"],["account","Кабин�
 const scopeNames = Object.fromEntries(scopes);
 const kinds = {
   sale:"Реализация",refund:"Возвраты",realization:"Реализация с учётом возвратов",commission:"Комиссия",
+  buyout:"Выкупы маркетплейсом",buyoutReturn:"Возвраты после выкупа",
   logistics:"Логистика",advertising:"Реклама",acquiring:"Эквайринг",compensation:"Компенсации",
   account:"Услуги кабинета",other:"Прочие операции",cost:"Себестоимость",
 };
@@ -51,6 +52,7 @@ function Efficiency({metric,scope,missingDays,coverage}) {
   ];
   const notices=[
     missingDays.length>0&&`Нет начислений в источнике за ${missingDays.length} дн.`,
+    coverage.buyoutMissingDays?.length>0&&`Выкупы и возвраты требуют загрузки или сверки за ${coverage.buyoutMissingDays.length} дн.`,
     metric.missingCost>0&&"Себестоимость доступна частично.",
     metric.missingTax>0&&"Налог рассчитан частично.",
     metric.partial&&metric.profitCents!=null&&"Показатели рассчитаны по операциям с доступной себестоимостью и налогом.",
@@ -113,7 +115,8 @@ function CostBreakdown({parts,byCode}) {
       {visible.slice(0,limit).map(part=>{
         const amount=part.costCents==null?null:-part.costCents;
         const productName=part.code&&byCode.get(part.code)?.name;
-        const operation=part.archive?`Продано ${part.sold}, возвраты ${part.returned}`:part.cents>0?"Продажа":"Возврат";
+        const operation=part.archive?`Продано ${part.sold}, возвраты ${part.returned}`:
+          (part.kind&&kinds[part.kind])||(part.cents>0?"Продажа":"Возврат");
         const source=part.archive?"МойСклад · архив по дням":part.sourceDay&&
           `${part.costStatus==="earlier-snapshot"?"Более ранний снимок РНП":"РНП на дату продажи"}, ${dateLabel(part.sourceDay)} · ${part.units} шт. × ${money(part.unitCost*100)}`;
         const details=amount==null?(costIssues[part.costStatus]??"Себестоимость не найдена"):
@@ -151,7 +154,7 @@ function OperationBreakdown({rows,byCode,showScope}) {
     <ul className="divide-y divide-[#E1E4EA] border-y border-[#E1E4EA]">
       {rows.slice(0,limit).map(row=>{
         const name=row.code&&byCode.get(row.code)?.name;
-        const details=[row.source,row.ref&&"Начисление "+row.ref,row.posting&&"Отправление "+row.posting,row.sku&&"SKU "+row.sku,row.note].filter(Boolean);
+        const details=[row.source,row.ref&&"Начисление "+row.ref,row.posting&&"Отправление "+row.posting,row.sku&&"SKU "+row.sku,row.units&&row.units+" шт.",row.note].filter(Boolean);
         return <li key={row.id} className="flex items-start justify-between gap-2 py-1.5">
           <div className="min-w-0 break-words">
             {row.code?<div>{row.code}{name&&` · ${name}`}</div>:showScope&&<div>{scopeNames[row.scope]}</div>}

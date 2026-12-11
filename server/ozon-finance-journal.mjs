@@ -6,6 +6,7 @@ import {catalogueIndex,FINANCE_SOURCE,loadOzonAdvertisingByDay,postingProducts} 
 import {ozonIncomeTax,ozonIncomeTaxSettings,salesWithCoinvestment} from './ozon-rnp-tax.mjs';
 import {loadOzonTaxSettings} from './tax-settings.mjs';
 import {resolveOzonJournalCosts} from './ozon-journal-costs.mjs';
+import {loadOzonBuyoutDays} from './ozon-buyout-history.mjs';
 
 const names = new Map(Object.entries(accrualTypes).map(([id,name]) => [Number(id),name]));
 const total = (rows,key) => rows.reduce((sum,row) => sum + row[key],0);
@@ -13,6 +14,7 @@ const baseCode = value => String(value ?? '').split('_')[0];
 const dayRange = (from,to) => Array.from({length:Math.round((Date.parse(to)-Date.parse(from))/86400000)+1},
   (_,i) => new Date(Date.parse(from)+i*86400000).toISOString().slice(0,10));
 const isMoneyError = error => String(error.message).startsWith('LOGISTICS_');
+const saleKey = sale => JSON.stringify([sale.posting,sale.sku,Math.sign(sale.cents)]);
 
 export function liveJournalDay(snapshot, links, adverts, postings) {
   const {day,accruals} = snapshot;
@@ -113,6 +115,28 @@ function registerProduct(products,row) {
   return entry;
 }
 
+function addMarketplaceBuyouts(day,entries,links,productNames) {
+  const regularSales = new Set(day.sales.filter(sale=>sale.posting&&sale.sku).map(saleKey));
+  let overlap = false;
+  for (const entry of entries) {
+    if (regularSales.has(saleKey(entry))) {
+      overlap = true;
+      continue;
+    }
+    const {posting,sku,cents,units,name,offer} = entry;
+    const code = baseCode(offer) || links.get(sku);
+    if (code && name && !productNames.has(code)) productNames.set(code,name);
+    if (!code) day.productsIncomplete = true;
+    const returned = cents < 0;
+    day.rows.push({day:day.day,id:day.day+':buyout:'+day.rows.length,scope:code?'item':'pending',
+      kind:returned?'buyoutReturn':'buyout',title:returned?'Возвраты после выкупа':'Выкупы маркетплейсом',
+      source:'Ozon · отчёт по выкупам',code,sku,posting,units,cents});
+    day.sales.push({day:day.day,ref:`buyout:${posting}`,kind:returned?'buyoutReturn':'buyout',
+      posting,code,sku,units,cents,taxBase:cents});
+  }
+  return overlap;
+}
+
 const covered = row => Number.isSafeInteger(row.costCents)&&Number.isSafeInteger(row.taxCents);
 
 function economics(rows,complete,approximate,hasDays) {
@@ -140,7 +164,7 @@ function taxGroups(rows,sales,rates) {
     const entry=group(row.code,row.unconfirmedTax?'unconfirmed':row.scope);
     entry.accrualsCents+=row.cents;
     if (row.unconfirmedTax) entry.unconfirmedTax=true;
-    if (!['sale','refund','realization','compensation'].includes(row.kind)) continue;
+    if (!['sale','refund','realization','buyout','buyoutReturn','compensation'].includes(row.kind)) continue;
     const kind = row.kind==='compensation'?'compensation':'realization';
     if (kind==='compensation' && row.scope==='pending') continue;
     entry.lines[kind].amount = (entry.lines[kind].amount ?? 0)+row.cents;
@@ -164,7 +188,7 @@ function taxGroups(rows,sales,rates) {
   return groups;
 }
 
-export function summarizeOzonJournal(days,from,to,latest,today,taxRates,productNames) {
+export function summarizeOzonJournal(days,from,to,latest,today,taxRates,productNames,buyoutMissingDays=[]) {
   const entries = [], productTotals = new Map(), profit = [], itemProfit = [], costParts = [];
   let productsIncomplete = false, estimated = false, itemEstimated = false;
   for (const date of days) {
@@ -195,9 +219,9 @@ export function summarizeOzonJournal(days,from,to,latest,today,taxRates,productN
       costParts.push({...sale,included,exclusion,id:day+':cost:'+costParts.length});
     }
   }
-  const available = new Set(days.map(row=>row.day));
+  const available = new Set(days.filter(row=>row.financeAvailable!==false).map(row=>row.day));
   const missingDays = dayRange(from,to).filter(day=>!available.has(day));
-  const complete = missingDays.length === 0;
+  const complete = missingDays.length === 0 && buyoutMissingDays.length === 0;
   const unallocated = entries.some(row=>row.scope==='pending');
   const products = [...productTotals.values()].map(({profit:groups,...row}) => ({...row,name:productNames.get(row.code)||row.code,
     metrics:economics(groups,complete,itemEstimated,days.length>0)})).sort((a,b)=>a.code.localeCompare(b.code,'ru',{numeric:true}));
@@ -205,7 +229,7 @@ export function summarizeOzonJournal(days,from,to,latest,today,taxRates,productN
     costParts:costParts.sort((a,b)=>b.day.localeCompare(a.day)),products,
     metrics:{all:economics(profit,complete,estimated,days.length>0),
       items:economics(itemProfit,complete,itemEstimated||unallocated,days.length>0)},
-    coverage:{productsIncomplete,unallocated}};
+    coverage:{productsIncomplete,unallocated,buyoutMissingDays}};
 }
 
 function groupArchive(rows,from,to) {
@@ -228,7 +252,7 @@ export async function loadOzonFinanceJournal(pool,project,from,to,{today=history
   const accountId = config?.account_id;
   if (!accountId) return null;
   const isMoskvin = project===OZON_MOSKVIN.project&&accountId===OZON_MOSKVIN.accountId;
-  const [history,catalogue,adverts,pilot,taxRates,latest] = await Promise.all([
+  const [history,catalogue,adverts,pilot,taxRates,latest,buyoutDays] = await Promise.all([
     pool.query(`select accrual_day::text as day, updated_at, payload->'accruals' as accruals
       from app_private.ozon_logistics_days where project=$1 and accrual_day between $2::date and $3::date
        and payload->>'accountId'=$4 and payload->>'source'=$5 and jsonb_typeof(payload->'accruals')='array'
@@ -241,6 +265,7 @@ export async function loadOzonFinanceJournal(pool,project,from,to,{today=history
     pool.query(`select min(accrual_day)::text as first,max(accrual_day)::text as last
       from app_private.ozon_logistics_days where project=$1 and payload->>'accountId'=$2
       and payload->>'source'=$3 and jsonb_typeof(payload->'accruals')='array'`,[project,accountId,FINANCE_SOURCE]),
+    loadOzonBuyoutDays(pool,project,accountId,from,to),
   ]);
   const catalogueProducts=catalogue.rows[0]?.products ?? [];
   const links=catalogueIndex(catalogueProducts);
@@ -268,9 +293,19 @@ export async function loadOzonFinanceJournal(pool,project,from,to,{today=history
     dayMap.set(date.day,date);
     live.push(date);
   }
-  await resolveOzonJournalCosts(pool,project,accountId,live,{today,readOnly});
+  const buyoutMissingDays = [...dayMap.keys()].filter(day=>day>='2025-01-01'&&!buyoutDays.has(day));
+  const archiveBuyoutCosts = [];
+  for (const [day,entries] of buyoutDays) {
+    if (!entries.length) continue;
+    const date = dayMap.get(day) ?? {day,rows:[],sales:[],financeAvailable:false};
+    dayMap.set(day,date);
+    const start = date.sales.length;
+    if (addMarketplaceBuyouts(date,entries,links,productNames)) buyoutMissingDays.push(day);
+    if (!live.includes(date)) archiveBuyoutCosts.push({day,sales:date.sales.slice(start)});
+  }
+  await resolveOzonJournalCosts(pool,project,accountId,[...live,...archiveBuyoutCosts],{today,readOnly});
   const dates=latest.rows[0];
   const first=isMoskvin&&(!dates.first||OZON_MOSKVIN.from<dates.first)?OZON_MOSKVIN.from:dates.first;
-  return {...summarizeOzonJournal([...dayMap.values()],from,to,dates.last??(pilot?OZON_MOSKVIN.to:null),today,taxRates,productNames),
+  return {...summarizeOzonJournal([...dayMap.values()],from,to,dates.last??(pilot?OZON_MOSKVIN.to:null),today,taxRates,productNames,buyoutMissingDays),
     first,accountId};
 }

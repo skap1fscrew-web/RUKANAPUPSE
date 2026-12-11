@@ -7,7 +7,7 @@ const postingKey = sale => JSON.stringify([sale.posting,sale.sku]);
 
 async function earlierSales(pool,project,accountId,to,postings,source,readOnly) {
   if (!postings.length) return [];
-  const [history,fixed] = await Promise.all([pool.query(`
+  const [history,fixed,buyouts] = await Promise.all([pool.query(`
     select accrual_day::text as day, entry->>'accrual_id' as ref, entry->>'unit_number' as posting,
       product->>'sku' as sku, product->'commission'->'sale_amount' as amount
     from app_private.ozon_logistics_days history
@@ -25,11 +25,21 @@ async function earlierSales(pool,project,accountId,to,postings,source,readOnly) 
   `,[project,accountId,postings,to]).catch(error=>{
     if (readOnly&&error.code==='42P01') return {rows:[]};
     throw error;
+  }),pool.query(`
+    select operation_day::text as day, 'buyout:' || (entry->>'posting') as ref,
+      entry->>'posting' as posting, entry->>'sku' as sku
+    from app_private.ozon_buyout_days
+    cross join lateral jsonb_array_elements(entries) entry
+    where project=$1 and account_id=$2 and operation_day <= $4::date
+      and entry->>'posting'=any($3::text[]) and (entry->>'cents')::bigint>0
+  `,[project,accountId,postings,to]).catch(error=>{
+    if (error.code==='42P01') return {rows:[]};
+    throw error;
   })]);
   return [...history.rows.filter(row=>{
     try { return row.ref&&row.sku&&moneyCents(row.amount)>0; }
     catch (error) { if (String(error.message).startsWith('LOGISTICS_')) return false; throw error; }
-  }),...fixed.rows];
+  }),...fixed.rows,...buyouts.rows];
 }
 
 async function savedCosts(pool,project,accountId,sales,readOnly) {
@@ -102,7 +112,9 @@ export async function resolveOzonJournalCosts(pool,project,accountId,days,{today
   }
   const returnOrigins=new Map();
   for (const row of returns) {
-    const candidates=[...(originals.get(postingKey(row))?.values()??[])].filter(sale=>sale.day<=row.day);
+    const marketplaceBuyout = String(row.ref).startsWith('buyout:');
+    const candidates=[...(originals.get(postingKey(row))?.values()??[])].filter(sale=>
+      sale.day<=row.day && String(sale.ref).startsWith('buyout:')===marketplaceBuyout);
     returnOrigins.set(row,row.posting?candidates.map(sale=>({...sale,code:row.code})):[]);
   }
   const requested=new Map([...localSales,...[...returnOrigins.values()].flat()].map(sale=>[saleKey(sale),sale]));

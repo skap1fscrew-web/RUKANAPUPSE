@@ -18,6 +18,7 @@ import {startMarketAvailability} from './market-availability.mjs';
 import {startBuyerPriceHistory} from './buyer-price-history.mjs';
 import {startRoiForecasts} from './roi-forecast.mjs';
 import {startOzonOctoberSalesBackfill} from './ozon-october-sales-backfill.mjs';
+import {startOzonBuyoutHistory} from './ozon-buyout-history.mjs';
 const port=Number(process.env.PORT||3000), origin=process.env.APP_ORIGIN;
 if(!process.env.DATABASE_URL)throw new Error('Не задан DATABASE_URL');
 const tls=process.env.PGSSL==='true'?{rejectUnauthorized:true,...(process.env.PGSSLROOTCERT?{ca:await readFile(process.env.PGSSLROOTCERT,'utf8')}:{})}:undefined;
@@ -77,4 +78,5 @@ const stopPriceHistory=await startPriceHistory(pool,{enabled:process.env.APP_REA
 const stopLogisticsHistory=await startLogisticsHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.LOGISTICS_HISTORY_ENABLED!=='false'});
 const stopRedemptionHistory=await startRedemptionHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.REDEMPTION_HISTORY_ENABLED!=='false'});
 const stopOzonOctoberSalesBackfill=startOzonOctoberSalesBackfill(pool,{enabled:origin==='https://allplugs.ru'&&process.env.APP_READ_ONLY!=='true'});
-for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{clearInterval(timer);stopRoiForecasts();stopWbRnp();stopYandexRnp();stopBuyerPriceHistory();stopMarketAvailability();stopStockHistory();stopYandexStock();stopInventoryHistory();stopPriceHistory();stopLogisticsHistory();stopRedemptionHistory();stopOzonOctoberSalesBackfill();server.close(async()=>{await pool.end();process.exit(0);});});
+const stopOzonBuyoutHistory=await startOzonBuyoutHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'});
+for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{clearInterval(timer);stopRoiForecasts();stopWbRnp();stopYandexRnp();stopBuyerPriceHistory();stopMarketAvailability();stopStockHistory();stopYandexStock();stopInventoryHistory();stopPriceHistory();stopLogisticsHistory();stopRedemptionHistory();stopOzonOctoberSalesBackfill();stopOzonBuyoutHistory();server.close(async()=>{await pool.end();process.exit(0);});});
