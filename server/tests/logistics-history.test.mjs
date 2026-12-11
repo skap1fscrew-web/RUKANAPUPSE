@@ -1,5 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {summarizeLogistics,moneyCents,syncLogistics} from '../logistics-history.mjs';
+import {readFile} from 'node:fs/promises';
+import {PGlite} from '@electric-sql/pglite';
 const money=amount=>({amount:String(amount),currency:'RUB'});
 const service=(type_id,amount)=>({type_id,accrued:money(amount)});
 const posting=(id,unit,services,sale='1000')=>({accrual_id:id,unit_number:unit,posting:{delivery_schema:'Fbs',products:[{sku:1,quantity:1,commission:sale==null?null:{sale_amount:money(sale)},delivery:{services}}]}});
@@ -41,4 +43,40 @@ test('Логистика Мелори загружается из своего �
  }};
  await syncLogistics(pool,'melori',['2026-11-30'],{logger:{info(){}},fetcher:async(url,options)=>{assert.equal(options.headers['Client-Id'],'chatova');assert.equal(JSON.parse(options.body).date,'2026-11-30');return Response.json({accruals:[posting(1,'melori',[service(32,'-100')])]});}});
  assert.equal(saved.project,'melori');assert.equal(saved.payload.accountId,'chatova');assert.equal(saved.payload.items['06205'].average,100);assert.ok(!JSON.stringify(saved).includes('test-secret'));
+});
+
+test('Пропуски внутри истории начислений догружаются без замены соседних дней',async()=>{
+ const db=new PGlite();
+ try {
+  await db.exec(`
+   create schema app_private;
+   create table droprise_settings(key text primary key,value jsonb);
+   create table app_private.stock_snapshots(project text,marketplace text,snapshot_day date,payload jsonb);
+   insert into droprise_settings values ('ozCfg','{"clientId":"738786","apiKey":"test-secret"}');
+   insert into app_private.stock_snapshots values
+    ('droprise','ozon','2026-11-26','{"products":[{"offer_id":"05522","sku":1}]}');
+  `);
+  await db.exec(await readFile(new URL('../sql/006-logistics-history.sql',import.meta.url),'utf8'));
+  const snapshot=(day,accountId,accruals)=>db.query(`
+   insert into app_private.ozon_logistics_days(project,accrual_day,payload) values ('droprise',$1,$2)
+  `,[day,JSON.stringify({accountId,source:'/v1/finance/accrual/by-day',accruals})]);
+  await snapshot('2026-11-20','previous-account',[]);
+  await snapshot('2026-11-23','738786',[{accrual_id:23}]);
+  await snapshot('2026-11-26','738786',[{accrual_id:26}]);
+  const requested=[];
+  await syncLogistics(db,'droprise',[],{recoverThrough:'2026-12-11',logger:{info(){}},fetcher:async(url,request)=>{
+   const {date}=JSON.parse(request.body);
+   assert.equal(request.headers['Client-Id'],'738786');
+   requested.push(date);
+   return Response.json({accruals:[posting(Number(date.slice(-2)),date,[service(29,'-100')])]});
+  }});
+  assert.deepEqual(requested,['2026-11-25','2026-11-24']);
+  const {rows}=await db.query(`
+   select accrual_day::text as day,payload->'accruals'->0->>'accrual_id' as id
+   from app_private.ozon_logistics_days order by accrual_day
+  `);
+  assert.deepEqual(rows.map(({day,id})=>[day,id]),[
+   ['2026-11-20',null],['2026-11-23','23'],['2026-11-24','24'],['2026-11-25','25'],['2026-11-26','26'],
+  ]);
+ }finally{await db.close();}
 });

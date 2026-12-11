@@ -46,16 +46,20 @@ function recentPeriod() {
 
 function Efficiency({metric,scope,missingDays,coverage}) {
   const stats=[
-    ["ЧП",money(metric.profitCents,true),metric.profitCents,"Начисления за вычетом себестоимости и налога"],
+    [metric.partial?"ЧП по учтённым операциям":"ЧП",money(metric.profitCents,true),metric.profitCents,
+      "Начисления за вычетом себестоимости и налога"],
     ["ROI",metric.roi==null?"—":percent.format(metric.roi)+" %",metric.roi,"Чистая прибыль / себестоимость с учётом возвратов"],
     ["Маржинальность",metric.margin==null?"—":percent.format(metric.margin)+" %",metric.margin,"Чистая прибыль / реализация с учётом возвратов"],
   ];
   const notices=[
-    missingDays.length>0&&`Нет начислений в источнике за ${missingDays.length} дн.`,
+    missingDays.length>0&&`В сводке отсутствуют начисления за ${missingDays.map(shortDay).join(", ")}.`,
     coverage.buyoutMissingDays?.length>0&&`Выкупы и возвраты требуют загрузки или сверки за ${coverage.buyoutMissingDays.length} дн.`,
-    metric.missingCost>0&&"Себестоимость доступна частично.",
-    metric.missingTax>0&&"Налог рассчитан частично.",
-    metric.partial&&metric.profitCents!=null&&"Показатели рассчитаны по операциям с доступной себестоимостью и налогом.",
+    metric.missingCost>0&&`Строки по товарам и датам без себестоимости — ${metric.missingCost}.`,
+    metric.missingTax>0&&"Часть операций исключена из ЧП из-за отсутствия суммы налога.",
+    metric.accrualsCents!=null&&metric.partial&&
+      `В расчёте ЧП начисления ${money(metric.accrualsCents)}, себестоимость ${money(metric.costCents)}, налог ${money(metric.taxCents)}.`,
+    metric.excludedAccrualsCents!==0&&metric.excludedAccrualsCents!=null&&
+      `Сумма начислений вне расчёта ЧП — ${money(metric.excludedAccrualsCents)}.`,
     metric.approximate&&"Часть данных предварительная.",
     coverage.productsIncomplete&&"Часть операций ожидает товарной привязки.",
   ].filter(Boolean);

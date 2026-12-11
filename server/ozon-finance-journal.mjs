@@ -144,11 +144,15 @@ function economics(rows,complete,approximate,hasDays) {
   const missingTax = rows.filter(entry=>!Number.isSafeInteger(entry.taxCents)).length;
   const included = rows.filter(covered);
   const hasCalculation = included.length>0 || (hasDays&&!rows.length);
+  const includedAccruals = total(included,'accrualsCents');
+  const accrualsCents = hasCalculation ? includedAccruals : null;
+  const excludedAccrualsCents = total(rows,'accrualsCents')-includedAccruals;
   const costCents = hasCalculation ? total(included,'costCents') : null;
   const taxCents = hasCalculation ? total(included,'taxCents') : null;
-  const profitCents = hasCalculation ? total(included,'accrualsCents')-costCents-taxCents : null;
+  const profitCents = hasCalculation ? accrualsCents-costCents-taxCents : null;
   const revenueCents = total(included,'revenueCents');
-  return {profitCents,costCents,taxCents,missingCost,missingTax,approximate,partial:!complete||included.length!==rows.length,
+  return {profitCents,accrualsCents,excludedAccrualsCents,costCents,taxCents,missingCost,missingTax,
+    approximate,partial:!complete||included.length!==rows.length,
     roi:profitCents!=null&&costCents>0 ? profitCents/costCents*100 : null,
     margin:profitCents!=null&&revenueCents>0 ? profitCents/revenueCents*100 : null};
 }

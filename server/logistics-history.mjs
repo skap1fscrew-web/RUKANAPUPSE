@@ -73,9 +73,30 @@ export async function fetchOzonAccrualDay(cfg,day,fetcher=fetch){
   cursor=data.last_id;cursors.add(cursor);
  }
 }
-export async function syncLogistics(pool,project,days,{logger=console,fetcher=fetch}={}){
+export async function syncLogistics(pool,project,days,{
+ logger=console,fetcher=fetch,recoverThrough=null,
+}={}){
  const table=project==='melori'?'settings':project==='droprise'?'droprise_settings':null;if(!table)throw new Error('PROJECT');
  const cfg=(await pool.query(`select value from ${table} where key='ozCfg'`)).rows[0]?.value;if(!cfg?.clientId||!cfg.apiKey)throw new Error('LOGISTICS_CREDENTIALS');
+ if(recoverThrough){
+  const {rows:gaps}=await pool.query(`
+   with bounds as (
+    select min(accrual_day) as first,max(accrual_day) as last
+    from app_private.ozon_logistics_days
+    where project=$1 and payload->>'accountId'=$2 and payload->>'source'='/v1/finance/accrual/by-day'
+      and jsonb_typeof(payload->'accruals')='array'
+   )
+   select calendar.day::date::text as day
+   from bounds cross join lateral generate_series(bounds.first,least(bounds.last,$3::date-7),interval '1 day') calendar(day)
+   where not exists (
+    select 1 from app_private.ozon_logistics_days
+    where project=$1 and accrual_day=calendar.day::date
+   )
+   order by calendar.day desc limit 7
+  `,[project,String(cfg.clientId),recoverThrough]);
+  days=[...new Set([...days,...gaps.map(row=>row.day)])];
+ }
+ if(!days.length)return;
  // Используем сохранённый полный каталог, включая архивные offer_id и все SKU источников.
  const snapshot=(await pool.query("select payload from app_private.stock_snapshots where project=$1 and marketplace='ozon' order by snapshot_day desc limit 1",[project])).rows[0]?.payload;
  if(!snapshot?.products?.length)throw new Error('LOGISTICS_NO_CATALOGUE');
@@ -102,6 +123,10 @@ export async function startLogisticsHistory(pool,{enabled=true,logger=console}={
     for(const project of ['droprise','melori']){
      const refreshed=(await connection.query('select 1 from app_private.ozon_logistics_days where project=$1 and accrual_day=$2 and updated_at::date=current_date',[project,today])).rowCount;
      if(!refreshed){const days=Array.from({length:7},(_,i)=>moscowDay(new Date(Date.now()-i*86400000))).reverse();await syncLogistics(pool,project,days,{logger});}
+    }
+    for(const project of ['droprise','melori']){
+     try {await syncLogistics(pool,project,[],{logger,recoverThrough:today});}
+     catch {logger.error('ozon_finance_history_recovery_failed',{project});}
     }
    }finally{await connection.query('select pg_advisory_unlock(74380916)');}
   }catch{logger.error('logistics_sync_failed');}finally{connection?.release();running=false;}

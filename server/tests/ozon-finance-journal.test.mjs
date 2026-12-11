@@ -64,6 +64,8 @@ test('Журнал сверяет сальдо с Ozon, сохраняет се�
     assert.equal(returned.metrics.all.profitCents,-80000);
     assert.equal(returned.metrics.all.partial,true);
     assert.equal(returned.metrics.all.missingCost,1);
+    assert.equal(returned.metrics.all.accrualsCents,-200000);
+    assert.equal(returned.metrics.all.excludedAccrualsCents,50000);
 
     const joint=await loadOzonFinanceJournal(db,'droprise',first,second,{today});
     assert.equal(joint.metrics.all.profitCents,64000);
