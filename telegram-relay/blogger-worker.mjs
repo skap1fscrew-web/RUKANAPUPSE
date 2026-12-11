@@ -12,10 +12,16 @@ async function sendMessage(fetcher, env, body) {
     method:"POST",
     headers:{"Content-Type":"application/json"},
     body:JSON.stringify(body),
-    redirect:"error",
+    redirect:"manual",
     signal:AbortSignal.timeout(6000),
   });
-  if (!response.ok || !(await response.json()).ok) throw new Error("Telegram не принял сообщение");
+  const result = await response.json();
+  if (!response.ok || !result.ok) {
+    const knownReasons = ["BUTTON_TYPE_INVALID", "BUTTON_URL_INVALID", "chat not found", "bot was blocked"];
+    const reason = knownReasons.find(value => typeof result.description === "string" && result.description.includes(value));
+    console.warn("blogger_telegram_send", response.status, reason || "unknown");
+    throw new Error("Telegram не принял сообщение");
+  }
 }
 
 export function createBloggerWorker(fetcher = fetch) {
@@ -44,7 +50,10 @@ export function createBloggerWorker(fetcher = fetch) {
         reply_markup:{inline_keyboard:[[{text:"Новая интеграция",web_app:{url:env.BLOGGER_MINI_APP_URL}}]]},
       });
       return json({ ok:true });
-    } catch { return json({ error:"Не удалось открыть форму" }, 502); }
+    } catch (error) {
+      console.warn("blogger_welcome_retry", error?.name);
+      return json({ error:"Не удалось открыть форму" }, 502);
+    }
   };
 }
 
@@ -55,7 +64,7 @@ export async function deliverBloggerReceipts(env, fetcher = fetch) {
       method:"POST",
       headers:{"Content-Type":"application/json","x-telegram-bot-api-secret-token":env.TG_WEBHOOK_SECRET},
       body:JSON.stringify(body),
-      redirect:"error",
+      redirect:"manual",
       signal:AbortSignal.timeout(6000),
     });
     if (!response.ok) throw new Error("Очередь AllPlugs недоступна");
