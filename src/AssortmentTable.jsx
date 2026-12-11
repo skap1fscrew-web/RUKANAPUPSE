@@ -28,6 +28,7 @@ import ProductCardCalculator from "./ProductCardCalculator";
 import { calculatorDraftKey } from "./lib/useCalculatorDraft";
 import { createProjectCloud } from "./lib/cloud";
 import { applyStage, mkLog, stageOf, STAGES, STAGE_ORDER, uid, withJobHistory } from "./lib/jobState";
+import { filterOperations, ganttDayAt, kanbanCount } from "./lib/taskBoard";
 import { stableJson } from "./lib/stableJson";
 import { usePurchaseBatches } from "./lib/usePurchaseBatches";
 import ProjectSwitch from "./ProjectSwitch";
@@ -7757,8 +7758,9 @@ function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, tas
     if (fltSearch.trim() && !String(j.title || "").toLowerCase().includes(fltSearch.trim().toLowerCase())) return false;
     return true;
   });
-  // операционные, отфильтрованные по исполнителю (для Ганта и вида «Сегодня»)
-  const opTypesF = fltAssignee.length ? (opTypes || []).filter((op) => (fltAssignee.includes("__none") && !op.assignee) || fltAssignee.includes(op.assignee || null)) : (opTypes || []);
+  const opTypesF = filterOperations(opTypes || [], fltAssignee, fltSearch);
+  const addForType = (preset = {}) => onAddJob({ ...preset, type: fltType });
+  const searchingOps = fltType === "op" && !!fltSearch.trim();
 
   return (
     <div className="flex flex-col rounded-2xl border-[0.5px] border-neutral-200 bg-white shadow-sm" style={{ maxHeight: `calc(${zvh(100)} - 128px)` }}>
@@ -7857,16 +7859,16 @@ function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, tas
               </div></>)}
             </div>
           )}
-          <button onClick={() => onAddJob({})} title="Добавить задачу" className="inline-flex h-[28.8px] items-center gap-1 rounded-lg bg-neutral-900 px-3 text-white hover:bg-neutral-800"><Plus size={16} /><span className="hidden text-xs font-semibold sm:inline">Задача</span></button>
+          <button onClick={() => addForType()} title="Добавить задачу" className="inline-flex h-[28.8px] items-center gap-1 rounded-lg bg-neutral-900 px-3 text-white hover:bg-neutral-800"><Plus size={16} /><span className="hidden text-xs font-semibold sm:inline">Задача</span></button>
         </div>}
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto px-3 pb-3 sm:px-4 sm:pb-4">
         {focusMode ? <FocusView jobs={jobs} opTypes={opTypes} opDone={opDone} onToggleDone={onToggleDone} onEditOp={onEditOp} products={products} people={people} batches={batches} onOpenBatch={onOpenBatch} myId={myId} now={now} onUpdateJob={onUpdateJob} onOpen={onOpen} onAddJob={onAddJob} focusLine={focusLine} onFocusLine={onFocusLine} />
-          : view === "kanban" ? <KanbanBoard jobs={fJobs} groupBy={groupBy} sortBy={kanbanSort} wide={kanbanWide} selectedPriorities={fltPrio} selectedStages={fltStatus} tags={taskTags} taskLabels={taskLabels} people={people} products={products} onOpen={onOpen} onAddJob={onAddJob} onUpdateJob={onUpdateJob} />
+          : view === "kanban" ? <KanbanBoard jobs={fJobs} groupBy={groupBy} sortBy={kanbanSort} wide={kanbanWide} selectedPriorities={fltPrio} selectedStages={fltStatus} tags={taskTags} taskLabels={taskLabels} people={people} products={products} onOpen={onOpen} onAddJob={addForType} onUpdateJob={onUpdateJob} />
           : view === "prod" ? <ProductTasksView jobs={fJobs} products={products} onOpen={onOpen} />
-          : view === "today" ? <OpTodayView opTypes={opTypesF} opDone={opDone} onToggleDone={onToggleDone} people={people} now={now} onEditOp={onEditOp} />
-          : <GanttBoard onPrevM={prevM} onNextM={nextM} jobs={fJobs} products={products} batches={batches} people={people} opTypes={opTypesF} opDone={opDone} onToggleDone={onToggleDone} onEditOp={onEditOp} ym={ym} todayStr={todayStr} labelColor={labelColor} onAddJob={onAddJob} onOpen={onOpen} onUpdateJob={onUpdateJob} onlyType={fltType} secDone={secDone} toggleSecDone={toggleSecDone} />}
+          : view === "today" ? <OpTodayView searching={searchingOps} opTypes={opTypesF} opDone={opDone} onToggleDone={onToggleDone} people={people} now={now} onEditOp={onEditOp} />
+          : <GanttBoard searchingOps={searchingOps} onPrevM={prevM} onNextM={nextM} jobs={fJobs} products={products} batches={batches} people={people} opTypes={opTypesF} opDone={opDone} onToggleDone={onToggleDone} onEditOp={onEditOp} ym={ym} todayStr={todayStr} labelColor={labelColor} onAddJob={onAddJob} onOpen={onOpen} onUpdateJob={onUpdateJob} onlyType={fltType} secDone={secDone} toggleSecDone={toggleSecDone} />}
       </div>
     </div>
   );
@@ -8354,7 +8356,7 @@ function FocusView({ jobs = [], opTypes = [], opDone = {}, onToggleDone, onEditO
 
 // Вид «Сегодня» для операционных задач: только текущий день, список задач на сегодня с чекбоксом.
 const MONTHS_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
-function OpTodayView({ opTypes = [], opDone = {}, onToggleDone, people = [], now, onEditOp }) {
+function OpTodayView({ searching, opTypes = [], opDone = {}, onToggleDone, people = [], now, onEditOp }) {
   const y = now.getFullYear(), m = now.getMonth(), d = now.getDate(), wd = now.getDay();
   const todayStr = isoYMD(now);
   const isDone = (op) => !!(opDone[op.id] && opDone[op.id][todayStr]);
@@ -8378,7 +8380,7 @@ function OpTodayView({ opTypes = [], opDone = {}, onToggleDone, people = [], now
         <span className="ml-auto rounded-full border border-orange-200 bg-white px-2.5 py-0.5 text-[11px] font-bold text-orange-600">{doneCount} из {todays.length}</span>
       </div>
       {todays.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-neutral-200 py-12 text-center text-sm text-neutral-400">На сегодня операционных задач нет</div>
+        <div className="rounded-xl border border-dashed border-neutral-200 py-12 text-center text-sm text-neutral-400">{searching ? "На сегодня задач по запросу не найдено" : "На сегодня операционных задач нет"}</div>
       ) : (
         <div className="overflow-hidden rounded-xl border border-neutral-200">
           {sorted.map((op) => {
@@ -8636,7 +8638,9 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, selected
             {canCollapse && <button type="button" aria-expanded={!collapsed} onClick={() => setColsCollapsed((o) => ({ ...o, [col.key]: !o[col.key] }))} title={collapsed ? "Раскрыть" : "Свернуть"} className="-ml-0.5 shrink-0 text-neutral-400 transition hover:text-neutral-700"><ChevronRight size={15} className={"transition " + (collapsed ? "" : "rotate-90")} /></button>}
             <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: col.color }} />
             <span id={columnId} className="truncate text-xs font-bold uppercase tracking-wide text-neutral-600">{col.name}</span>
-            <span className="rounded-full bg-neutral-200/70 px-1.5 text-[11px] font-bold text-neutral-500">{byCol[col.key].length}</span>
+            <span className="rounded-full bg-neutral-200/70 px-1.5 text-[11px] font-bold text-neutral-500">
+              {kanbanCount(byCol[col.key], groupBy)}
+            </span>
             {!collapsed && <button onClick={() => onAddJob({ ...col.preset })} title="Добавить задачу" className="ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-neutral-400 transition hover:bg-neutral-200/70 hover:text-neutral-700"><Plus size={15} /></button>}
           </div>
           {!collapsed && (widePriority ? (
@@ -8761,7 +8765,7 @@ function CalendarGrid({ jobs, products, ym, todayStr, labelColor, onAddOnDay, on
   );
 }
 
-function GanttBoard({ onPrevM, onNextM, jobs, products, batches = [], people = [], opTypes, opDone, onToggleDone, onEditOp, ym, todayStr, labelColor, onAddJob, onOpen, onUpdateJob, onlyType = null, secDone = {}, toggleSecDone = () => {} }) {
+function GanttBoard({ searchingOps, onPrevM, onNextM, jobs, products, batches = [], people = [], opTypes, opDone, onToggleDone, onEditOp, ym, todayStr, labelColor, onAddJob, onOpen, onUpdateJob, onlyType = null, secDone = {}, toggleSecDone = () => {} }) {
   const productOnly = onlyType === "product";
   const personById = Object.fromEntries((people || []).map((p) => [p.id, p]));
   const LW = 320;      // ширина колонки с подписями
@@ -8780,12 +8784,7 @@ function GanttBoard({ onPrevM, onNextM, jobs, products, batches = [], people = [
   const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
   const prioColor = (j) => (PRIORITIES[j && j.priority]?.color) || "#9ca3af";
   // день под курсором по шкале (1..daysInMonth) или null, если вне таймлайна
-  const dayAtX = (clientX) => {
-    const el = timelineRef.current; if (!el) return null;
-    const r = el.getBoundingClientRect();
-    if (clientX < r.left || clientX > r.right) return null;
-    return Math.min(daysInMonth, Math.max(1, Math.floor((clientX - r.left) / DW) + 1));
-  };
+  const dayAtX = (clientX) => ganttDayAt(clientX, timelineRef.current?.getBoundingClientRect(), daysInMonth);
   const overTimeline = (clientX, clientY) => {
     const t = timelineRef.current, g = ganttRef.current; if (!t || !g) return false;
     const tr = t.getBoundingClientRect(), gr = g.getBoundingClientRect();
@@ -8801,6 +8800,7 @@ function GanttBoard({ onPrevM, onNextM, jobs, products, batches = [], people = [
   const startBarDrag = (e, j, mode) => {
     e.preventDefault(); e.stopPropagation();
     const startX = e.clientX;
+    const dayWidth = (timelineRef.current?.getBoundingClientRect().width / daysInMonth) || DW;
     const s0 = parseISO(j.start || j.date), e0 = parseISO(j.date || j.start);
     let moved = false;
     dragRef.current = { jobId: j.id };
@@ -8813,7 +8813,7 @@ function GanttBoard({ onPrevM, onNextM, jobs, products, batches = [], people = [
     };
     const onMove = (ev) => {
       if (Math.abs(ev.clientX - startX) > 3) moved = true;
-      const { ns, ne } = calc(Math.round((ev.clientX - startX) / DW));
+      const { ns, ne } = calc(Math.round((ev.clientX - startX) / dayWidth));
       setPreview({ jobId: j.id, startISO: isoYMD(ns), dateISO: isoYMD(ne) });
       setOverUnsched(mode === "move" && overPanel(ev.clientX, ev.clientY));
     };
@@ -8823,7 +8823,7 @@ function GanttBoard({ onPrevM, onNextM, jobs, products, batches = [], people = [
       dragRef.current = null; setPreview(null); setOverUnsched(false);
       if (!moved) { onOpen(j); return; }
       if (mode === "move" && overPanel(ev.clientX, ev.clientY)) { onUpdateJob({ ...j, start: null, date: null }); return; }
-      const { ns, ne } = calc(Math.round((ev.clientX - startX) / DW));
+      const { ns, ne } = calc(Math.round((ev.clientX - startX) / dayWidth));
       onUpdateJob({ ...j, start: isoYMD(ns), date: isoYMD(ne) });
     };
     window.addEventListener("pointermove", onMove);
@@ -8988,7 +8988,12 @@ function GanttBoard({ onPrevM, onNextM, jobs, products, batches = [], people = [
           )}
         </div>
         )}
-        <div className="relative shrink-0" style={{ width: timelineW, height: rowH }} onClick={() => row.preset && onAddJob({ ...row.preset, date: todayStr })}>
+        <div className="relative shrink-0" style={{ width: timelineW, height: rowH }}
+          onClick={(event) => {
+            if (!row.preset || event.target !== event.currentTarget) return;
+            const day = dayAtX(event.clientX);
+            if (day) onAddJob({ ...row.preset, date: isoYMD(new Date(ym.y, ym.m, day)) });
+          }}>
           {bars.map((b) => <Bar key={b.j.id} x={b} />)}
           {bars.length === 0 && emptyHint && <span className="absolute left-2 top-1.5 text-[11px] text-neutral-300">{emptyHint}</span>}
         </div>
@@ -9123,7 +9128,7 @@ function GanttBoard({ onPrevM, onNextM, jobs, products, batches = [], people = [
           {(!onlyType || onlyType === "op") && (
           <Section id="op" title="Операционные задачи" count={(opTypes || []).length}>
             {(opTypes || []).length === 0
-              ? <div className="border-t border-neutral-100 px-2 py-2 text-[11px] text-neutral-400" style={{ width: LW + timelineW }}>Добавьте операционные задачи в настройках</div>
+              ? <div className="border-t border-neutral-100 px-2 py-2 text-[11px] text-neutral-400" style={{ width: LW + timelineW }}>{searchingOps ? "Операционных задач по запросу не найдено" : "Добавьте операционные задачи в настройках"}</div>
               : (opTypes || []).map((op) => <OpRow key={op.id} op={op} />)}
           </Section>
           )}

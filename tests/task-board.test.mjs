@@ -1,0 +1,44 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { filterOperations, ganttDayAt, kanbanCount } from "../src/lib/taskBoard.js";
+
+test("Операционные задачи фильтруются по названию и исполнителю одновременно", () => {
+  const ops = [
+    { name: "Отзывы Ozon", assignee: "a" },
+    { name: "Ответы на отзывы" },
+    { name: "Остатки", assignee: "a" },
+  ];
+  assert.deepEqual(filterOperations(ops, [], " отЗЫВЫ "), ops.slice(0, 2));
+  assert.deepEqual(filterOperations(ops, ["a"], "отзыв"), [ops[0]]);
+  assert.deepEqual(filterOperations(ops, ["__none"], "отзыв"), [ops[1]]);
+  assert.deepEqual(filterOperations(ops, [], "закупки"), []);
+  assert.deepEqual(filterOperations(ops, [], "  "), ops);
+});
+
+test("Счётчик приоритета исключает завершённые, остальные группировки сохраняют все карточки", () => {
+  const done = [{ stage: "done" }, { done: true }];
+  const jobs = [...done, { stage: "progress", done: true }, { stage: "wait" }, { done: false }];
+  assert.equal(kanbanCount(jobs, "priority"), 3);
+  assert.equal(kanbanCount(done, "priority"), 0);
+  assert.equal(kanbanCount(done, "status"), 2);
+  assert.equal(kanbanCount(jobs, "label"), 5);
+});
+
+test("Гант определяет день в пределах видимой шкалы с учётом прокрутки и масштаба", () => {
+  for (const days of [28, 29, 30, 31]) {
+    for (const zoom of [0.7, 0.8, 0.9, 1]) {
+      const left = -158.5;
+      const column = 30 * zoom;
+      const width = days * column;
+      const rect = { left, width, right: left + width };
+      assert.equal(ganttDayAt(left - 1, rect, days), null);
+      assert.equal(ganttDayAt(rect.right, rect, days), null);
+      for (let day = 1; day <= days; day++) {
+        assert.equal(ganttDayAt(left + (day - 1) * column, rect, days), day);
+        assert.equal(ganttDayAt(left + day * column - 0.1, rect, days), day);
+      }
+    }
+  }
+  assert.equal(ganttDayAt(0, null, 31), null);
+  assert.equal(ganttDayAt(10, { left: 10, width: 0, right: 10 }, 31), null);
+});
