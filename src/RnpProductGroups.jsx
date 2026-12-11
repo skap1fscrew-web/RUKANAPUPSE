@@ -19,7 +19,7 @@ export default function RnpProductGroups({groups, filters, selected, marketplace
       setEditing(false);
     }
   };
-  return <aside id="rnp-product-groups" aria-label="Группы товаров" className="rnp-groups-panel flex min-w-0 flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white text-[#1E2023]">
+  return <aside id="rnp-product-groups" aria-label="Группы товаров" className="rnp-groups-panel flex min-w-0 flex-col overflow-hidden rounded-2xl border border-transparent bg-white text-[#1E2023]">
     <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#E0E3EA] px-4 py-3">
       <h2 className="text-sm font-semibold">Группы товаров</h2>
       <button type="button" title="Свернуть группы" aria-label="Свернуть группы" onClick={onClose} className="grid h-[28.8px] w-8 place-items-center rounded-lg bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]"><PanelRightClose size={16}/></button>
