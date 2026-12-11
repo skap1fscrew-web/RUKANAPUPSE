@@ -47,7 +47,7 @@ export default function OzonMiniCalculator({project,product,draftKey,anchor,onCl
    {refreshState?.commissionHint && <div className="oz-mini-note">{refreshState.commissionHint}</div>}
    </>}
    logistics={<>
-   <div className="oz-mini-modes">{[['manual','Итоговая'],['calc','По выкупу']].map(([mode,label])=><button key={mode} aria-pressed={draft.ozLogisticsMode===mode} onClick={()=>edit('ozLogisticsMode',mode)}>{label}</button>)}</div>
+   <div className="oz-mini-modes ap-segments" role="group" aria-label="Расчёт логистики">{[['manual','Итоговая'],['calc','По выкупу']].map(([mode,label])=><button key={mode} aria-pressed={draft.ozLogisticsMode===mode} onClick={()=>edit('ozLogisticsMode',mode)}>{label}</button>)}</div>
    {!manual&&<>{field('Логистика','logisticsOz','₽')}{field('% выкупа','buybackOz')}</>}
    {manual?field('Итоговая логистика','logisticsManualOz','₽'):<div className="oz-mini-log-result"><span>Итоговая логистика</span><b>{rub(calc.logistics)}</b></div>}
    </>}

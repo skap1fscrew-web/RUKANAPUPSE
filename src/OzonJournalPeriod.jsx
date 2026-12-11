@@ -87,11 +87,11 @@ export default function OzonJournalPeriod({period,today,first,latest,onChange}) 
     if(event.key==="Escape"&&open){event.stopPropagation();close();}
   }}>
     <button ref={trigger} type="button" onClick={toggle} aria-expanded={open} aria-label={"Выбрать период, "+label}
-      className={`${focus} inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#C7CDD9] bg-white px-2.5 py-1.5 text-sm tabular-nums hover:bg-[#F4F5F7]`}>
+      className={`${focus} ap-action inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#C7CDD9] bg-white px-2.5 py-1.5 text-sm tabular-nums hover:bg-[#F4F5F7]`}>
       <CalendarDays size={15} className="shrink-0 text-[#626879]" aria-hidden="true"/>
       <span>{label}</span><ChevronDown size={14} className="shrink-0 text-[#626879]" aria-hidden="true"/>
     </button>
-    {open&&<section aria-label="Календарь" className="absolute left-3 top-full z-20 mt-1.5 w-[288px] max-w-[calc(100vw-42px)] rounded-xl border border-[#D9DDE6] bg-white p-2.5 shadow-lg sm:w-[304px] lg:left-0">
+    {open&&<section aria-label="Календарь" className="ap-menu absolute left-3 top-full z-20 mt-1.5 w-[288px] max-w-[calc(100vw-42px)] rounded-xl border border-[#D9DDE6] bg-white p-2.5 shadow-lg sm:w-[304px] lg:left-0">
       <div role="group" aria-label="Быстрые периоды" className="flex flex-wrap gap-0.5 border-b border-[#E1E4EA] pb-1.5">
         {presets.map(([id,text])=>{
           const value=presetPeriod(id,today,first);

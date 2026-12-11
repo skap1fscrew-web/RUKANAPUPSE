@@ -1,3 +1,4 @@
+import { Segments } from "./Controls";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ChevronRight, Ellipsis, History, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { projectTables } from "./lib/cloud";
@@ -5,9 +6,9 @@ import { supabase } from "./lib/supabase";
 
 const prefix = "reconciliation:";
 const problemStatuses = ["Открыта", "В работе", "Исправлено, ожидает проверки", "Решено", "Требует повторной проверки"];
-const control = "min-h-8 min-w-0 max-w-full rounded-lg border border-[#CBCFD8] bg-white px-2.5 py-1.5 text-sm text-[#1E2023]";
-const button = "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#CBCFD8] bg-white px-2.5 text-xs font-semibold text-[#636877] hover:bg-[#F6F7F9] disabled:opacity-50";
-const primary = "rounded-lg bg-[#1E2023] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50";
+const control = "ap-field min-h-8 min-w-0 max-w-full rounded-lg border border-[#CBCFD8] bg-white px-2.5 py-1.5 text-sm text-[#1E2023]";
+const button = "ap-action inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#CBCFD8] bg-white px-2.5 text-xs font-semibold text-[#636877] hover:bg-[#F6F7F9] disabled:opacity-50";
+const primary = "ap-action ap-main rounded-lg bg-[#1E2023] px-3 py-2 text-sm font-semibold text-white disabled:opacity-50";
 const muted = "text-xs text-[#636877]";
 const oldRun = (run) => run?.status?.includes("обновления");
 const periodName = (period) => new Date(period + "-02T12:00:00").toLocaleDateString("ru-RU", { month: "long", year: "numeric" });
@@ -154,14 +155,10 @@ export default function ReconciliationBoard({ people = [], userEmail, project = 
   }
 
   return <section className="w-full min-w-0 rounded-2xl border border-[#CBCFD8] bg-white text-[#1E2023]">
-    <header className="flex flex-wrap items-center gap-2.5 border-b border-[#E0E3EA] px-3 py-2.5 sm:px-4">
+    <header className="ap-header flex flex-wrap items-center gap-2.5 border-b border-[#E0E3EA] px-3 py-2.5 sm:px-4">
       <h2 className="hidden text-base font-bold sm:block">Сверка</h2>
-      <div className="inline-flex max-w-full gap-0.5 rounded-lg bg-[#EDF0F4] p-0.5" role="group" aria-label="Режим сверки">
-        {[["runs", "Сверки"], ["problems", "Проблемные заказы"]].map(([key, label]) =>
-          <button key={key} type="button" disabled={saving} aria-pressed={view === key} onClick={() => changeView(key)}
-            className={"rounded-md px-2 py-1.5 text-xs font-semibold " + (view === key ? "bg-[#1E2023] text-white" : "text-[#636877] hover:bg-white")}>{label}</button>
-        )}
-      </div>
+      <Segments label="Режим сверки" disabled={saving} value={view} onChange={changeView}
+        options={[["runs", "Сверки"], ["problems", "Проблемные заказы"]]} />
       <button type="button" disabled={loading || saving} onClick={refresh} className={button + " ml-auto w-8 px-0"}
         aria-label={loading ? "Загрузка сверок" : "Обновить список сверок"} title="Обновить список сверок из AllPlugs">
         <RefreshCw size={15} className={loading ? "motion-safe:animate-spin" : ""} />

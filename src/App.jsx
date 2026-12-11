@@ -3,6 +3,7 @@ import { supabase, isTimeweb } from "./lib/supabase";
 import { createProjectCloud } from "./lib/cloud";
 import AssortmentTable from "./AssortmentTable";
 import PinnedTask from "./PinnedTask";
+import "./controls.css";
 
 export default function App() {
   const [serverReadOnly, setServerReadOnly] = useState(isTimeweb ? null : false);

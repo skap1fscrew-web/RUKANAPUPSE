@@ -1,3 +1,4 @@
+import { Switch } from "./Controls";
 import React, {useEffect, useRef, useState} from "react";
 import {SlidersHorizontal, X} from "lucide-react";
 
@@ -31,12 +32,12 @@ export default function DashboardMenu({options, isVisible, onToggle, hint}) {
   return <div ref={menu} className="relative shrink-0 self-start">
     <button ref={trigger} type="button" onClick={() => setOpen(value => !value)}
       aria-label="Настроить дашборды" title="Настроить дашборды" aria-expanded={open} aria-haspopup="dialog"
-      className={"flex h-9 w-9 items-center justify-center rounded-lg transition " +
+      className={"ap-action ap-icon flex h-9 w-9 items-center justify-center rounded-lg transition " +
         (open ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]")}>
       <SlidersHorizontal size={16} />
     </button>
     {open && <div role="dialog" aria-label="Отображение дашбордов"
-      className="absolute right-0 top-full z-[80] mt-2 max-h-[70vh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-[#CBCFD8] bg-white p-3.5 text-[#636877] shadow-xl">
+      className="ap-menu absolute right-0 top-full z-[80] mt-2 max-h-[70vh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-[#CBCFD8] bg-white p-3.5 text-[#636877] shadow-xl">
       <div className="mb-1 flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-[#1E2023]">Дашборды
           <span className="ml-1 text-xs text-[#959DAD]">{options.filter(([id]) => isVisible(id)).length}</span>
@@ -49,13 +50,8 @@ export default function DashboardMenu({options, isVisible, onToggle, hint}) {
       <div className="mb-2 text-[11px] text-[#959DAD]">{hint}</div>
       {options.map(([id,label]) => {
         const visible = isVisible(id);
-        return <button key={id} type="button" role="switch" aria-checked={visible} onClick={() => onToggle(id)}
-          className="flex min-h-9 w-full items-center justify-between gap-3 rounded-lg px-1 text-left text-sm font-semibold hover:bg-[#F6F7F9]">
-          <span>{label}</span>
-          <span aria-hidden="true" className={"relative h-[18px] w-8 shrink-0 rounded-full " + (visible ? "bg-[#1E2023]" : "bg-[#CBCFD8]")}>
-            <span className={"absolute top-0.5 h-[14px] w-[14px] rounded-full bg-white transition-all " + (visible ? "left-[16px]" : "left-0.5")} />
-          </span>
-        </button>;
+        return <Switch key={id} label={label} checked={visible} onChange={() => onToggle(id)}
+          className="w-full rounded-lg px-1 text-left hover:bg-[#F6F7F9]" />;
       })}
     </div>}
   </div>;

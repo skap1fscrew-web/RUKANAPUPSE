@@ -1,3 +1,4 @@
+import { Choices, ProductLabel, Segments, Switch } from "./Controls";
 import RnpTableScroll from './RnpTableScroll';
 import RnpMarketplaceSwitch from './RnpMarketplaceSwitch';
 import RnpProductGroups from './RnpProductGroups';
@@ -47,9 +48,7 @@ function AiMarker() {
 function AiToggle({ value, onChange }) {
   return <div className="flex items-center gap-2 border-t border-neutral-100 pt-4">
     <Bot size={17} className="text-violet-500" /><span className="text-sm font-semibold text-neutral-700">ИИ</span>
-    <button type="button" role="switch" aria-label="Используется ИИ" aria-checked={!!value} onClick={() => onChange(!value)} className={"ml-auto inline-flex h-6 w-10 items-center rounded-full p-0.5 transition " + (value ? "bg-violet-500" : "bg-neutral-200")}>
-      <span className={"h-5 w-5 rounded-full bg-white shadow-sm transition-transform " + (value ? "translate-x-4" : "")} />
-    </button>
+    <Switch label={<span className="sr-only">Используется ИИ</span>} className="ml-auto" checked={value} onChange={onChange} />
   </div>;
 }
 
@@ -714,25 +713,13 @@ function PersonAvatar({ p, size = 24, ring = false, title }) {
 const jobAssignees = (j) => (j && Array.isArray(j.assignees) && j.assignees.length ? j.assignees : (j && j.assignee ? [j.assignee] : [])).filter(Boolean);
 // Выбор исполнителей: компактные чипы с аватаркой (max — сколько можно выбрать)
 function AssigneePicker({ people = [], value = [], onChange, max = 2 }) {
-  const sel = value || [];
-  const full = sel.length >= max;
-  const toggle = (id) => {
-    if (sel.includes(id)) onChange(sel.filter((x) => x !== id));
-    else if (max === 1) onChange([id]);
-    else if (!full) onChange([...sel, id]);
-  };
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap gap-1.5">
-        {people.map((pp) => { const on = sel.includes(pp.id); const dis = !on && full && max > 1; return (
-          <button key={pp.id} type="button" onClick={() => toggle(pp.id)} aria-pressed={on} disabled={dis} title={profileLabel(pp)}
-            className={"inline-flex items-center gap-1.5 rounded-full border-[1.5px] py-[3px] pl-[3px] pr-2.5 text-[13px] font-semibold transition " + (on ? "border-emerald-500 bg-emerald-50 text-emerald-800" : "border-neutral-200 bg-white text-neutral-600 hover:border-neutral-300") + (dis ? " cursor-not-allowed opacity-40" : "")}>
-            <PersonAvatar p={pp} size={22} />{profileLabel(pp)}
-          </button>
-        ); })}
-      </div>
-    </div>
-  );
+  const selected = value || [];
+  const options = people.map(p => [p.id, profileLabel(p), <PersonAvatar key={p.id} p={p} size={22} />]);
+  if (max === 1) return <div className="ap-people">
+    {options.map(([id, name, avatar]) => <button key={id} type="button" aria-pressed={selected.includes(id)}
+      onClick={() => onChange(selected.includes(id) ? [] : [id])}>{avatar}{name}</button>)}
+  </div>;
+  return <Choices label="Исполнители" options={options} selected={selected} onChange={onChange} max={max} />;
 }
 // Аватарки исполнителей (одна или две внахлёст)
 function AssigneeAvatars({ j, personById, size = 20, ringAlways = false }) {
@@ -2602,7 +2589,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                   {navMoreOpen && (
                     <>
                       <div className="fixed inset-0 z-30" onClick={() => setNavMoreOpen(false)} />
-                      <div className="absolute left-0 top-full z-40 mt-1.5 w-56 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl">
+                      <div className="ap-menu ap-list absolute left-0 top-full z-40 mt-1.5 w-56 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl">
                         {navRest.map((t) => (
                           <button key={t.id} onClick={() => { setActiveTab(t.id); setNavMoreOpen(false); }} className="flex w-full items-center rounded-lg px-3 py-2 text-left text-sm font-semibold text-neutral-700 hover:bg-neutral-100">{t.label}</button>
                         ))}
@@ -2657,7 +2644,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           {profileMenuOpen && (
             <>
               <button className="fixed inset-0 z-[70] cursor-default" onClick={() => setProfileMenuOpen(false)} aria-label="Закрыть меню" />
-              <div className="absolute right-0 top-10 z-[71] w-60 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl">
+              <div className="ap-menu ap-list absolute right-0 top-10 z-[71] w-60 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl">
                 <div className="mb-1.5 flex items-center gap-2.5 border-b border-neutral-100 px-2 pb-2.5 pt-1">
                   <PersonAvatar p={myProfile} size={34} />
                   <div className="min-w-0">
@@ -2689,7 +2676,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             {colSettings && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setColSettings(false)} />
-                <div className="absolute left-0 top-full z-50 mt-1 w-64 rounded-xl border border-neutral-200 bg-white py-1 shadow-xl">
+                <div className="ap-menu ap-list absolute left-0 top-full z-50 mt-1 w-64 rounded-xl border border-neutral-200 bg-white py-1 shadow-xl">
                   {toggleableGroups.map((g) => {
                     const on = !!enabled[g.id];
                     return (
@@ -2721,24 +2708,15 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
 
         {/* Таблица товаров — фильтры и настройки собраны в шапке одного блока. */}
         {activeTab === "assortment" && <section className="allplugs-products-shell">
-          <div className="allplugs-products-toolbar">
+          <div className="ap-header allplugs-products-toolbar">
             <div className="allplugs-products-toolbar-start">
-              <h2 className="allplugs-products-title">ТОВАРЫ</h2>
-              <div className="inline-flex h-[28.8px] items-stretch rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">
-                <button onClick={() => setProductsView("list")} className={"h-[25.2px] rounded-md px-3 text-xs font-semibold transition " + (productsView === "list" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700")}>Список</button>
-                <button onClick={() => setProductsView("tiles")} className={"h-[25.2px] rounded-md px-3 text-xs font-semibold transition " + (productsView === "tiles" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700")}>Плитки</button>
-              </div>
-              {productsView === "tiles" && (
-                <div className="inline-flex h-[28.8px] items-stretch rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]" title="Размер плиток">
-                  {["xs", "s", "m"].map((k) => (
-                    <button key={k} onClick={() => setTileSize(k)} className={"h-[25.2px] min-w-[34px] rounded-md px-2.5 text-xs font-semibold uppercase transition " + (tileSize === k ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700")}>{k}</button>
-                  ))}
-                </div>
-              )}
+              <h2 className="allplugs-products-title">Товары</h2>
+              <Segments label="Вид товаров" options={[[ "list", "Список" ], [ "tiles", "Плитки" ]]} value={productsView} onChange={setProductsView} />
+              {productsView === "tiles" && <Segments label="Размер плиток" options={["xs","s","m"].map(k => [k, k.toUpperCase()])} value={tileSize} onChange={setTileSize} />}
             </div>
             <div className="allplugs-products-toolbar-actions">
               {(prodSearchOpen || codeFilter) ? (
-                <div className="inline-flex h-[28.8px] items-center gap-1.5 rounded-lg border-[0.5px] border-[#CBCFD8] bg-white px-2.5" style={{ width: 230 }}>
+                <div className="ap-field inline-flex items-center gap-1.5" style={{ width: 230 }}>
                   <Search size={14} className="shrink-0 text-[#636877]" />
                   <input
                     autoFocus
@@ -2752,12 +2730,12 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                   <button onClick={() => { setCodeFilter(""); setProdSearchOpen(false); }} className="shrink-0 text-neutral-300 hover:text-neutral-600" title="Очистить"><X size={14} /></button>
                 </div>
               ) : (
-                <button onClick={() => setProdSearchOpen(true)} title="Поиск по коду и названию" className="inline-flex h-[28.8px] w-8 items-center justify-center rounded-lg border-[0.5px] border-[#CBCFD8] bg-white text-[#636877] hover:bg-[#F6F7F9]"><Search size={15} /></button>
+                <button onClick={() => setProdSearchOpen(true)} title="Поиск по коду и названию" className="ap-action ap-icon"><Search size={15} /></button>
               )}
               <div className="relative inline-block">
                 <button
                   onClick={() => setStatusFilterOpen((v) => !v)}
-                  className="inline-flex h-[28.8px] items-center gap-1.5 rounded-lg border-[0.5px] border-[#CBCFD8] bg-white px-3 text-xs font-semibold text-[#636877] hover:bg-[#F6F7F9]"
+                  className="ap-action inline-flex h-[28.8px] items-center gap-1.5 rounded-lg border-[0.5px] border-[#CBCFD8] bg-white px-3 text-xs font-semibold text-[#636877] hover:bg-[#F6F7F9]"
                   style={statusFilter.length ? { borderColor: "#CBCFD8", color: "#1E2023", background: "#F6F7F9" } : undefined}
                 >
                   {statusFilter.length ? `Статусы: ${statusFilter.length}` : "Все статусы"}
@@ -2766,7 +2744,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                 {statusFilterOpen && (
                   <>
                     <div className="fixed inset-0 z-40" onClick={() => setStatusFilterOpen(false)} />
-                    <div className="absolute left-0 top-full z-50 mt-1 w-56 rounded-xl border border-neutral-200 bg-white py-1 shadow-xl">
+                    <div className="ap-menu ap-list absolute left-0 top-full z-50 mt-1 w-56 rounded-xl border border-neutral-200 bg-white py-1 shadow-xl">
                       {statuses.map((s) => {
                         const on = statusFilter.includes(s.name);
                         return (
@@ -2795,12 +2773,12 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                 )}
               </div>
               {productsView === "list" && <div className="relative">
-                <button onClick={() => setProductSettingsOpen((v) => !v)} aria-expanded={productSettingsOpen} className="inline-flex h-[28.8px] items-center gap-1.5 rounded-lg border-[0.5px] border-[#CBCFD8] bg-[#F6F7F9] px-3 text-xs font-semibold text-[#1E2023] hover:bg-[#EDF0F4]">
+                <button onClick={() => setProductSettingsOpen((v) => !v)} aria-expanded={productSettingsOpen} className="ap-action">
                   <Settings2 size={15} className="text-[#636877]" /> Настройки
                 </button>
                 {productSettingsOpen && <>
                   <button className="fixed inset-0 z-40 cursor-default" onClick={() => setProductSettingsOpen(false)} aria-label="Закрыть настройки столбцов" />
-                  <div className="absolute right-0 top-full z-50 mt-1 w-60 rounded-xl border-[0.5px] border-[#CBCFD8] bg-white p-2 shadow-xl">
+                  <div className="ap-menu absolute right-0 top-full z-50 mt-1 w-60 rounded-xl border-[0.5px] border-[#CBCFD8] bg-white p-2 shadow-xl">
                     <div className="px-2 pb-1.5 pt-1 text-xs font-semibold text-[#636877]">Столбцы таблицы</div>
                     {DCOL_ORDER.map((id) => {
                       const visible = !hiddenProductCols[id];
@@ -2815,7 +2793,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                   </div>
                 </>}
               </div>}
-              <button onClick={addProduct} className="inline-flex h-[28.8px] items-center gap-1.5 rounded-lg bg-[#1E2023] px-3 text-xs font-semibold text-white hover:bg-[#303338]"><Plus size={14} strokeWidth={2.5} /> Товар</button>
+              <button onClick={addProduct} className="ap-action ap-main"><Plus size={14} strokeWidth={2.5} /> Товар</button>
             </div>
           </div>
 
@@ -2851,7 +2829,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                     {colMenu === f.id && (
                       <>
                         <div className="fixed inset-0 z-40" onClick={() => setColMenu(null)} />
-                        <div className="absolute right-0 top-full z-50 mt-1 w-56 rounded-xl border border-neutral-200 bg-white p-2 text-left shadow-xl" onClick={(e) => e.stopPropagation()}>
+                        <div className="ap-menu absolute right-0 top-full z-50 mt-1 w-56 rounded-xl border border-neutral-200 bg-white p-2 text-left shadow-xl" onClick={(e) => e.stopPropagation()}>
                           {meta.filter === "text" ? (
                             <>
                               <input autoFocus value={colFilters[f.id] || ""} onChange={(e) => setColFilters((c) => ({ ...c, [f.id]: e.target.value }))} placeholder={`Фильтр: ${f.label.toLowerCase()}…`} className="w-full rounded-lg border border-neutral-200 px-2.5 py-1.5 text-sm normal-case text-neutral-700 focus:outline-none focus:ring-2 focus:ring-orange-200" />
@@ -3284,8 +3262,8 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
       )}
 
       {workWin && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-3" onClick={() => setWorkWin(null)}>
-          <div className={"flex w-full flex-col overflow-hidden rounded-2xl bg-white shadow-2xl " + (workWin.kind === "map" ? "h-full" : "h-[92vh] max-w-[1500px]")} onClick={(e) => e.stopPropagation()}>
+        <div className="ap-overlay fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-3" onClick={() => setWorkWin(null)}>
+          <div className={"ap-modal flex w-full flex-col overflow-hidden rounded-2xl bg-white shadow-2xl " + (workWin.kind === "map" ? "h-full" : "h-[92vh] max-w-[1500px]")} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-3 border-b border-neutral-100 bg-neutral-50 px-5 py-3">
               <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-[11px] font-extrabold text-violet-700">{workWin.kind === "map" ? "Карта" : "Блок"}</span>
               <div className="min-w-0 flex-1 truncate text-[15px] font-extrabold text-neutral-900">{workWin.title}</div>
@@ -3429,7 +3407,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         return createPortal(
           <>
             <div className="fixed inset-0 z-[80]" onClick={() => setSupplyMenu(null)} />
-            <div ref={node => { if (!node) return; const rect = node.getBoundingClientRect(); node.style.top = Math.max(8, Math.min(supplyMenu.y + 6, window.innerHeight - rect.height - 8)) + "px"; }} className="fixed z-[81] flex w-60 flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white p-1 shadow-xl" style={{ width: Math.min(240, window.innerWidth - 16), maxHeight: "calc(100dvh - 16px)", left: Math.max(8, Math.min(supplyMenu.x - 240, window.innerWidth - 248)), top: 8 }}>
+            <div ref={node => { if (!node) return; const rect = node.getBoundingClientRect(); node.style.top = Math.max(8, Math.min(supplyMenu.y + 6, window.innerHeight - rect.height - 8)) + "px"; }} className="ap-menu fixed z-[81] flex w-60 flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white p-1 shadow-xl" style={{ width: Math.min(240, window.innerWidth - 16), maxHeight: "calc(100dvh - 16px)", left: Math.max(8, Math.min(supplyMenu.x - 240, window.innerWidth - 248)), top: 8 }}>
               <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-400">Добавить в поставку</div>
               <div className="min-h-0 max-h-64 overflow-auto overscroll-contain">
                 {workingPurchaseBatches.length === 0 && <div className="px-2.5 py-2 text-xs text-neutral-400">Партий ещё нет — создайте ниже.</div>}
@@ -3589,8 +3567,8 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
       })()}
 
       {myProfileOpen && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-neutral-900/40 p-4" onClick={() => setMyProfileOpen(false)}>
-          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="ap-overlay fixed inset-0 z-[90] flex items-center justify-center bg-neutral-900/40 p-4" onClick={() => setMyProfileOpen(false)}>
+          <div className="ap-modal ap-padded w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-base font-semibold text-neutral-900">Мой профиль</h2>
               <button onClick={() => setMyProfileOpen(false)} className="rounded-md p-1 text-neutral-400 hover:bg-neutral-100"><X size={18} /></button>
@@ -3749,11 +3727,11 @@ function AgentsBoard({ agents, onChange, onCreateTask, onOpenTask }) {
   const Priority = ({ a }) => { const p = AGENT_PRIORITIES[a.priority] || AGENT_PRIORITIES.med; return <span className={"inline-block rounded-full px-2 py-0.5 text-[11px] font-bold " + p.c}>{p.n}</span>; };
   return (
     <div className="w-full min-w-0 rounded-2xl border border-neutral-200 bg-white p-3">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="ap-header flex flex-wrap items-center gap-2">
         <h2 className="mr-auto text-lg font-bold text-neutral-900">ИИ-агенты</h2>
         <div className="relative" ref={filterRef}>
-          <button aria-label="Фильтры агентов" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)} className={"inline-flex h-8 w-8 items-center justify-center rounded-lg border " + (fType !== "all" || fPriority !== "all" ? "border-neutral-900 text-neutral-900" : "border-neutral-200 text-neutral-500 hover:bg-neutral-50")}><SlidersHorizontal size={15} /></button>
-          {filtersOpen && <div className="absolute right-0 top-full z-30 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-neutral-200 bg-white p-3 shadow-lg">
+          <button aria-label="Фильтры агентов" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)} className={"ap-action ap-icon inline-flex h-8 w-8 items-center justify-center rounded-lg border " + (fType !== "all" || fPriority !== "all" ? "border-neutral-900 text-neutral-900" : "border-neutral-200 text-neutral-500 hover:bg-neutral-50")}><SlidersHorizontal size={15} /></button>
+          {filtersOpen && <div className="ap-menu absolute right-0 top-full z-30 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-neutral-200 bg-white p-3 shadow-lg">
             <div className="mb-3 flex items-center justify-between"><span className="text-sm font-semibold">Фильтры</span><button onClick={() => { setFType("all"); setFPriority("all"); }} className="text-xs text-neutral-500 hover:text-neutral-900">Сбросить</button></div>
             <fieldset><legend className="mb-1 text-xs text-neutral-500">Тип агента</legend>
               {[["all", "Все типы"], ...Object.entries(AGENT_TYPES).map(([key, type]) => [key, type.n])].map(([key, name]) => <label key={key} className="flex cursor-pointer items-center gap-2 rounded-lg px-1 py-1.5 text-xs hover:bg-neutral-50"><input type="radio" name="agent-type" value={key} checked={fType === key} onChange={() => setFType(key)} className="accent-neutral-900" />{name}</label>)}
@@ -3766,10 +3744,8 @@ function AgentsBoard({ agents, onChange, onCreateTask, onOpenTask }) {
             </label>
           </div>}
         </div>
-        <div className="flex rounded-lg bg-neutral-100 p-0.5">
-          {[["cards", "Карточки"], ["table", "Таблица"], ["stages", "По этапам"]].map(([key, name]) => <button key={key} onClick={() => setView(key)} className={"rounded-md px-2.5 py-1.5 text-xs font-semibold " + (view === key ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700")}>{name}</button>)}
-        </div>
-        <button onClick={() => add()} className="inline-flex h-8 items-center gap-1 rounded-lg bg-neutral-900 px-2.5 text-sm font-semibold text-white hover:bg-neutral-800"><Plus size={15} />Агент</button>
+        <Segments label="Вид агентов" options={[["cards","Карточки"], ["table","Таблица"], ["stages","По этапам"]]} value={view} onChange={setView} />
+        <button onClick={() => add()} className="ap-action ap-main"><Plus size={15} />Агент</button>
       </div>
 
       {view === "cards" && (
@@ -3830,8 +3806,8 @@ function AgentsBoard({ agents, onChange, onCreateTask, onOpenTask }) {
       )}
 
       {sel && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 p-4" onClick={() => setSelId(null)}>
-          <div className="flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Настройки агента" onClick={(event) => event.stopPropagation()}>
+        <div className="ap-overlay fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 p-4" onClick={() => setSelId(null)}>
+          <div className="ap-modal flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl" role="dialog" aria-modal="true" aria-label="Настройки агента" onClick={(event) => event.stopPropagation()}>
             <header className="flex shrink-0 items-center gap-2 border-b border-neutral-100 px-3.5 py-2.5">
               <Pill a={sel} />
               <span className="text-xs text-neutral-400">Агент</span>
@@ -3961,7 +3937,7 @@ function DutiesBoard({ duties, onChange, onAddOp, opNames, deletedBy = null, onT
         <button onClick={(e) => { e.stopPropagation(); setAsgKey(open ? null : k); setRecKey(null); }} title={compact ? (p ? p.name : "Не назначен") : undefined} className={compact ? "flex items-center rounded-full ring-offset-1 transition hover:ring-2 hover:ring-neutral-200" : "inline-flex items-center gap-1.5 rounded-full border border-neutral-200 py-0.5 pl-0.5 pr-2 text-xs font-semibold text-neutral-600 hover:bg-neutral-50"}>
           <Avatar p={p} sm />{!compact && <><span className={p ? "" : "text-neutral-400"}>{p ? p.name : "Не назначен"}</span><ChevronDown size={11} className="text-neutral-300" /></>}
         </button>
-        {open && <><div className="fixed inset-0 z-10" onClick={() => setAsgKey(null)} /><div className={"absolute z-20 mt-1 w-44 rounded-xl border border-neutral-200 bg-white p-1 shadow-lg " + (compact ? "left-0" : "right-0")}>
+        {open && <><div className="fixed inset-0 z-10" onClick={() => setAsgKey(null)} /><div className={"ap-menu ap-list absolute z-20 mt-1 w-44 rounded-xl border border-neutral-200 bg-white p-1 shadow-lg " + (compact ? "left-0" : "right-0")}>
           <button onClick={() => { onPick(null); setAsgKey(null); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-neutral-400 hover:bg-neutral-50"><Avatar p={null} sm />Не назначен</button>
           {d.people.map((pp) => <button key={pp.id} onClick={() => { onPick(pp.id); setAsgKey(null); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-neutral-700 hover:bg-neutral-50"><Avatar p={pp} sm />{pp.name}</button>)}
           <div className="mt-1 border-t border-neutral-100 pt-1"><button onClick={() => { setManageOpen(true); setAsgKey(null); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-neutral-400 hover:bg-neutral-50"><Users size={12} /> Управление</button></div>
@@ -3974,7 +3950,7 @@ function DutiesBoard({ duties, onChange, onAddOp, opNames, deletedBy = null, onT
     return (
       <span className="relative shrink-0">
         <button onClick={(e) => { e.stopPropagation(); setRecKey(open ? null : k); setAsgKey(null); }} className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-100 px-2.5 py-1 text-xs font-semibold text-neutral-600 hover:bg-neutral-200"><Repeat size={11} className="text-neutral-400" /><span className="max-w-[160px] truncate">{describeRecur(recur)}</span></button>
-        {open && <><div className="fixed inset-0 z-10" onClick={() => setRecKey(null)} /><div className="absolute right-0 z-20 mt-1 w-[320px] rounded-xl border border-neutral-200 bg-white p-4 shadow-lg">
+        {open && <><div className="fixed inset-0 z-10" onClick={() => setRecKey(null)} /><div className="ap-menu absolute right-0 z-20 mt-1 w-[320px] rounded-xl border border-neutral-200 bg-white p-4 shadow-lg">
           <div className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">Периодичность</div>
           <RecurEditor recur={recur} onChange={onRec} />
         </div></>}
@@ -3986,14 +3962,14 @@ function DutiesBoard({ duties, onChange, onAddOp, opNames, deletedBy = null, onT
     <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
       {/* основная таблица */}
       <div className="min-w-0 flex-1 rounded-xl border border-neutral-200 bg-white shadow-sm">
-        <div className="flex flex-wrap items-center gap-2 border-b border-neutral-100 px-4 py-3">
+        <div className="ap-header flex flex-wrap items-center gap-2 border-b border-neutral-100 px-4 py-3">
           <span className="text-sm font-bold text-neutral-800">Функциональные обязанности</span>
           <div className="relative ml-auto">
             <button onClick={() => setFpOpen((o) => !o)} title="Фильтры: области и исполнители" className={"relative inline-flex items-center justify-center rounded-lg border p-2 transition " + ((filterArea || filterPerson) ? "border-neutral-900 bg-neutral-900 text-white" : "border-neutral-200 text-neutral-600 hover:bg-neutral-50")}>
               <Filter size={15} />
               {(filterArea || filterPerson) && <span className="absolute -right-1.5 -top-1.5 min-w-[16px] rounded-full bg-orange-500 px-1 text-center text-[10px] font-bold leading-4 text-white">{(filterArea ? 1 : 0) + (filterPerson ? 1 : 0)}</span>}
             </button>
-            {fpOpen && <><div className="fixed inset-0 z-10" onClick={() => setFpOpen(false)} /><div className="absolute right-0 z-20 mt-1.5 w-60 rounded-xl border border-neutral-200 bg-white p-2 shadow-xl">
+            {fpOpen && <><div className="fixed inset-0 z-10" onClick={() => setFpOpen(false)} /><div className="ap-menu absolute right-0 z-20 mt-1.5 w-60 rounded-xl border border-neutral-200 bg-white p-2 shadow-xl">
               <div className="px-2 pb-1 pt-1 text-[10px] font-bold uppercase tracking-wide text-neutral-400">Область</div>
               <button onClick={() => setFilterArea(null)} className={"flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-neutral-50 " + (!filterArea ? "font-semibold text-neutral-900" : "text-neutral-600")}>Все области{!filterArea && <Check size={13} className="ml-auto text-neutral-500" />}</button>
               {d.areas.map((a) => <button key={a.id} onClick={() => setFilterArea(filterArea === a.id ? null : a.id)} className={"flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-neutral-50 " + (filterArea === a.id ? "font-semibold text-neutral-900" : "text-neutral-600")}><span className="h-2.5 w-2.5 rounded-sm" style={{ background: a.color }} />{a.name}{filterArea === a.id && <Check size={13} className="ml-auto text-neutral-500" />}</button>)}
@@ -4005,7 +3981,7 @@ function DutiesBoard({ duties, onChange, onAddOp, opNames, deletedBy = null, onT
           </div>
           <div className="relative">
             <button onClick={() => setGbOpen((o) => !o)} title="Группировка: по областям или по исполнителям" className={"inline-flex items-center justify-center rounded-lg border p-2 transition " + (gbOpen ? "border-neutral-900 bg-neutral-900 text-white" : "border-neutral-200 text-neutral-500 hover:bg-neutral-50")}><Columns3 size={15} /></button>
-            {gbOpen && <><div className="fixed inset-0 z-10" onClick={() => setGbOpen(false)} /><div className="absolute right-0 z-20 mt-1.5 w-52 rounded-xl border border-neutral-200 bg-white p-2 shadow-xl">
+            {gbOpen && <><div className="fixed inset-0 z-10" onClick={() => setGbOpen(false)} /><div className="ap-menu absolute right-0 z-20 mt-1.5 w-52 rounded-xl border border-neutral-200 bg-white p-2 shadow-xl">
               <div className="px-2 pb-1 pt-1 text-[10px] font-bold uppercase tracking-wide text-neutral-400">Группировать</div>
               {[["area", "По областям"], ["person", "По исполнителям"]].map(([v, l]) => <button key={v} onClick={() => { setGroupBy(v); setGbOpen(false); }} className={"flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-neutral-50 " + (groupBy === v ? "font-semibold text-neutral-900" : "text-neutral-600")}>{l}{groupBy === v && <Check size={13} className="ml-auto text-neutral-500" />}</button>)}
             </div></>}
@@ -4093,8 +4069,8 @@ function DutiesBoard({ duties, onChange, onAddOp, opNames, deletedBy = null, onT
 
       {/* модалка управления */}
       {manageOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center bg-neutral-900/40 p-4 pt-16" onClick={() => setManageOpen(false)}>
-          <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="ap-overlay fixed inset-0 z-50 flex items-start justify-center bg-neutral-900/40 p-4 pt-16" onClick={() => setManageOpen(false)}>
+          <div className="ap-modal ap-padded w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="mb-4 flex items-center justify-between"><h2 className="text-base font-semibold text-neutral-900">Исполнители и области</h2><button onClick={() => setManageOpen(false)} className="rounded-md p-1 text-neutral-400 hover:bg-neutral-100"><X size={18} /></button></div>
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
               {[{ title: "Исполнители", items: d.people, add: addPerson, patch: patchPerson, remove: removePerson }, { title: "Области", items: d.areas, add: addArea, patch: patchArea, remove: removeArea }].map((col) => (
@@ -4138,7 +4114,7 @@ function StagePicker({ label, current, options, onPick, dashed = false }) {
       </button>
       {open && (<>
         <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-        <div className="absolute left-0 top-full z-40 mt-1 max-h-[260px] w-[260px] overflow-y-auto rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl">
+        <div className="ap-menu ap-list absolute left-0 top-full z-40 mt-1 max-h-[260px] w-[260px] overflow-y-auto rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl">
           {current && <div className="rounded-lg bg-neutral-100 px-2.5 py-1.5 text-[13px] font-semibold text-neutral-800">✓ {current}</div>}
           {options.length === 0 && <div className="px-2.5 py-2 text-xs text-neutral-400">Других этапов нет — все уже в цикле</div>}
           {options.map((o) => <button key={o.id} type="button" onClick={() => { onPick(o); setOpen(false); }} className="block w-full rounded-lg px-2.5 py-1.5 text-left text-[13px] font-semibold text-neutral-800 hover:bg-neutral-100">{o.name}</button>)}
@@ -4329,7 +4305,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
             </Fragment>
           );
         })}
-        <button type="button" onClick={addBatch} className="purchase-control purchase-surface inline-flex items-center gap-1 rounded-lg border border-dashed px-3 py-1.5 text-[#646C7C] hover:text-[#1E2023]"><Plus size={14} /> Партия</button>
+        <button type="button" onClick={addBatch} className="ap-action ap-main purchase-control purchase-surface inline-flex items-center gap-1 rounded-lg border border-dashed px-3 py-1.5 text-[#646C7C] hover:text-[#1E2023]"><Plus size={14} /> Партия</button>
       </div>
       <button type="button" onClick={onOpenArchive} className="purchase-control purchase-surface inline-flex shrink-0 items-center gap-1.5 rounded-lg border bg-white px-3 py-1.5 text-[#1E2023] hover:bg-[#F6F7F9]">
         <Archive size={14} aria-hidden="true" /> Архив
@@ -4404,7 +4380,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
               <ChevronDown size={12} className={"transition " + (ratesOpen ? "rotate-180" : "")} />
             </button>
             {ratesOpen && (<><div className="fixed inset-0 z-10" onClick={() => setRatesOpen(false)} />
-              <div className="absolute left-0 z-20 mt-1.5 w-60 rounded-xl border border-neutral-200 bg-white p-2.5 shadow-xl">
+              <div className="ap-menu absolute left-0 z-20 mt-1.5 w-60 rounded-xl border border-neutral-200 bg-white p-2.5 shadow-xl">
                 <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wide text-neutral-400">Ставки партии</div>
                 <div className="space-y-1.5">{rate("Курс ¥", "cny", "₽")}{rate("Курс $", "usd", "₽")}{rate("Карго", "cargo", "$/кг")}{rate("Комиссия", "commission", "%")}{rate("Страховка", "insurance", "%")}</div>
               </div></>)}
@@ -4421,7 +4397,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
                   <ChevronDown size={12} className={"transition " + (tasksOpen ? "rotate-180" : "")} />
                 </button>
                 {tasksOpen && (<><div className="fixed inset-0 z-10" onClick={() => setTasksOpen(false)} />
-                  <div className="absolute left-0 z-20 mt-1.5 w-[420px] max-w-[88vw] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xl">
+                  <div className="ap-menu absolute left-0 z-20 mt-1.5 w-[420px] max-w-[88vw] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xl">
                     <div className="flex items-center gap-2.5 border-b border-neutral-100 px-4 py-3">
                       <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan-50 text-cyan-600"><ListChecks size={15} /></span>
                       <div className="min-w-0"><div className="text-[13px] font-bold text-neutral-900">Задачи по партии</div><div className="truncate text-[11px] text-neutral-400">{active.name || "Партия"} · {batchJobs.length} {batchJobs.length === 1 ? "задача" : batchJobs.length >= 2 && batchJobs.length <= 4 ? "задачи" : "задач"}</div></div>
@@ -4439,7 +4415,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
                         ); })}
                         {batchJobs.length === 0 && <p className="px-1 py-6 text-center text-[12px] text-neutral-400">Задач по этой партии ещё нет</p>}
                       </div>
-                      <button onClick={() => { setTasksOpen(false); onAddJob && onAddJob({ type: "project", batchId: active.id, note: `Партия: «${active.name || ""}»` }); }} className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-dashed border-neutral-300 px-3 py-1.5 text-sm font-semibold text-neutral-500 hover:border-cyan-400 hover:text-cyan-700"><Plus size={14} /> Задача по партии</button>
+                      <button onClick={() => { setTasksOpen(false); onAddJob && onAddJob({ type: "project", batchId: active.id, note: `Партия: «${active.name || ""}»` }); }} className="ap-action ap-main mt-2 inline-flex items-center gap-1.5 rounded-lg border border-dashed border-neutral-300 px-3 py-1.5 text-sm font-semibold text-neutral-500 hover:border-cyan-400 hover:text-cyan-700"><Plus size={14} /> Задача по партии</button>
                     </div>
                   </div></>)}
               </div>
@@ -4485,7 +4461,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
               {payments.length === 0 && <p className="text-xs text-neutral-400">Пока нет транзакций. Добавьте первый платёж поставщику.</p>}
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-3">
-              <button onClick={addPayment} className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-neutral-300 bg-white px-3 py-1.5 text-sm font-semibold text-neutral-500 hover:border-neutral-400 hover:text-neutral-700"><Plus size={14} /> Транзакция</button>
+              <button onClick={addPayment} className="ap-action ap-main inline-flex items-center gap-1.5 rounded-lg border border-dashed border-neutral-300 bg-white px-3 py-1.5 text-sm font-semibold text-neutral-500 hover:border-neutral-400 hover:text-neutral-700"><Plus size={14} /> Транзакция</button>
               <span className="text-xs text-neutral-500">Всего оплачено: <b className="text-neutral-800">{fmtRub(paidRub)}</b></span>
               {payments.length > 0 && <span className="text-xs text-neutral-400">Транзакций: {payments.length}</span>}
             </div>
@@ -4497,7 +4473,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
             {!cycStarted ? (
               <div className="flex flex-wrap items-center gap-3">
                 {(cycles || []).length > 1 && <select value={pickedCycle ? pickedCycle.id : ""} onChange={(e) => setCycPick(e.target.value)} className="rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-sm font-semibold text-neutral-800 focus:outline-none focus:ring-2 focus:ring-orange-200">{cycles.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
-                <button onClick={startCycle} className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-900 px-3 py-1.5 text-sm font-semibold text-white hover:bg-neutral-800"><Plus size={14} /> Запустить цикл</button>
+                <button onClick={startCycle} className="ap-action ap-main inline-flex items-center gap-1.5 rounded-lg bg-neutral-900 px-3 py-1.5 text-sm font-semibold text-white hover:bg-neutral-800"><Plus size={14} /> Запустить цикл</button>
                 <span className="text-xs text-neutral-500">{(cycles || []).length > 1 ? "Выберите цикл и запустите." : "Возьмётся набор этапов цикла."} Дальше этапы и их длительность настраиваются под эту партию кнопкой ⚙.</span>
               </div>
             ) : (
@@ -4517,7 +4493,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
                         </button>
                         {isOpen && (<>
                           <div className="fixed inset-0 z-20" onClick={() => setStagePop(null)} />
-                          <div className={"absolute top-full z-30 mt-2 w-[236px] rounded-xl border border-neutral-200 bg-white p-3 shadow-xl " + (i >= cycSt.length / 2 ? "right-0" : "left-0")}>
+                          <div className={"ap-menu absolute top-full z-30 mt-2 w-[236px] rounded-xl border border-neutral-200 bg-white p-3 shadow-xl " + (i >= cycSt.length / 2 ? "right-0" : "left-0")}>
                             <div className="mb-2 text-[13px] font-bold text-neutral-800">{s.name}</div>
                             <label className="mb-1.5 flex items-center justify-between gap-2 text-xs text-neutral-500">План<input type="date" value={d ? d.endISO : ""} onChange={(e) => setStagePlan(i, e.target.value)} className="w-[130px] rounded-md border border-neutral-200 px-1.5 py-1 text-[13px] text-neutral-700 focus:outline-none focus:ring-2 focus:ring-orange-200" /></label>
                             <label className="flex items-center justify-between gap-2 text-xs text-neutral-500">Факт<input type="date" value={s.actualDate || ""} onChange={(e) => setStageFact(i, e.target.value)} className="w-[130px] rounded-md border border-neutral-200 px-1.5 py-1 text-[13px] text-neutral-700 focus:outline-none focus:ring-2 focus:ring-orange-200" /></label>
@@ -4534,7 +4510,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
                     <button onClick={() => setDurOpen((o) => !o)} title="Старт цикла" className={"flex h-7 w-7 items-center justify-center rounded-lg border transition " + (durOpen ? "border-neutral-400 bg-neutral-100 text-neutral-700" : "border-neutral-200 text-neutral-400 hover:bg-neutral-50 hover:text-neutral-600")}><Settings2 size={14} /></button>
                     {durOpen && (<>
                       <div className="fixed inset-0 z-20" onClick={() => setDurOpen(false)} />
-                      <div className="absolute right-0 top-full z-30 mt-2 w-[380px] max-w-[92vw] rounded-2xl border border-neutral-200 bg-white p-4 shadow-2xl">
+                      <div className="ap-menu absolute right-0 top-full z-30 mt-2 w-[380px] max-w-[92vw] rounded-2xl border border-neutral-200 bg-white p-4 shadow-2xl">
                         <div className="relative mb-3 flex items-center gap-2 text-[14px] font-extrabold text-neutral-800">Цикл партии
                           {(cycles || []).length > 0 && <select value={(cyc && cyc.cycleId) || ""} onChange={(e) => switchCycle(e.target.value)} className="min-w-0 max-w-[170px] rounded-lg border border-neutral-200 bg-white px-2 py-1 text-[12.5px] font-semibold text-neutral-800 focus:outline-none">{!(cyc && cyc.cycleId) && <option value="">свой набор</option>}{cycles.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
                           <button onClick={() => setCycMore((v) => !v)} title="Ещё" className="ml-auto flex h-[26px] w-[26px] items-center justify-center rounded-lg text-[16px] leading-none text-neutral-400 hover:bg-neutral-100">⋯</button>
@@ -4648,7 +4624,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
                     </button>
                     {open && qtyPop && (<>
                       <div className="fixed inset-0 z-40" onClick={() => setQtyPop(null)} />
-                      <div className="fixed z-50 w-[min(300px,calc(100%-16px))] rounded-2xl border border-neutral-200 bg-white p-3.5 text-left shadow-2xl" style={{ right: `clamp(8px, ${qtyPop.right}px, calc(100% - 308px))`, ...(qtyPop.up ? { bottom: qtyPop.bottom } : { top: qtyPop.top }) }}>
+                      <div className="ap-menu fixed z-50 w-[min(300px,calc(100%-16px))] rounded-2xl border border-neutral-200 bg-white p-3.5 text-left shadow-2xl" style={{ right: `clamp(8px, ${qtyPop.right}px, calc(100% - 308px))`, ...(qtyPop.up ? { bottom: qtyPop.bottom } : { top: qtyPop.top }) }}>
                         <div className="mb-2.5 flex items-center gap-2">
                           <span className="text-[11px] font-bold uppercase tracking-wide text-neutral-500">{pOne || pSizes.length > 0 ? "Количество по размерам" : "Количество"}</span>
                           <button onClick={() => setQtyPop(null)} className="ml-auto text-neutral-300 hover:text-neutral-600"><X size={14} /></button>
@@ -4708,7 +4684,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
         <div className="relative border-t border-neutral-100 px-3 py-3">
           <button ref={addBtnRef} onClick={() => setPicker((o) => { const next = !o; if (next && addBtnRef.current) { const r = addBtnRef.current.getBoundingClientRect(); const below = window.innerHeight - r.bottom; setPickerUp(below < 360 && r.top > below); } return next; })} className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-neutral-300 px-3 py-1.5 text-sm font-semibold text-neutral-500 hover:border-neutral-400 hover:text-neutral-700"><Plus size={14} /> Товар в партию</button>
           {picker && <><div className="fixed inset-0 z-30" onClick={() => { setPicker(false); setPq(""); }} />
-            <div className={"absolute left-3 z-40 w-80 rounded-xl border border-neutral-200 bg-white p-2 shadow-xl " + (pickerUp ? "bottom-full mb-1" : "top-full mt-1")}>
+            <div className={"ap-menu absolute left-3 z-40 w-80 rounded-xl border border-neutral-200 bg-white p-2 shadow-xl " + (pickerUp ? "bottom-full mb-1" : "top-full mt-1")}>
               <input autoFocus value={pq} onChange={(e) => setPq(e.target.value)} placeholder="Поиск по коду или названию…" className="mb-2 w-full rounded-lg border border-neutral-200 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-200" />
               <div className="overflow-auto" style={{ maxHeight: "min(18rem, 60vh)" }}>
                 {pcands.length === 0 && <div className="px-2 py-3 text-center text-xs text-neutral-400">Нет подходящих товаров</div>}
@@ -5142,7 +5118,7 @@ function CalendarBlock({ product, productList = [], onSetEntry, onSetStart, onSe
           {copyOpen && (
             <>
               <div className="fixed inset-0 z-10" onClick={() => setCopyOpen(false)} />
-              <div className="absolute left-0 top-8 z-20 max-h-64 w-64 overflow-auto rounded-lg border border-neutral-200 bg-white py-1 shadow-lg">
+              <div className="ap-menu ap-list absolute left-0 top-8 z-20 max-h-64 w-64 overflow-auto rounded-lg border border-neutral-200 bg-white py-1 shadow-lg">
                 <div className="px-3 py-1 text-xs font-medium text-neutral-400">Скопировать этапы из…</div>
                 {productList.filter((x) => x.id !== product.id).map((x) => (
                   <button
@@ -5225,7 +5201,7 @@ function CalendarBlock({ product, productList = [], onSetEntry, onSetStart, onSe
       {editOpen && (
         <>
           <div className="fixed inset-0 z-50" onClick={() => setEditOpen(false)} />
-          <div className="rounded-2xl fixed left-1/2 top-24 z-50 w-[540px] max-w-[92vw] -translate-x-1/2 border border-neutral-200 bg-white p-4 shadow-xl">
+          <div className="ap-modal rounded-2xl fixed left-1/2 top-24 z-50 w-[540px] max-w-[92vw] -translate-x-1/2 border border-neutral-200 bg-white p-4 shadow-xl">
             <div className="mb-3 flex items-center justify-between">
               <span className="text-sm font-semibold text-neutral-800">Настройки логистики</span>
               <button onClick={() => setEditOpen(false)} className="rounded-md p-0.5 text-neutral-400 hover:bg-neutral-100"><X size={16} /></button>
@@ -5465,7 +5441,7 @@ function GanttBlock({ product, hiddenTasks = {}, startDate, days, onSetStartDate
               <ChevronDown size={12} className={"transition " + (rowsOpen ? "rotate-180" : "")} />
             </button>
             {rowsOpen && (<><div className="fixed inset-0 z-40" onClick={() => setRowsOpen(false)} />
-              <div className="absolute right-0 z-50 mt-1.5 w-[320px] max-w-[88vw] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xl">
+              <div className="ap-menu absolute right-0 z-50 mt-1.5 w-[320px] max-w-[88vw] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xl">
                 <div className="flex items-center gap-2 border-b border-neutral-100 px-4 py-2.5"><span className="text-[13px] font-bold text-neutral-800">Строки РНП</span><button onClick={() => setRowsOpen(false)} className="ml-auto rounded-md p-0.5 text-neutral-400 hover:bg-neutral-100"><X size={15} /></button></div>
                 <div className="max-h-[360px] overflow-auto p-2">
                   {orderedAll.map((t, i) => { const on = !hiddenTasks[t.id]; return (
@@ -5683,8 +5659,8 @@ function GanttPopup({ state, cells, entries, refSources = {}, onSetCell, onSetEn
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 p-4" onClick={onClose}>
-      <div className="rounded-2xl w-full max-w-lg overflow-auto bg-white p-5 shadow-xl" style={{ maxHeight: zvh(85) }} onClick={(e) => e.stopPropagation()}>
+    <div className="ap-overlay fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 p-4" onClick={onClose}>
+      <div className="ap-modal ap-padded rounded-2xl w-full max-w-lg overflow-auto bg-white p-5 shadow-xl" style={{ maxHeight: zvh(85) }} onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-semibold text-neutral-900">{task.label} · {dateKey.slice(8, 10)}.{dateKey.slice(5, 7)}</h2>
           <button onClick={onClose} className="p-1 text-neutral-400 hover:bg-neutral-100"><X size={18} /></button>
@@ -5881,8 +5857,8 @@ function EntriesDB({ task, entries, startDate, refSources = {}, onSetEntries, on
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 p-4" onClick={onClose}>
-      <div className="rounded-2xl w-full overflow-auto bg-white p-5 shadow-xl" style={{ maxWidth: "min(1100px, 95vw)", maxHeight: zvh(88) }} onClick={(e) => e.stopPropagation()}>
+    <div className="ap-overlay fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 p-4" onClick={onClose}>
+      <div className="ap-modal ap-padded rounded-2xl w-full overflow-auto bg-white p-5 shadow-xl" style={{ maxWidth: "min(1100px, 95vw)", maxHeight: zvh(88) }} onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
           <div>
             <h2 className="text-base font-semibold text-neutral-900">{task.label} — база записей</h2>
@@ -6049,7 +6025,7 @@ function RefDB({ embedded, title, typeId, fields, rows, setRows, types = [], act
   const Menu = ({ id, label, active, width = 230, children }) => (
     <div className="relative">
       <button onClick={() => setMenu(menu === id ? null : id)} className={"inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition " + (active ? "border-orange-300 bg-orange-50 text-orange-700" : "border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50")}>{label}<ChevronDown size={13} className="opacity-60" /></button>
-      {menu === id && (<><div className="fixed inset-0 z-10" onClick={() => setMenu(null)} /><div className="absolute left-0 z-20 mt-1.5 max-h-80 overflow-y-auto rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl" style={{ width }}>{children}</div></>)}
+      {menu === id && (<><div className="fixed inset-0 z-10" onClick={() => setMenu(null)} /><div className="ap-menu ap-list absolute left-0 z-20 mt-1.5 max-h-80 overflow-y-auto rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl" style={{ width }}>{children}</div></>)}
     </div>
   );
   const Opt = ({ on, onClick, children }) => (
@@ -6108,8 +6084,8 @@ function RefDB({ embedded, title, typeId, fields, rows, setRows, types = [], act
   );
 
   return (
-    <div className={embedded ? "" : "fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 p-3 sm:p-6"} onClick={embedded ? undefined : onClose}>
-      <div className={"flex w-full overflow-hidden bg-white " + (embedded ? "rounded-2xl border border-neutral-200" : "h-full rounded-2xl shadow-2xl")} style={embedded ? { height: `calc(${zvh(100)} - 150px)`, minHeight: 480 } : { maxWidth: 1360, maxHeight: "94vh" }} onClick={(e) => e.stopPropagation()}>
+    <div className={embedded ? "" : "ap-overlay fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 p-3 sm:p-6"} onClick={embedded ? undefined : onClose}>
+      <div className={"flex w-full overflow-hidden bg-white " + (embedded ? "rounded-2xl border border-neutral-200" : "ap-modal h-full")} style={embedded ? { height: `calc(${zvh(100)} - 150px)`, minHeight: 480 } : { maxWidth: 1360, maxHeight: "94vh" }} onClick={(e) => e.stopPropagation()}>
         <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={onFile} />
         <input ref={csvRef} type="file" accept=".csv,text/csv" className="hidden" onChange={onCsv} />
         <div className="hidden w-[200px] shrink-0 flex-col border-r border-neutral-100 bg-neutral-50 p-3 md:flex">
@@ -6180,7 +6156,7 @@ function RefDB({ embedded, title, typeId, fields, rows, setRows, types = [], act
                       ))}
                       <th className="sticky top-0 z-[5] border-b border-neutral-200 bg-white px-2 py-2 text-left">
                         <div className="relative inline-block"><button onClick={() => setMenu(menu === "addcol" ? null : "addcol")} className="whitespace-nowrap rounded-md border border-dashed border-neutral-300 px-2 py-0.5 text-[11px] font-bold text-neutral-400 hover:text-neutral-700">＋ колонка</button>
-                          {menu === "addcol" && (<><div className="fixed inset-0 z-10" onClick={() => setMenu(null)} /><div className="absolute right-0 top-full z-20 mt-1.5 w-64 rounded-xl border border-neutral-200 bg-white p-3 text-left normal-case tracking-normal shadow-xl">
+                          {menu === "addcol" && (<><div className="fixed inset-0 z-10" onClick={() => setMenu(null)} /><div className="ap-menu absolute right-0 top-full z-20 mt-1.5 w-64 rounded-xl border border-neutral-200 bg-white p-3 text-left normal-case tracking-normal shadow-xl">
                             <div className="mb-1.5 text-xs font-bold text-neutral-700">Новая колонка</div>
                             <input value={newCol.label} onChange={(e) => setNewCol({ ...newCol, label: e.target.value })} placeholder="Название" className={inp + " mb-2"} />
                             <select value={newCol.type} onChange={(e) => setNewCol({ ...newCol, type: e.target.value })} className={inp + " mb-2"}>{[["text", "Текст"], ["num", "Число"], ["link", "Ссылка"], ["date", "Дата"], ["select", "Список"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
@@ -6443,8 +6419,8 @@ function PromoDayEditor({ product, dkey, wbOrders = {}, onSetCell, onSetFlag, on
   const [y, m, dd] = dkey.split("-");
   const title = `${dd} ${MONTHS_FULL[+m - 1].toLowerCase()} ${y}`;
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-neutral-900/40 p-4" onClick={onClose}>
-      <div className="rounded-2xl w-full max-w-md bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+    <div className="ap-overlay fixed inset-0 z-[60] flex items-center justify-center bg-neutral-900/40 p-4" onClick={onClose}>
+      <div className="ap-modal ap-padded rounded-2xl w-full max-w-md bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-semibold capitalize text-neutral-900">{title}</h2>
           <button onClick={onClose} className="rounded-md p-1 text-neutral-400 hover:bg-neutral-100"><X size={18} /></button>
@@ -6481,7 +6457,7 @@ function PromoDayEditor({ product, dkey, wbOrders = {}, onSetCell, onSetFlag, on
 }
 
 const PRODUCT_CARD_PILL = "flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[13px] font-semibold leading-none transition hover:brightness-95";
-const ABC_MENU_STYLE = "w-40 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl";
+const ABC_MENU_STYLE = "ap-menu ap-list w-40 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl";
 const abcCategory = value => ABC_CATEGORIES.includes(value) ? value : "";
 const abcLabel = category => category ? "Категория ABC: " + category : "Категория ABC";
 const abcTone = category => category === "A" ? "bg-[#EEE8FA] text-[#5B3AA6]"
@@ -6874,7 +6850,7 @@ function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], 
               {statusOpen && (
                 <>
                   <div className="fixed inset-0 z-10" onClick={() => setStatusOpen(false)} />
-                  <div className="absolute left-0 top-full z-20 mt-1.5 w-48 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl">
+                  <div className="ap-menu ap-list absolute left-0 top-full z-20 mt-1.5 w-48 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl">
                     {(statuses || []).map((s) => { const on = s.name === product.status; return (
                       <button key={s.name} onClick={() => { onSetField("status", s.name); setStatusOpen(false); }} className={"flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition hover:bg-neutral-50 " + (on ? "font-semibold text-neutral-900" : "text-neutral-600")}>
                         <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.color }} />
@@ -7074,13 +7050,13 @@ function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], 
 
             {/* Полноэкранный просмотр выбранного блока */}
             {fullBlock && cardOverlayRootRef.current && createPortal(
-              <div data-card-dashboard-backdrop className={"fixed inset-0 z-[70] flex items-start justify-center bg-neutral-900/40 p-3 sm:p-6" + (fullBlock === "promo" ? " overflow-y-auto overscroll-contain" : "")} style={{margin:0}} onClick={closeFullBlock}>
+              <div data-card-dashboard-backdrop className={"ap-overlay fixed inset-0 z-[70] flex items-start justify-center bg-neutral-900/40 p-3 sm:p-6" + (fullBlock === "promo" ? " overflow-y-auto overscroll-contain" : "")} style={{margin:0}} onClick={closeFullBlock}>
                 {fullBlock === "promo" ? (
-                  <div role="dialog" aria-modal="true" aria-label="РНП товара" className="w-full min-w-0 max-w-[98vw] rounded-2xl shadow-xl"
+                  <div role="dialog" aria-modal="true" aria-label="РНП товара" className="ap-modal w-full min-w-0 max-w-[98vw] rounded-2xl shadow-xl"
                     onClick={(event) => event.stopPropagation()}>
                     {renderRnp?.(closeFullBlock)}
                   </div>
-                ) : <div role="dialog" aria-modal="true" aria-label={fullBlock === "salesDynamics" ? "Динамика продаж" : fullBlock === "stock" ? "Остатки" : "Дашборд товара"} className={"flex max-h-[94vh] w-full flex-col overflow-hidden rounded-2xl bg-white shadow-xl " + (["mktfund", "content", "stock", "salesDynamics"].includes(fullBlock) ? "max-w-2xl" : "max-w-5xl")} onClick={(e) => e.stopPropagation()}
+                ) : <div role="dialog" aria-modal="true" aria-label={fullBlock === "salesDynamics" ? "Динамика продаж" : fullBlock === "stock" ? "Остатки" : "Дашборд товара"} className={"ap-modal flex max-h-[94vh] w-full flex-col overflow-hidden rounded-2xl bg-white shadow-xl " + (["mktfund", "content", "stock", "salesDynamics"].includes(fullBlock) ? "max-w-2xl" : "max-w-5xl")} onClick={(e) => e.stopPropagation()}
                   onKeyDown={fullBlock === "salesDynamics" ? event => {
                     if (event.key === "Escape") { event.stopPropagation(); closeFullBlock(); }
                   } : undefined}>
@@ -7409,8 +7385,8 @@ function RecurEditor({ recur, onChange, compact = false }) {
 function OpTypeModal({ opType, onSave, onDelete, onClose }) {
   const [o, setO] = useState({ ...opType, recur: normRecur(opType.recur) });
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 p-4" onClick={onClose}>
-      <div className="rounded-2xl w-full max-w-md bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+    <div className="ap-overlay fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 p-4" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="Операционная задача" className="ap-modal ap-padded rounded-2xl w-full max-w-md bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-semibold text-neutral-900">Операционная задача</h2>
           <button onClick={onClose} className="rounded-md p-1 text-neutral-400 hover:bg-neutral-100"><X size={18} /></button>
@@ -7472,7 +7448,7 @@ function ContentBoard({ products = [], batches = [], statuses = [], onToggle, on
   const Chip = ({ id, label, active, children, width = 260 }) => (
     <div className="relative">
       <button onClick={() => setMenu(menu === id ? null : id)} className={"inline-flex h-[30px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition " + (active ? "border-orange-300 bg-orange-50 text-orange-700" : "border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50")}>{label}<ChevronDown size={13} className="opacity-60" /></button>
-      {menu === id && (<><div className="fixed inset-0 z-10" onClick={() => setMenu(null)} /><div className="absolute left-0 z-20 mt-1.5 max-h-80 overflow-y-auto rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl" style={{ width }}>{children}</div></>)}
+      {menu === id && (<><div className="fixed inset-0 z-10" onClick={() => setMenu(null)} /><div className="ap-menu ap-list absolute left-0 z-20 mt-1.5 max-h-80 overflow-y-auto rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl" style={{ width }}>{children}</div></>)}
     </div>
   );
   const Opt = ({ on, onClick, children, right }) => (
@@ -7633,18 +7609,17 @@ function DaySummary({ project, myId, jobs = [], opTypes = [], opDone = {}, peopl
     return out.join("\n");
   };
   const copy = async (key, text) => { try { await navigator.clipboard.writeText(text); setCopied(key); setTimeout(() => setCopied((c) => (c === key ? null : c)), 1600); } catch {} };
-  const ModeBtn = ({ k, label }) => <button onClick={() => setMode(k)} className={"h-[30px] rounded-lg border-[0.5px] px-2.5 text-xs font-bold transition " + (mode === k ? "border-neutral-900 bg-neutral-900 text-white" : "border-[#CBCFD8] bg-white text-[#636877] hover:bg-[#F6F7F9]")}>{label}</button>;
   return (
-    <div className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-black/35 p-3 sm:p-8" onClick={onClose}>
-      <div className="w-full max-w-5xl overflow-hidden rounded-2xl border-[0.5px] border-[#CBCFD8] bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex flex-wrap items-center gap-2.5 border-b border-[#CBCFD8] px-5 py-3.5">
-          <h2 className="text-base font-semibold text-[#1E2023]">ОТЧЁТЫ</h2>
+    <div className="ap-overlay fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-black/35 p-3 sm:p-8" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="Итоги" className="ap-modal w-full max-w-5xl overflow-hidden rounded-2xl border-[0.5px] border-[#CBCFD8] bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="ap-header flex flex-wrap items-center gap-2.5 border-b border-[#CBCFD8] px-5 py-3.5">
+          <h2 className="text-base font-semibold text-[#1E2023]">Итоги</h2>
           <div className="ml-2 flex items-center gap-1">
             <button onClick={() => step(-1)} className="flex h-[30px] w-[30px] items-center justify-center rounded-lg border border-[#CBCFD8] text-[#636877] hover:bg-[#F6F7F9]"><ChevronRight size={15} style={{ transform: "rotate(180deg)" }} /></button>
             <span className="flex h-[30px] items-center gap-2 rounded-lg border border-[#CBCFD8] px-3 text-[13px] font-bold capitalize text-neutral-800">{title}{mode === "day" && fromS === todayS && <span className="text-[11px] font-semibold normal-case text-[#636877]">сегодня</span>}</span>
             <button onClick={() => step(1)} className="flex h-[30px] w-[30px] items-center justify-center rounded-lg border border-[#CBCFD8] text-[#636877] hover:bg-[#F6F7F9]"><ChevronRight size={15} /></button>
           </div>
-          <ModeBtn k="day" label="День" /><ModeBtn k="week" label="Неделя" /><ModeBtn k="month" label="Месяц" />
+          <Segments label="Период итогов" options={[["day", "День"], ["week", "Неделя"], ["month", "Месяц"]]} value={mode} onChange={setMode} />
           <span className="flex-1" />
           {persons.length > 0 && <button onClick={() => copy("all", persons.map(textFor).join("\n\n"))} className="inline-flex h-[30px] items-center gap-1.5 rounded-lg border border-[#CBCFD8] px-2.5 text-xs font-bold text-[#636877] hover:bg-[#F6F7F9]"><Copy size={13} />{copied === "all" ? "Скопировано" : "Копировать всё"}</button>}
           <button onClick={onClose} className="flex h-[30px] w-[30px] items-center justify-center rounded-lg text-[#636877] hover:bg-neutral-100 hover:text-neutral-700" title="Закрыть"><X size={18} /></button>
@@ -7718,11 +7693,37 @@ function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, tas
   const [fltAssignee, setFltAssignee] = useState([]); // исполнители (мультивыбор), "__none" — не назначен
   const mineInitRef = useRef(false);
   useEffect(() => { if (myId && !mineInitRef.current) { mineInitRef.current = true; setFltAssignee([myId]); } }, [myId]); // по умолчанию — «Свои»
-  const togV = (arr, v) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
   const iAmOnly = !!myId && fltAssignee.length === 1 && fltAssignee[0] === myId;
   const resetFilters = () => { setFltPrio([]); setFltMark([]); setFltStatus([]); setFltAssignee([]); };
   const [fltType, setFltType] = useState("project"); // тип задачи всегда выбран (у каждого — свой набор видов); по умолчанию проектные
   const [fltOpen, setFltOpen] = useState(null);
+  const menuRef = useRef(null);
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!fltOpen || !menu) return;
+    const trigger = menu.parentElement.querySelector("button");
+    const place = () => {
+      menu.style.right = "0px";
+      const rect = menu.getBoundingClientRect();
+      const zoom = rect.width / menu.offsetWidth || 1;
+      const shift = Math.min(window.innerWidth - 8 - rect.right, Math.max(0, 8 - rect.left));
+      menu.style.right = -shift / zoom + "px";
+      menu.style.maxHeight = Math.max(100, (window.innerHeight - rect.top - 12) / zoom) + "px";
+    };
+    const close = e => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setFltOpen(null);
+      trigger?.focus();
+    };
+    place();
+    window.addEventListener("resize", place);
+    document.addEventListener("keydown", close, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      document.removeEventListener("keydown", close, true);
+    };
+  }, [fltOpen]);
   const [fltSearch, setFltSearch] = useState(""); // поиск по названию задачи
   const [searchOpen, setSearchOpen] = useState(false); // лупа развёрнута в поле
   const [focusMode, setFocusMode] = useState(false); // режим ФОКУС (повестка на сегодня)
@@ -7764,28 +7765,17 @@ function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, tas
 
   return (
     <div className="flex flex-col rounded-2xl border-[0.5px] border-neutral-200 bg-white shadow-sm" style={{ maxHeight: `calc(${zvh(100)} - 128px)` }}>
-      <div className="tasks-toolbar flex shrink-0 flex-wrap items-center gap-2 px-4 py-3 text-xs">
-        <h2 className="mr-4 text-sm font-semibold text-[#1E2023]">ЗАДАЧИ</h2>
-        <div className="inline-flex h-[28.8px] items-stretch rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]" title="Быстрый фильтр по типу задачи">
-          {TASK_TYPE_META.map(({ key, label, Icon }) => { const on = fltType === key && !focusMode; return (
-            <button key={key} title={label} onClick={() => { setFocusMode(false); setFltType(key); }} className="flex h-[25.2px] w-8 items-center justify-center rounded-md transition" style={on ? { background: "#fff", color: "#636877", boxShadow: "0 1px 2px rgba(0,0,0,.08)" } : { color: "#636877" }}><Icon size={15} /></button>
-          ); })}
-        </div>
-        {!focusMode && <div className="inline-flex h-[28.8px] items-stretch rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">
-          {viewOptions.map(([id, Icon, title]) => (
-              <button key={id} onClick={() => setView(id)} title={title} className={"flex h-[25.2px] w-8 items-center justify-center rounded-md transition " + (view === id ? "bg-white text-[#636877] shadow-sm" : "text-[#636877]")}><Icon size={16} /></button>
-          ))}
-        </div>}
-        <div className="inline-flex h-[28.8px] items-stretch rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">
-          <button onClick={() => setFocusMode((value) => !value)} title="Фокус — повестка на сегодня" aria-pressed={focusMode} className={"inline-flex h-[25.2px] items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition " + (focusMode ? "bg-white text-[#636877] shadow-sm" : "text-[#636877]")}><Target size={15}  />Фокус</button>
-        </div>
-        <div className="inline-flex h-[28.8px] items-stretch rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">
-          <button onClick={() => setReportsOpen((value) => !value)} title="Итоги — отчёт по выполненным задачам" aria-label="Итоги" aria-expanded={reportsOpen} className={"inline-flex h-[25.2px] items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition " + (reportsOpen ? "bg-white text-[#636877] shadow-sm" : "text-[#636877]")}><ClipboardCheck size={15}  />Итоги</button>
-        </div>
+      <div className="ap-header tasks-toolbar mb-2 shrink-0 text-xs">
+        <h2 className="mr-4 text-sm font-semibold text-[#1E2023]">Задачи</h2>
+        <Segments label="Тип задачи" options={TASK_TYPE_META.map(({ key, label }) => [key, label])}
+          value={focusMode ? null : fltType} onChange={key => { setFocusMode(false); setFltType(key); }} />
+        {!focusMode && <Segments label="Вид задач" options={viewOptions.map(([id, , title]) => [id, title])} value={view} onChange={setView} />}
+        <button className="ap-action" title="Фокус — повестка на сегодня" aria-pressed={focusMode} onClick={() => setFocusMode(value => !value)}><Target size={15} />Фокус</button>
+        <button className="ap-action" title="Итоги — отчёт по выполненным задачам" aria-label="Итоги" aria-expanded={reportsOpen} onClick={() => setReportsOpen(value => !value)}><ClipboardCheck size={15} />Итоги</button>
         {reportsOpen && <DaySummary project={project} myId={myId} jobs={jobs} opTypes={opTypes} opDone={opDone} people={people} products={products} batches={batches} onClose={() => setReportsOpen(false)} />}
         {!focusMode && <div className="ml-auto flex flex-wrap items-center gap-2">
           {searchOpen || fltSearch ? (
-            <div className="inline-flex h-[28.8px] items-center gap-1.5 rounded-lg border-2 border-neutral-100 bg-white px-2.5" style={{ width: 210 }}>
+            <div className="ap-field inline-flex items-center gap-1.5" style={{ width: 210 }}>
               <Search size={14} className="shrink-0 text-neutral-400" />
               <input
                 autoFocus
@@ -7799,67 +7789,47 @@ function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, tas
               <button onClick={() => { setFltSearch(""); setSearchOpen(false); }} className="shrink-0 text-neutral-300 hover:text-neutral-600" title="Очистить"><X size={14} /></button>
             </div>
           ) : (
-            <button onClick={() => setSearchOpen(true)} title="Поиск по названию" className="inline-flex h-[28.8px] w-8 items-center justify-center rounded-lg bg-neutral-100 text-neutral-400 transition hover:text-neutral-600"><Search size={15} /></button>
+            <button onClick={() => setSearchOpen(true)} title="Поиск по названию" className="ap-action ap-icon"><Search size={15} /></button>
           )}
           {!focusMode && view !== "kanban" && view !== "prod" && view !== "today" && (fltType === "project" || fltType === "purchase") && (() => { const sid = fltType === "project" ? "gen" : "pur"; const on = !!secDone[sid]; return (
-            <button onClick={() => toggleSecDone(sid)} title={on ? "Скрыть выполненные" : "Показать выполненные"} className={"inline-flex h-[28.8px] w-8 items-center justify-center rounded-lg border " + (on ? "border-neutral-300 bg-neutral-100 text-neutral-700" : "border-neutral-200 text-neutral-500 hover:bg-neutral-50")}>{on ? <Eye size={15} /> : <EyeOff size={15} />}</button>
+            <Switch label="Готовые" checked={on} title={on ? "Скрыть выполненные" : "Показать выполненные"} onChange={() => toggleSecDone(sid)} />
           ); })()}
           {myId && (
-            <button onClick={() => setFltAssignee(iAmOnly ? [] : [myId])} title="Только мои задачи" aria-pressed={iAmOnly} className={"inline-flex h-[28.8px] items-center gap-1.5 rounded-lg border-2 border-neutral-100 px-3 text-xs font-semibold transition " + (iAmOnly ? "bg-white text-neutral-800 shadow-sm" : "bg-neutral-100 text-neutral-500 hover:text-neutral-700")}><User size={14} className={iAmOnly ? "" : "text-neutral-400"} />Свои</button>
+            <Switch label="Свои" title="Только мои задачи" checked={iAmOnly} onChange={on => setFltAssignee(on ? [myId] : [])} />
           )}
           {view === "kanban" && (
             <div className="relative">
-              <button onClick={() => setFltOpen(fltOpen === "group" ? null : "group")} aria-expanded={fltOpen === "group"} className={"inline-flex h-[28.8px] w-8 items-center justify-center rounded-lg border-2 border-neutral-100 transition " + (fltOpen === "group" || kanbanWide || groupBy !== "status" || kanbanSort !== "created" ? "bg-white text-neutral-700 shadow-sm" : "bg-neutral-100 text-neutral-400 hover:text-neutral-600")} title={"Колонки по: " + (GROUP_LABELS[groupBy] || "")}><Columns3 size={15} /></button>
-              {fltOpen === "group" && (<><div className="fixed inset-0 z-10" onClick={() => setFltOpen(null)} /><div className="absolute right-0 z-20 mt-1 w-44 rounded-xl border border-neutral-200 bg-white p-1 shadow-lg">
-                <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-neutral-400">Колонки по</div>
-                {[["status", "Статусу"], ["priority", "Приоритету"]].map(([k, lbl]) => <button key={k} onClick={() => { setGroupBy(k); }} className={"flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-neutral-50 " + (groupBy === k ? "font-semibold text-neutral-900" : "text-neutral-600")}>{groupBy === k ? <Check size={14} className="text-orange-600" /> : <span className="w-3.5" />}{lbl}</button>)}
-                <div className="my-1 h-px bg-neutral-100" />
-                <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-neutral-400">Сортировка карточек</div>
-                {[["created", "По дате добавления"], ["priority", "По приоритету"]].map(([k, lbl]) => <button key={k} onClick={() => { setKanbanSort(k); }} className={"flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-neutral-50 " + (kanbanSort === k ? "font-semibold text-neutral-900" : "text-neutral-600")}>{kanbanSort === k ? <Check size={14} className="text-orange-600" /> : <span className="w-3.5" />}{lbl}{k === "priority" && <span className="ml-auto text-[10px] font-normal text-neutral-400">выс. сверху</span>}</button>)}
-                <div className="my-1 h-px bg-neutral-100" />
-                <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-neutral-400">Вид столбцов</div>
-                {[[false, "Обычный", ""], [true, "Широкий", "2 колонки"]].map(([v, lbl, hint]) => <button key={String(v)} onClick={() => { setKanbanWide(v); }} aria-pressed={kanbanWide === v} className={"flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-neutral-50 " + (kanbanWide === v ? "font-semibold text-neutral-900" : "text-neutral-600")}>{kanbanWide === v ? <Check size={14} className="text-orange-600" /> : <span className="w-3.5" />}{lbl}{hint && <span className="ml-auto text-[10px] font-normal text-neutral-400">{hint}</span>}</button>)}
-              </div></>)}
+              <button onClick={() => setFltOpen(fltOpen === "group" ? null : "group")} aria-expanded={fltOpen === "group"} className="ap-action ap-icon" title={"Колонки по: " + (GROUP_LABELS[groupBy] || "")} aria-label="Вид доски"><SlidersHorizontal size={15} /></button>
+              {fltOpen === "group" && <><div className="fixed inset-0 z-10" onClick={() => setFltOpen(null)} />
+                <div ref={menuRef} className="ap-menu ap-board-menu absolute right-0 z-20 mt-1">
+                  <div className="ap-filter-label">Колонки по</div>
+                  <Segments label="Группировка" className="ap-equal" options={[["status","Статусу"],["priority","Приоритету"]]} value={groupBy} onChange={setGroupBy} />
+                  <div className="ap-filter-label">Сортировка карточек</div>
+                  {[["created","По дате добавления"],["priority","По приоритету"]].map(([key, text]) =>
+                    <button className="ap-option" key={key} aria-pressed={kanbanSort === key} onClick={() => setKanbanSort(key)}>{text}{kanbanSort === key && <Check size={14} />}</button>)}
+                  <div className="ap-filter-label">Вид столбцов</div>
+                  <Segments label="Вид столбцов" className="ap-equal" options={[[false,"Обычный"],[true,"Широкий"]]} value={kanbanWide} onChange={setKanbanWide} />
+                </div></>}
             </div>
           )}
           {(isBoard || view === "gantt" || view === "today") && (
             <div className="relative">
-              <button onClick={() => setFltOpen(fltOpen === "filter" ? null : "filter")} title="Фильтр" aria-expanded={fltOpen === "filter"} className={"relative inline-flex h-[28.8px] w-8 items-center justify-center rounded-lg border-2 border-neutral-100 transition " + (activeFilters || fltOpen === "filter" ? "bg-white text-neutral-700 shadow-sm" : "bg-neutral-100 text-neutral-400 hover:text-neutral-600")}><Filter size={15} />{activeFilters > 0 && <span className="absolute -right-1.5 -top-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-neutral-900 px-1 text-[10px] font-bold text-white">{activeFilters}</span>}</button>
-              {fltOpen === "filter" && (<><div className="fixed inset-0 z-10" onClick={() => setFltOpen(null)} /><div className="absolute right-0 z-20 mt-1 w-[340px] rounded-2xl border border-neutral-200 bg-white p-3.5 shadow-xl">
+              <button onClick={() => setFltOpen(fltOpen === "filter" ? null : "filter")} title="Фильтр" aria-expanded={fltOpen === "filter"} className="ap-action ap-icon relative"><Filter size={15} />{activeFilters > 0 && <span className="absolute -right-1.5 -top-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-neutral-900 px-1 text-[10px] font-bold text-white">{activeFilters}</span>}</button>
+              {fltOpen === "filter" && (<><div className="fixed inset-0 z-10" onClick={() => setFltOpen(null)} /><div ref={menuRef} className="ap-menu ap-filter-menu absolute right-0 z-20 mt-1">
                 <div className="mb-2.5 flex items-center"><b className="text-[14px] text-neutral-900">Фильтры</b>{activeFilters > 0 && <button onClick={resetFilters} className="ml-auto text-[12px] font-bold text-blue-600 hover:underline">Сбросить всё</button>}</div>
-                <div className="mb-3">
-                  <div className="mb-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-neutral-400">Статус</div>
-                  <div className="flex gap-0.5 rounded-[10px] bg-neutral-100 p-[3px]">
-                    <button onClick={() => setFltStatus([])} className={"flex-1 whitespace-nowrap rounded-lg px-1.5 py-1 text-[12.5px] font-bold transition " + (fltStatus.length === 0 ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-800")}>Все</button>
-                    {[["wait", "Ожидает"], ["progress", "В процессе"], ["done", "Готово"]].map(([k, lbl]) => <button key={k} onClick={() => setFltStatus(togV(fltStatus, k))} className={"flex-1 whitespace-nowrap rounded-lg px-1.5 py-1 text-[12.5px] font-bold transition " + (fltStatus.includes(k) ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-800")}>{lbl}</button>)}
-                  </div>
-                </div>
-                <div className="mb-3">
-                  <div className="mb-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-neutral-400">Приоритет</div>
-                  <div className="flex gap-0.5 rounded-[10px] bg-neutral-100 p-[3px]">
-                    <button onClick={() => setFltPrio([])} className={"flex-1 whitespace-nowrap rounded-lg px-1.5 py-1 text-[12.5px] font-bold transition " + (fltPrio.length === 0 ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-800")}>Все</button>
-                    {Object.keys(PRIORITIES).map((k) => <button key={k} onClick={() => setFltPrio(togV(fltPrio, k))} className={"flex-1 whitespace-nowrap rounded-lg px-1.5 py-1 text-[12.5px] font-bold transition " + (fltPrio.includes(k) ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-800")}>{PRIORITIES[k].label}</button>)}
-                  </div>
-                </div>
-                <div className="mb-3">
-                  <div className="mb-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-neutral-400">Исполнитель</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(people || []).length === 0 && <span className="text-[11px] text-neutral-400">Исполнителей нет</span>}
-                    {(people || []).map((pr) => { const on = fltAssignee.includes(pr.id); return <button key={pr.id} onClick={() => setFltAssignee(togV(fltAssignee, pr.id))} title={profileLabel(pr)} className={"flex w-[58px] flex-col items-center gap-1 rounded-xl border-[1.5px] py-1.5 text-[11px] font-bold transition " + (on ? "border-neutral-900 text-neutral-900" : "border-transparent text-neutral-500 hover:bg-neutral-50")}><PersonAvatar p={pr} size={30} /><span className="max-w-full truncate px-0.5">{profileLabel(pr)}</span></button>; })}
-                    {(people || []).length > 0 && <button onClick={() => setFltAssignee(togV(fltAssignee, "__none"))} className={"flex w-[58px] flex-col items-center gap-1 rounded-xl border-[1.5px] py-1.5 text-[11px] font-bold transition " + (fltAssignee.includes("__none") ? "border-neutral-900 text-neutral-900" : "border-transparent text-neutral-500 hover:bg-neutral-50")}><span className="flex h-[30px] w-[30px] items-center justify-center rounded-full bg-neutral-200 text-neutral-400"><User size={15} /></span>Никто</button>}
-                  </div>
-                </div>
-                <div>
-                  <div className="mb-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-neutral-400">Метка</div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {JOB_MARKS.map(([id, ic]) => <button key={id} onClick={() => setFltMark(togV(fltMark, id))} className={"rounded-full border px-2.5 py-1 text-[14px] leading-none transition " + (fltMark.includes(id) ? "border-neutral-900 bg-white" : "border-neutral-200 bg-white hover:bg-neutral-50")}>{ic}</button>)}
-                    <button onClick={() => setFltMark(togV(fltMark, "__none"))} className={"rounded-full border px-3 py-1 text-[12.5px] font-semibold transition " + (fltMark.includes("__none") ? "border-neutral-900 text-neutral-900" : "border-neutral-200 text-neutral-500 hover:bg-neutral-50")}>Без метки</button>
-                  </div>
-                </div>
+                <div className="ap-filter-label">Статус</div>
+                <Choices label="Статус" options={STAGE_ORDER.map(k => [k, STAGES[k].label])} selected={fltStatus} onChange={setFltStatus} clear />
+                <div className="ap-filter-label">Приоритет</div>
+                <Choices label="Приоритет" options={Object.keys(PRIORITIES).map(k => [k, PRIORITIES[k].label])} selected={fltPrio} onChange={setFltPrio} clear />
+                <div className="ap-filter-label">Исполнитель</div>
+                <Choices label="Исполнитель" options={[...(people || []).map(p => [p.id, profileLabel(p), <PersonAvatar key={p.id} p={p} size={22} />]), ["__none", "Без исполнителя"]]}
+                  selected={fltAssignee} onChange={setFltAssignee} clear />
+                <div className="ap-filter-label">Метка</div>
+                <Choices label="Метка" className="ap-marks" options={[...JOB_MARKS, ["__none","Без метки"]]} selected={fltMark} onChange={setFltMark} clear />
               </div></>)}
             </div>
           )}
-          <button onClick={() => addForType()} title="Добавить задачу" className="inline-flex h-[28.8px] items-center gap-1 rounded-lg bg-neutral-900 px-3 text-white hover:bg-neutral-800"><Plus size={16} /><span className="hidden text-xs font-semibold sm:inline">Задача</span></button>
+          <button onClick={() => addForType()} title="Добавить задачу" className="ap-action ap-main"><Plus size={16} /><span className="hidden text-xs font-semibold sm:inline">Задача</span></button>
         </div>}
       </div>
 
@@ -8226,23 +8196,22 @@ function FocusView({ jobs = [], opTypes = [], opDone = {}, onToggleDone, onEditO
   return (
     <div className="flex h-full flex-col rounded-2xl border border-neutral-200 bg-white">
       {/* шапка: ФОКУС + строка фокуса, счётчики, меню групп */}
-      <div className="relative flex items-center gap-3.5 rounded-t-[15px] bg-gradient-to-r from-[#e11d48] to-[#be123c] px-4" style={{ minHeight: 42 }}>
-        <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[14px] font-black tracking-wide text-white"><Target size={15} className="focus-pulse" />ФОКУС</span>
+      <div className="ap-header relative">
+        <span className="ap-title inline-flex items-center gap-1.5"><Target size={15} />Фокус</span>
         {note && <span className="shrink-0 rounded-lg bg-neutral-900 px-2 py-0.5 text-[11px] font-semibold text-white">{note}</span>}
-        <span className="h-[22px] w-px shrink-0 bg-white/35" />
-        <input value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commitLine} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} placeholder="На чём сейчас делаем упор…" className="min-w-0 flex-1 rounded-lg border-0 bg-transparent px-1.5 py-0.5 text-[14px] font-extrabold tracking-tight text-white outline-none ring-0 transition placeholder:font-semibold placeholder:text-white/50 hover:bg-white/10 focus:bg-white/15 focus:outline-none focus:ring-0" />
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          {onAddJob && <button onClick={() => onAddJob({})} title="Добавить задачу (необязательно попадёт в фокус)" className="inline-flex h-8 items-center gap-1 rounded-[10px] border border-white/40 bg-transparent px-2.5 text-[13px] font-extrabold text-white transition hover:bg-white/15"><Plus size={15} />Задача</button>}
+        <input value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commitLine} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} placeholder="На чём сейчас делаем упор…" className="ap-field flex-1 basis-44" />
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {onAddJob && <button onClick={() => onAddJob({})} title="Добавить задачу (необязательно попадёт в фокус)" className="ap-action ap-main"><Plus size={15} />Задача</button>}
           {overdueCount > 0 && <button onClick={() => setOnlyOver((v) => !v)} title="Показать только просроченные" className={"rounded-[10px] px-3 py-1.5 text-[13px] font-extrabold transition " + (onlyOver ? "bg-neutral-900 text-white" : "bg-white text-rose-700 hover:bg-rose-50")}>{overdueCount} просрочено ›</button>}
           <div className="relative">
-            <button onClick={() => setEyeOpen((v) => !v)} title="Показывать группы задач" className={"flex h-8 w-8 items-center justify-center rounded-[10px] border transition " + (hidden.length ? "border-white bg-white text-rose-600" : "border-white/40 bg-transparent text-white hover:bg-white/15")}>{hidden.length ? <EyeOff size={15} /> : <Eye size={15} />}</button>
+            <button onClick={() => setEyeOpen((v) => !v)} title="Показывать группы задач" aria-expanded={eyeOpen} className="ap-action ap-icon">{hidden.length ? <EyeOff size={15} /> : <Eye size={15} />}</button>
             {eyeOpen && (<>
               <div className="fixed inset-0 z-20" onClick={() => setEyeOpen(false)} />
-              <div className="absolute right-0 top-10 z-30 w-52 rounded-xl border border-neutral-200 bg-white p-2 shadow-xl">
+              <div className="ap-menu absolute right-0 top-10 z-30 w-52 rounded-xl border border-neutral-200 bg-white p-2 shadow-xl">
                 <div className="px-2 pb-1 pt-0.5 text-[10px] font-bold uppercase tracking-wide text-neutral-400">Показывать группы</div>
                 {COLS.map((c) => (
                   <label key={c.k} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] font-semibold text-neutral-700 hover:bg-neutral-50">
-                    <input type="checkbox" checked={!hidden.includes(c.k)} onChange={() => toggleHidden(c.k)} className="h-4 w-4 accent-rose-600" />
+                    <input type="checkbox" checked={!hidden.includes(c.k)} onChange={() => toggleHidden(c.k)} className="h-4 w-4 ap-check" />
                     <span className="h-2 w-2 rounded-full" style={{ background: c.dot }} />{c.label}
                   </label>
                 ))}
@@ -8329,8 +8298,8 @@ function FocusView({ jobs = [], opTypes = [], opDone = {}, onToggleDone, onEditO
         ))}
       </div>
       {pickType && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/25 p-4" onClick={() => setPickType(null)}>
-          <div className="w-[420px] max-w-full rounded-2xl border border-neutral-200 bg-white p-3.5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="ap-overlay fixed inset-0 z-40 flex items-center justify-center bg-black/25 p-4" onClick={() => setPickType(null)}>
+          <div className="ap-modal ap-padded w-[420px] max-w-full rounded-2xl border border-neutral-200 bg-white p-3.5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="mb-2 flex items-center text-[13px] font-extrabold text-neutral-800">Добавить в Фокус · {(COLS.find((c) => c.k === pickType) || {}).label}<button onClick={() => setPickType(null)} className="ml-auto text-neutral-300 hover:text-neutral-600"><X size={14} /></button></div>
             <input autoFocus value={pickQ} onChange={(e) => setPickQ(e.target.value)} placeholder="Поиск по задачам…" className="mb-1.5 w-full rounded-lg border border-neutral-200 px-2.5 py-1.5 text-[12.5px] outline-none focus:ring-2 focus:ring-rose-200" />
             <div className="max-h-[320px] overflow-y-auto">
@@ -8371,13 +8340,10 @@ function OpTodayView({ searching, opTypes = [], opDone = {}, onToggleDone, peopl
   };
   return (
     <div className="mx-auto max-w-2xl">
-      <div className="mb-3 flex items-center gap-3 rounded-xl border border-orange-100 bg-orange-50/60 px-4 py-3">
-        <CalendarCheck size={20} className="text-orange-600" />
-        <div>
-          <div className="text-[15px] font-bold text-orange-700">Сегодня · {d} {MONTHS_GEN[m]}, {WD_LABEL[wd]}</div>
-          <div className="text-xs text-orange-700/60">задачи на эту дату</div>
-        </div>
-        <span className="ml-auto rounded-full border border-orange-200 bg-white px-2.5 py-0.5 text-[11px] font-bold text-orange-600">{doneCount} из {todays.length}</span>
+      <div className="ap-header mb-3">
+        <CalendarCheck size={18} />
+        <h2>Сегодня · {d} {MONTHS_GEN[m]}, {WD_LABEL[wd]}</h2>
+        <span className="ml-auto text-xs text-[#636877]">{doneCount} из {todays.length}</span>
       </div>
       {todays.length === 0 ? (
         <div className="rounded-xl border border-dashed border-neutral-200 py-12 text-center text-sm text-neutral-400">{searching ? "На сегодня задач по запросу не найдено" : "На сегодня операционных задач нет"}</div>
@@ -8436,9 +8402,6 @@ function ProductTasksView({ jobs, products, onOpen }) {
   const nP = rows.length;
   const wP = (nP % 10 === 1 && nP % 100 !== 11) ? "товар" : ([2, 3, 4].includes(nP % 10) && ![12, 13, 14].includes(nP % 100)) ? "товара" : "товаров";
 
-  const thumb = (p, w, h) => (
-    <div className="flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-neutral-100 text-neutral-300" style={{ width: w, height: h }}>{p.image ? <img src={p.image} alt="" className="h-full w-full object-cover" /> : <ImagePlus size={Math.round(w / 2.6)} />}</div>
-  );
   // убрать хвост «· Название товара» — товар и так в шапке строки
   const stripProd = (title, name) => { let t = String(title || ""); if (name) { const re = new RegExp("\\s*[·•]\\s*" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*$"); t = t.replace(re, ""); } return t.trim() || String(title || "—"); };
   const chip = (j, pname) => { const done = stageOf(j) === "done"; const m = PRIORITIES[j.priority]; const style = done ? { background: "#f4f5f6", color: "#a1a1aa", borderColor: "#e9e9ec" } : m ? { background: m.bg, color: m.color, borderColor: m.color + "55" } : { background: "#f8f8f9", color: "#52525b", borderColor: "#e5e5e9" }; const txt = stripProd(j.title, pname);
@@ -8465,16 +8428,9 @@ function ProductTasksView({ jobs, products, onOpen }) {
   const wT = (nT % 10 === 1 && nT % 100 !== 11) ? "задача" : ([2, 3, 4].includes(nT % 10) && ![12, 13, 14].includes(nT % 100)) ? "задачи" : "задач";
   const groupPrio = (js) => { const rank = { high: 0, med: 1, low: 2 }; let best = 3, bp = ""; js.forEach((j) => { const r = rank[j.priority] ?? 3; if (r < best) { best = r; bp = j.priority; } }); return bp; };
   const sortProds = (js) => js.slice().sort((a, b) => { const da = stageOf(a) === "done" ? 1 : 0, db = stageOf(b) === "done" ? 1 : 0; if (da !== db) return da - db; return String((prodById[a.productId] || {}).code || "").localeCompare(String((prodById[b.productId] || {}).code || "")); });
-  const prodChip = (j) => { const p = prodById[j.productId] || {}; const done = stageOf(j) === "done"; return (
-    <button key={j.id} onClick={() => onOpen(j)} title={p.name || ""} className={"inline-flex items-center gap-2 rounded-lg border border-neutral-200 bg-white py-[3px] pl-[3px] pr-2.5 hover:border-neutral-300 " + (done ? "opacity-50" : "")}>
-      {thumb(p, 26, 32)}
-      <span className="min-w-0 text-left"><span className="block text-[9px] font-bold leading-none text-neutral-400">{p.code || "—"}</span><span className="block max-w-[150px] truncate text-[11.5px] font-semibold leading-tight text-neutral-700">{p.name || "Без названия"}</span></span>
-    </button>
-  ); };
   const prodCard = (j) => { const p = prodById[j.productId] || {}; const done = stageOf(j) === "done"; return (
     <button key={j.id} onClick={() => onOpen(j)} title={p.name || ""} className={"flex items-center gap-2 rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-left hover:border-neutral-300 " + (done ? "opacity-50" : "")}>
-      {thumb(p, 24, 30)}
-      <span className="min-w-0"><span className="block text-[9px] font-bold leading-none text-neutral-400">{p.code || "—"}</span><span className="block truncate text-[11.5px] font-semibold leading-tight text-neutral-700">{p.name || "Без названия"}</span></span>
+      <ProductLabel code={p.code} name={p.name} image={p.image} />
     </button>
   ); };
   const isTask = groupMode === "task";
@@ -8483,11 +8439,9 @@ function ProductTasksView({ jobs, products, onOpen }) {
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-3">
-        <div className="inline-flex rounded-lg bg-neutral-100 p-0.5">
-          {[["prod", "По товарам"], ["task", "По задачам"]].map(([id, t]) => <button key={id} onClick={() => setGroupMode(id)} className={"rounded-md px-2.5 py-1 text-[12px] font-semibold transition " + (groupMode === id ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700")}>{t}</button>)}
-        </div>
+        <Segments label="Группировка товаров" options={[["prod","По товарам"],["task","По задачам"]]} value={groupMode} onChange={setGroupMode} />
         <span className="text-[12px] text-neutral-400">{isTask ? `${nT} ${wT}` : `${nP} ${wP}`}</span>
-        <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-[12px] text-neutral-500"><input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} className="accent-neutral-800" /> скрыть выполненные</label>
+        <Switch className="ml-auto" label="Показывать выполненные" checked={!hideDone} onChange={show => setHideDone(!show)} />
       </div>
 
       {empty ? (
@@ -8506,8 +8460,7 @@ function ProductTasksView({ jobs, products, onOpen }) {
           {rows.map(({ p, jobs: js }) => (
             <div key={p.id} className="flex w-[220px] shrink-0 flex-col rounded-xl border border-neutral-200 bg-neutral-50/40 p-2.5">
               <div className="mb-2.5 flex items-center gap-2.5">
-                {thumb(p, 36, 46)}
-                <div className="min-w-0"><div className="text-[9.5px] font-semibold text-neutral-400">{p.code || "—"}</div><div className="truncate text-[12px] font-bold text-neutral-800" title={p.name}>{p.name || "Без названия"}</div></div>
+                <ProductLabel code={p.code} name={p.name} image={p.image} />
                 <span className="ml-auto shrink-0 rounded-full bg-neutral-200 px-1.5 text-[10px] font-bold text-neutral-500">{js.length}</span>
               </div>
               <div className="flex flex-col gap-1.5">{sortJobs(js).map((j) => card(j, p.name))}</div>
@@ -8962,11 +8915,7 @@ function GanttBoard({ searchingOps, onPrevM, onNextM, jobs, products, batches = 
       <div className="flex border-t border-neutral-100">
         {isProd ? (
           <div className="group relative flex shrink-0 items-center gap-3 py-1.5 pl-2.5 pr-2" style={{ width: LW }}>
-            <div className="flex h-[60px] w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-neutral-100 text-neutral-300">{row.img ? <img src={row.img} alt="" className="h-full w-full object-cover" /> : <ImagePlus size={18} />}</div>
-            <div className="min-w-0 flex-1">
-              <div className="text-[11px] font-semibold text-neutral-400">{row.code}</div>
-              <div className="mt-0.5 line-clamp-2 text-[13px] font-semibold leading-tight text-neutral-800" title={row.name}>{row.name}</div>
-            </div>
+            <ProductLabel code={row.code} name={row.name} image={row.img} />
             <button onClick={() => onAddJob({ ...row.preset, date: todayStr })} className="shrink-0 rounded p-0.5 text-neutral-300 opacity-0 transition hover:bg-neutral-100 hover:text-neutral-600 group-hover:opacity-100" title="Добавить задачу по товару"><Plus size={13} /></button>
           </div>
         ) : (
@@ -9405,7 +9354,7 @@ function TaskTableEditor({ table, people = [], onChange, onClose, onDelete, inli
       {pop && (
         <>
           {pop.kind !== "slash" && <div className="fixed inset-0 z-[90]" onClick={() => setPop(null)} />}
-          <div className="fixed z-[91] w-[220px] rounded-[10px] border border-neutral-200 bg-white p-1 shadow-2xl" style={{ left: pop.x, top: pop.y }} onMouseDown={(e) => e.preventDefault()}>
+          <div className="ap-menu ap-list fixed z-[91] w-[220px] rounded-[10px] border border-neutral-200 bg-white p-1 shadow-2xl" style={{ left: pop.x, top: pop.y }} onMouseDown={(e) => e.preventDefault()}>
             {(pop.kind === "slash" || pop.kind === "type") && (popItems.length === 0
               ? <div className="px-2 py-1.5 text-[12.5px] text-neutral-400">Ничего не найдено</div>
               : popItems.map((k, i) => (
@@ -9495,7 +9444,7 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
       {wsMenu && (
         <>
           <div className="fixed inset-0 z-[60]" onClick={() => { setWsMenu(false); setWsPick(null); }} />
-          <div className="absolute right-0 top-9 z-[61] max-h-80 w-72 overflow-auto rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl">
+          <div className="ap-menu ap-list absolute right-0 top-9 z-[61] max-h-80 w-72 overflow-auto rounded-xl border border-neutral-200 bg-white p-1.5 shadow-xl">
             {!wsPick && (
               <>
                 <button onClick={() => { addTable(); setWsMenu(false); }} className={wsItem}>▦ Таблицу<span className="block text-[11.5px] font-medium text-neutral-400">строки и столбцы внутри задачи</span></button>
@@ -9653,24 +9602,16 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-neutral-900/40 p-4" onClick={onClose}>
+    <div className="ap-overlay fixed inset-0 z-[80] flex items-center justify-center bg-neutral-900/40 p-4" onClick={onClose}>
       {openTable && <TaskTableEditor table={openTable} people={people} onChange={updateTable} onClose={() => setTblOpen(null)} onDelete={() => { set("tables", tables.filter((x) => x.id !== openTable.id)); setTblOpen(null); }} />}
-      <div className={"job-editor-window flex w-full flex-col overflow-hidden bg-white shadow-xl " + (big ? "h-full max-h-full max-w-none" : expanded ? "max-w-5xl max-h-[94vh]" : "max-w-3xl max-h-[88vh]")} onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label="Редактор задачи" className={"ap-modal job-editor-window flex w-full flex-col overflow-hidden bg-white shadow-xl " + (big ? "h-full max-h-full max-w-none" : expanded ? "max-w-5xl max-h-[94vh]" : "max-w-3xl max-h-[88vh]")} onClick={(e) => e.stopPropagation()}>
         {/* Шапка: компактный переключатель типа + создано + действия */}
-        <div className="job-editor-header flex flex-wrap items-center gap-2 border-b border-[#E0E3EA] px-4 py-3">
+        <div className="ap-header job-editor-header flex flex-wrap items-center gap-2 border-b border-[#E0E3EA] px-4 py-3">
           {/* тип выбирается только при создании; у созданной задачи — справочный бейдж без смены */}
           {!job._new ? (() => { const m = TASK_TYPE_META.find((x) => x.key === curType) || TASK_TYPE_META[0]; return (
             <span title="Тип задачи (после создания не меняется)" className="inline-flex items-center gap-1.5 rounded-[10px] px-3 py-2 text-[13px] font-semibold" style={{ background: curType === "project" ? "#F2DFFA" : m.bg, color: curType === "project" ? "#74477F" : m.tint }}>{m.label}</span>
           ); })() : (
-          <div className="inline-flex rounded-xl bg-neutral-100 p-0.5">
-            {TASK_TYPE_META.map(({ key, label, short, Icon, tint, bg }) => { const on = curType === key; return (
-              <button key={key} onClick={() => setType(key)} title={label}
-                className={"inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition " + (on ? "shadow-sm" : "text-neutral-500 hover:text-neutral-700")}
-                style={on ? { background: bg, color: tint } : undefined}>
-                <Icon size={13} />{short}
-              </button>
-            ); })}
-          </div>
+          <Segments label="Тип новой задачи" options={TASK_TYPE_META.map(({ key, label }) => [key, label])} value={curType} onChange={setType} />
           )}
           <span className="ml-auto flex items-center gap-1">
             {curType !== "op" && <>
@@ -9694,10 +9635,10 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
           <div className="job-editor-layout grid min-h-0 flex-1 grid-cols-1 overflow-y-auto sm:grid-cols-[minmax(0,1fr)_250px]">
             <div className="job-editor-main flex min-w-0 flex-col gap-6 border-b border-[#E0E3EA] p-6 sm:border-b-0 sm:border-r">
               <textarea aria-label="Название операционной задачи" value={j.title} rows={2} onChange={(event) => set("title", event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} placeholder="Название операционной задачи…" autoFocus
-                className="job-editor-title w-full resize-none break-words border-none bg-transparent text-[22px] font-semibold leading-snug text-[#1E2023] placeholder:text-neutral-300 focus:outline-none" />
+                className="ap-field job-editor-title w-full resize-none break-words border-none bg-transparent text-[22px] font-semibold leading-snug text-[#1E2023] placeholder:text-neutral-300 focus:outline-none" />
               <label className={fieldL}>Заметка
                 <textarea aria-label="Заметка операционной задачи" value={j.note || ""} onChange={(event) => set("note", event.target.value)} placeholder="Добавьте описание, контекст, ссылки…" rows={6}
-                  className="job-editor-note mt-1.5 w-full resize-y rounded-[20px] border border-[#E0E3EA] px-4 py-3 text-sm font-normal normal-case leading-relaxed tracking-normal text-[#1E2023] placeholder:text-neutral-300 focus:border-[#A4A9B5] focus:outline-none focus:ring-2 focus:ring-[#EDF0F4]" />
+                  className="ap-field job-editor-note mt-1.5 w-full resize-y rounded-[20px] border border-[#E0E3EA] px-4 py-3 text-sm font-normal normal-case leading-relaxed tracking-normal text-[#1E2023] placeholder:text-neutral-300 focus:border-[#A4A9B5] focus:outline-none focus:ring-2 focus:ring-[#EDF0F4]" />
               </label>
             </div>
             <aside className="job-editor-aside flex min-w-0 flex-col gap-6 p-5">
@@ -9715,14 +9656,14 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
           {/* ЛЕВО: название · заметка · подзадачи */}
           <div className="job-editor-main flex min-w-0 flex-col gap-6 border-b border-[#E0E3EA] p-6 sm:border-b-0 sm:border-r">
             <textarea value={j.title} rows={1} onChange={(e) => set("title", e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} placeholder="Название задачи…" autoFocus
-              ref={(el) => { if (el) { el.style.height = "auto"; const lh = parseFloat(getComputedStyle(el).lineHeight) || 24; const max = lh * 3; el.style.height = Math.min(el.scrollHeight, max) + "px"; el.style.overflowY = el.scrollHeight > max + 1 ? "auto" : "hidden"; } }}
-              onInput={(e) => { const el = e.target; el.style.height = "auto"; const lh = parseFloat(getComputedStyle(el).lineHeight) || 24; const max = lh * 3; el.style.height = Math.min(el.scrollHeight, max) + "px"; el.style.overflowY = el.scrollHeight > max + 1 ? "auto" : "hidden"; }}
-              className="job-editor-title w-full resize-none break-words border-none bg-transparent text-[22px] font-semibold leading-snug text-[#1E2023] placeholder:text-neutral-300 focus:outline-none" />
+              ref={(el) => { if (el) { el.style.height = "auto"; const lh = parseFloat(getComputedStyle(el).lineHeight) || 24; const max = lh * 3 + 14; el.style.height = Math.min(el.scrollHeight, max) + "px"; el.style.overflowY = el.scrollHeight > max + 1 ? "auto" : "hidden"; } }}
+              onInput={(e) => { const el = e.target; el.style.height = "auto"; const lh = parseFloat(getComputedStyle(el).lineHeight) || 24; const max = lh * 3 + 14; el.style.height = Math.min(el.scrollHeight, max) + "px"; el.style.overflowY = el.scrollHeight > max + 1 ? "auto" : "hidden"; }}
+              className="ap-field job-editor-title w-full resize-none break-words border-none bg-transparent text-[22px] font-semibold leading-snug text-[#1E2023] placeholder:text-neutral-300 focus:outline-none" />
             <div>
               <div className={fieldL + " mb-1.5"}>Заметка</div>
               <textarea value={j.note || ""} onChange={(e) => set("note", e.target.value)} placeholder="Добавьте описание, контекст, ссылки…" rows={1}
                 ref={noteRef} onInput={sizeNote}
-                className="job-editor-note w-full resize-none rounded-[20px] border border-[#E0E3EA] px-4 py-3 text-sm leading-relaxed text-[#1E2023] placeholder:text-neutral-300 focus:border-[#A4A9B5] focus:outline-none focus:ring-2 focus:ring-[#EDF0F4]" />
+                className="ap-field job-editor-note w-full resize-none rounded-[20px] border border-[#E0E3EA] px-4 py-3 text-sm leading-relaxed text-[#1E2023] placeholder:text-neutral-300 focus:border-[#A4A9B5] focus:outline-none focus:ring-2 focus:ring-[#EDF0F4]" />
             </div>
             <div>
               <div className="mb-2 flex items-center gap-2"><div className={fieldL}>Подзадачи</div>{checklist.length > 0 && <span className={"rounded-full px-2 py-0.5 text-[12px] font-extrabold " + (cdone === checklist.length ? "bg-green-100 text-green-700" : "bg-neutral-100 text-neutral-500")}>{cdone}/{checklist.length}</span>}<span className="flex-1" /><button onClick={addCheck} className="job-editor-add" aria-label="Добавить подзадачу" title="Добавить подзадачу"><Plus size={18} /></button></div>
@@ -9773,50 +9714,36 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
           {/* ПРАВО: настройки */}
           <div className="job-editor-aside flex min-w-0 flex-col gap-6 p-5">
             <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <span className={fieldL}>Даты</span>
-                <button onClick={() => { if (datesOn) setJ((o) => ({ ...o, start: null, date: null })); else set("start", isoYMD(new Date())); }} title={datesOn ? "Убрать даты" : "Задать даты"} className="relative h-[22px] w-[38px] shrink-0 rounded-full transition" style={{ background: datesOn ? "#1E2023" : "#A4A9B5" }}>
-                  <span className="absolute top-0.5 h-[18px] w-[18px] rounded-full bg-white shadow transition-all" style={{ left: datesOn ? 18 : 2 }} />
-                </button>
-              </div>
+              <Switch label="Даты" checked={datesOn} title={datesOn ? "Убрать даты" : "Задать даты"}
+                onChange={enabled => enabled ? set("start", isoYMD(new Date())) : setJ(o => ({ ...o, start: null, date: null }))} />
               {datesOn ? (
                 <>
                   <label className="flex items-center justify-between gap-3">
                     <span className="text-sm text-neutral-600">Начало</span>
-                    <input type="date" value={j.start || ""} onChange={(e) => set("start", e.target.value || null)} max={j.date || undefined} className="rounded-lg border border-neutral-200 px-2 py-1 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
+                    <input type="date" value={j.start || ""} onChange={(e) => set("start", e.target.value || null)} max={j.date || undefined} className="ap-field rounded-lg border border-neutral-200 px-2 py-1 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
                   </label>
                   <label className="flex items-center justify-between gap-3">
                     <span className="text-sm text-neutral-600">Дедлайн</span>
-                    <input type="date" value={j.date || ""} onChange={(e) => set("date", e.target.value || null)} className="rounded-lg border border-neutral-200 px-2 py-1 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
+                    <input type="date" value={j.date || ""} onChange={(e) => set("date", e.target.value || null)} className="ap-field rounded-lg border border-neutral-200 px-2 py-1 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
                   </label>
                 </>
               ) : null}
             </div>
             <div className="flex flex-col gap-1.5">
               <span className={fieldL}>Статус</span>
-              <div className="job-editor-segments inline-flex rounded-xl bg-[#EBEFF3] p-[3px]">
-                {STAGE_ORDER.map((k) => { const on = stageOf(j) === k; return (
-                  <button key={k} onClick={() => setJ((o) => applyStage(o, k))} aria-pressed={on} className="flex-1 whitespace-nowrap rounded-[9px] px-1 py-2 text-[11px] font-semibold" style={{ background: on ? "#fff" : "transparent", color: on ? "#636877" : "#9DA4B2" }}>{STAGES[k].label}</button>
-                ); })}
-              </div>
+              <Segments className="ap-equal ap-tight" label="Статус" options={STAGE_ORDER.map(k => [k, STAGES[k].label])}
+                value={stageOf(j)} onChange={value => setJ(o => applyStage(o, value))} />
             </div>
             <div className="flex flex-col gap-1.5">
               <span className={fieldL}>Приоритет</span>
-              <div className="job-editor-segments inline-flex rounded-xl bg-[#EBEFF3] p-[3px]">
-                {Object.keys(PRIORITIES).map((k) => (
-                  <button key={k} onClick={() => set("priority", k)} aria-pressed={j.priority === k} className="flex-1 rounded-[9px] px-1 py-2 text-[11px] font-semibold" style={{ background: j.priority === k ? "#fff" : "transparent", color: j.priority === k ? "#636877" : "#9DA4B2" }}>{PRIORITIES[k].label}</button>
-                ))}
-              </div>
+              <Segments className="ap-equal ap-tight" label="Приоритет" options={Object.keys(PRIORITIES).map(k => [k, PRIORITIES[k].label])}
+                value={j.priority} onChange={value => set("priority", value)} />
             </div>
             {curType === "project" && (
               <div className="flex flex-col gap-1.5">
                 <span className={fieldL}>Метка</span>
-                <div className="job-editor-segments job-editor-marks inline-flex w-full rounded-xl bg-[#EBEFF3] p-[3px]">
-                  {JOB_MARKS.map(([id, ic]) => (
-                    <button key={id} onClick={() => set("mark", j.mark === id ? null : id)} aria-pressed={j.mark === id} className={"flex flex-1 items-center justify-center rounded-[9px] px-2 py-2 text-[17px] leading-none transition " + (j.mark === id ? "bg-white" : "")}>{ic}</button>
-                  ))}
-                  <button onClick={() => set("mark", null)} aria-pressed={!j.mark} className={"flex flex-1 items-center justify-center rounded-[9px] px-2 py-2 text-xs font-semibold transition " + (!j.mark ? "bg-white text-[#636877]" : "text-[#9DA4B2]")}>нет</button>
-                </div>
+                <Segments className="ap-equal ap-tight" label="Метка" options={[...JOB_MARKS, ["__none", "Без метки"]]}
+                  value={j.mark || "__none"} onChange={value => set("mark", value === "__none" || j.mark === value ? null : value)} />
               </div>
             )}
             {curType === "product" && (
@@ -9831,7 +9758,7 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
                     className={"inline-flex h-5 w-5 items-center justify-center rounded-md border transition " + (j.productId ? "border-neutral-200 text-neutral-500 hover:border-orange-300 hover:bg-orange-50 hover:text-orange-600" : "cursor-not-allowed border-neutral-100 text-neutral-300")}
                   ><Maximize2 size={12} /></button>
                 </div>
-                <select value={j.productId || ""} onChange={(e) => set("productId", e.target.value || null)} className="w-full rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
+                <select value={j.productId || ""} onChange={(e) => set("productId", e.target.value || null)} className="ap-field w-full rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
                   <option value="">—</option>
                   {(products || []).map((p) => (<option key={p.id} value={p.id}>{(p.code || "—") + (p.name ? " · " + p.name : "")}</option>))}
                 </select>
@@ -10031,8 +9958,8 @@ function readRnpRowSettings(key, marketplace) {
 
 function RnpProductImage({ src, onOpen }) {
   return (
-    <button onClick={onOpen} title="Открыть карточку" className="shrink-0 overflow-hidden rounded-md" style={{ width: 66.75, height: 89 }}>
-      <img src={src} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+    <button onClick={onOpen} title="Открыть карточку" className="shrink-0 overflow-hidden rounded-md" style={{ width: 38, height: 50 }}>
+      <img src={src} alt="" loading="lazy" decoding="async" className="h-full w-full object-contain" />
     </button>
   );
 }
@@ -10473,7 +10400,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
           onClose();
         }
       } : undefined}>
-      <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-xs">
+      <div className="ap-header flex flex-wrap items-center gap-2 px-4 py-3 text-xs">
         <h2 className="mr-4 text-sm font-semibold text-[#1E2023]">РНП</h2>
         <RnpMarketplaceSwitch project={project} value={marketplace} onChange={switchMarketplace} />
         <div className="inline-flex items-center gap-1 rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">
@@ -10481,7 +10408,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
           <span className="flex h-[25.2px] items-center rounded-md px-2 text-xs font-semibold text-[#636877]">{fmtRange(start, end)}</span>
           <button onClick={() => setEndOff((o) => o + 7)} title="Неделей позже" className="flex h-[25.2px] w-[25.2px] shrink-0 items-center justify-center rounded-md bg-white text-[#636877] transition hover:bg-neutral-50"><ChevronRight size={16} /></button>
         </div>
-        {marketplace === "ozon" && <button onClick={onRefreshOz} disabled={ozLoading} title={ozMsg || (ozData?.updatedAt ? "Ozon FBO + FBS. Обновлено " + new Date(ozData.updatedAt).toLocaleString("ru-RU") : "Загрузить заказы Ozon FBO + FBS")} className="flex h-[28.8px] w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877]"><Repeat size={15} className={ozLoading ? "animate-spin" : ""} /></button>}
+        {marketplace === "ozon" && <button onClick={onRefreshOz} disabled={ozLoading} title={ozMsg || (ozData?.updatedAt ? "Ozon FBO + FBS. Обновлено " + new Date(ozData.updatedAt).toLocaleString("ru-RU") : "Загрузить заказы Ozon FBO + FBS")} className="ap-action ap-icon"><Repeat size={15} className={ozLoading ? "animate-spin" : ""} /></button>}
         {fundPop && (() => {
           const p = products.find((x) => x.id === fundPop.pid); if (!p) return null;
           const funds = p.rnp.funds || [];
@@ -10490,7 +10417,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
           const upd = (id, patch) => setF(funds.map((f) => (f.id === id ? { ...f, ...patch } : f)));
           const currentFund = rnpBatchFund(p, ozAd);
           return (<><div className="fixed inset-0 z-40" onClick={() => setFundPop(null)} />
-            <div className="fixed z-50 w-[360px] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xl" style={{ top: fundPop.top, left: Math.min(fundPop.left, window.innerWidth - 376) }}>
+            <div className="ap-menu fixed z-50 w-[360px] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xl" style={{ top: fundPop.top, left: Math.min(fundPop.left, window.innerWidth - 376) }}>
               <div className="flex items-center gap-2 border-b border-neutral-100 px-3.5 py-2.5"><span className="text-[13px] font-bold text-neutral-800">Фонд маркетинга · {p.code}</span><button onClick={() => setFundPop(null)} className="ml-auto rounded-md p-0.5 text-neutral-400 hover:bg-neutral-100"><X size={14} /></button></div>
               <div className="space-y-2 p-3">
                 {bs.length === 0 && <div className="rounded-lg bg-neutral-50 px-3 py-2 text-[12px] text-neutral-500">Товара нет ни в одной партии — добавьте его в блоке «Закупки».</div>}
@@ -10517,19 +10444,19 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
         })()}
         {!onClose && <span className="ml-auto" />}
         {!singleProduct && (searchOpen || q ? (
-          <div className="inline-flex h-[28.8px] items-center gap-1.5 rounded-lg bg-[#EDF0F4] px-2.5" style={{ width: 190 }}>
+          <div className="ap-field inline-flex items-center gap-1.5" style={{ width: 190 }}>
             <Search size={14} className="shrink-0 text-neutral-400" />
             <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onBlur={() => { if (!q.trim()) setSearchOpen(false); }} onKeyDown={(e) => { if (e.key === "Escape") { setQ(""); setSearchOpen(false); } }} placeholder="Поиск по товару…" className="min-w-0 flex-1 border-0 bg-transparent p-0 text-xs text-neutral-800 outline-none placeholder:text-neutral-400" />
             <button onClick={() => { setQ(""); setSearchOpen(false); }} className="shrink-0 text-neutral-300 hover:text-neutral-600" title="Очистить"><X size={14} /></button>
           </div>
         ) : (
-          <button onClick={() => setSearchOpen(true)} title="Поиск по товару" className="inline-flex h-[28.8px] w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200"><Search size={15} /></button>
+          <button onClick={() => setSearchOpen(true)} title="Поиск по товару" className="ap-action ap-icon"><Search size={15} /></button>
         ))}
-        {!singleProduct && !groupsOpen && <button type="button" aria-expanded={false} onClick={toggleGroups} className="inline-flex h-[28.8px] shrink-0 items-center gap-1.5 rounded-lg bg-[#EDF0F4] px-2.5 font-semibold text-[#636877] hover:bg-[#E0E3EA]"><PanelRightOpen size={15}/> Группы</button>}
+        {!singleProduct && !groupsOpen && <button type="button" aria-expanded={false} onClick={toggleGroups} className="ap-action"><PanelRightOpen size={15}/> Группы</button>}
         <div className={"flex items-center gap-2" + (onClose ? " ml-auto" : "")}>
           <button type="button" onClick={event => setRowsAnchor(rowsAnchor ? null : event.currentTarget)}
             title="Настройки строк РНП" aria-label="Настройки строк РНП" aria-expanded={!!rowsAnchor} aria-controls={rowsAnchor ? rowPanelId : undefined}
-            className={"flex h-[28.8px] w-8 items-center justify-center rounded-lg transition " + (rowsAnchor ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200")}>
+            className="ap-action ap-icon">
             <Settings2 size={15} aria-hidden="true" />
           </button>
           {rowsAnchor && <RnpRowSettings id={rowPanelId} anchor={rowsAnchor} marketplace={marketplace} marketplaceLabel={marketplaceLabel}
@@ -10588,7 +10515,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                             {p.image && <RnpProductImage src={p.image} onOpen={() => onOpen && onOpen(p.id)} />}
                             <div className="product-identity min-w-0 flex-1 px-0.5 py-2 text-[13px]">
                               <button onClick={() => onOpen && onOpen(p.id)} className="flex w-full min-w-0 flex-col text-left" title="Открыть карточку">
-                                <span className="product-identity-code">{p.code || "—"}</span>
+                                <span className="ap-code">{p.code || "—"}</span>
                                 <span title={p.name || undefined} className="product-identity-name line-clamp-2">{p.name || "Без названия"}</span>
                               </button>
                               <div className="product-identity-details flex items-center gap-1.5">
@@ -10943,7 +10870,7 @@ function StrategySection({ strategy, onChange, onCreateTask, onOpenTask }) {
           {mapOpen && (
             <>
               <div className="fixed inset-0 z-10" onClick={() => setMapOpen(false)} />
-              <div className="absolute left-0 z-20 mt-1 w-72 overflow-hidden rounded-xl border border-neutral-200 bg-white p-1 shadow-lg">
+              <div className="ap-menu absolute left-0 z-20 mt-1 w-72 overflow-hidden rounded-xl border border-neutral-200 bg-white p-1 shadow-lg">
                 <div className="max-h-72 overflow-auto">
                   {maps.map((m) => {
                     const on = m.id === active.id;
@@ -10987,7 +10914,7 @@ function StrategySection({ strategy, onChange, onCreateTask, onOpenTask }) {
           {tplOpen && (
             <>
               <div className="fixed inset-0 z-10" onClick={() => setTplOpen(false)} />
-              <div className="absolute right-0 z-20 mt-1 w-64 overflow-hidden rounded-xl border border-neutral-200 bg-white p-1 shadow-lg">
+              <div className="ap-menu absolute right-0 z-20 mt-1 w-64 overflow-hidden rounded-xl border border-neutral-200 bg-white p-1 shadow-lg">
                 <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-400">Новая карта — шаблон</div>
                 {Object.keys(STRAT_TPLS).map((k) => (
                   <button key={k} onClick={() => { addMap(k); setTplOpen(false); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-neutral-50">
@@ -11062,7 +10989,7 @@ function StrategyDoc({ strategy, rootId, onChange }) {
     <div className="relative shrink-0">
       <button onClick={(e) => { e.stopPropagation(); setMenuFor((m) => (m === id ? null : id)); }} className={"rounded p-1 transition hover:bg-neutral-100 " + (menuFor === id ? "text-violet-600" : "text-neutral-300 hover:text-neutral-600")} title="Настройки строки"><Settings2 size={13} /></button>
       {menuFor === id && (
-        <div className="absolute right-0 top-8 z-20 w-56 rounded-xl border border-neutral-200 bg-white p-2 shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="ap-menu ap-list absolute right-0 top-8 z-20 w-56 rounded-xl border border-neutral-200 bg-white p-2 shadow-xl" onClick={(e) => e.stopPropagation()}>
           {check && (
             <button onClick={() => setNode(id, { hasCheck: !(byId[id].hasCheck !== false) })} className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left hover:bg-neutral-50"><span className="text-[13px] font-medium text-neutral-700">Чекбокс</span>{renderToggle(byId[id].hasCheck !== false)}</button>
           )}
@@ -11693,9 +11620,9 @@ function SettingsModal({ upsertSetting, project = "melori", serverReadOnly, tgLi
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 p-4" onClick={onClose}>
-      <div className={"rounded-2xl flex w-full flex-col overflow-hidden bg-white shadow-xl transition-[max-width] " + ((tab === "triggers" || tab === "cycles" || tab === "integr") ? "max-w-4xl" : tab === "tax" ? "max-w-3xl" : "max-w-lg")} style={{ maxHeight: zvh(85) }} onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-4">
+    <div className="ap-overlay fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 p-4" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="Настройки" className={"ap-modal rounded-2xl flex w-full flex-col overflow-hidden bg-white shadow-xl transition-[max-width] " + ((tab === "triggers" || tab === "cycles" || tab === "integr") ? "max-w-4xl" : tab === "tax" ? "max-w-3xl" : "max-w-lg")} style={{ maxHeight: zvh(85) }} onClick={(e) => e.stopPropagation()}>
+        <div className="ap-header flex items-center justify-between border-b border-neutral-200 px-5 py-4">
           <h2 className="inline-flex items-center gap-2 text-base font-semibold text-neutral-900"><Settings2 size={18} /> Настройки</h2>
           <button onClick={onClose} className="rounded-md p-1 text-neutral-400 hover:bg-neutral-100"><X size={18} /></button>
         </div>

@@ -18,9 +18,9 @@ const displayDay = day => dateLabel.format(new Date(day + "T12:00:00Z"));
 const money = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB", minimumFractionDigits: 0 });
 const plural = new Intl.PluralRules("ru-RU");
 const entryCount = n => n + " " + ({ one: "запись", few: "записи", many: "записей" }[plural.select(n)] || "записи");
-const inputClass = "min-h-8 w-full min-w-0 rounded-lg border border-[#CBCFD8] bg-white px-2 py-1.5 text-xs text-[#1E2023] placeholder:text-[#767E8F] focus:border-[#765199] focus:outline-none";
-const quietButton = "rounded-lg px-2 py-1.5 text-xs font-medium text-[#636877] hover:bg-[#EDF0F4] disabled:opacity-50";
-const primaryButton = "inline-flex items-center gap-1 rounded-lg bg-[#1E2023] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#383B42] disabled:opacity-50";
+const inputClass = "ap-field min-h-8 w-full min-w-0 rounded-lg border border-[#CBCFD8] bg-white px-2 py-1.5 text-xs text-[#1E2023] placeholder:text-[#767E8F] focus:border-[#765199] focus:outline-none";
+const quietButton = "ap-action rounded-lg px-2 py-1.5 text-xs font-medium text-[#636877] hover:bg-[#EDF0F4] disabled:opacity-50";
+const primaryButton = "ap-action ap-main inline-flex items-center gap-1 rounded-lg bg-[#1E2023] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#383B42] disabled:opacity-50";
 
 export const isRnpDayEntry = taskId => Object.hasOwn(mainFields, taskId);
 
@@ -45,7 +45,7 @@ function EntryField({ field, draft, change, taskId, listId, bloggerDB }) {
   const value = draft[id] ?? "";
   const full = id === "who" || id === "link" || id === "note" || type === "condCost" || type === "condChoice";
   const check = (key, text) => <label className="flex items-center gap-1.5 text-xs text-[#1E2023]">
-    <input type="checkbox" checked={!!draft[key]} onChange={event => change(key, event.target.checked)} className="accent-[#765199]" />
+    <input type="checkbox" checked={!!draft[key]} onChange={event => change(key, event.target.checked)} className="ap-check accent-[#765199]" />
     {text}
   </label>;
   const caption = "grid min-w-0 gap-1 text-[11px] font-medium text-[#636877]";
@@ -210,9 +210,9 @@ export function RnpDayEntries({ id, anchor, task, day, entries, bloggerDB, recor
         event.stopPropagation();
         if (!busy.current) close();
       }}>
-      <div ref={surface} className="overscroll-contain overflow-y-auto rounded-xl border border-[#CBCFD8] bg-white shadow-lg">
+      <div ref={surface} className="ap-modal overscroll-contain overflow-y-auto rounded-xl border border-[#CBCFD8] bg-white shadow-lg">
         <div ref={content}>
-          <header className="flex items-start justify-between gap-2 border-b border-[#E0E3EA] px-3 py-2.5">
+          <header className="ap-header flex items-start justify-between gap-2 border-b border-[#E0E3EA] px-3 py-2.5">
             <div>
               <h3 id={id + "-title"} className="text-sm font-semibold">{task.label}</h3>
               <p className="text-xs text-[#636877]">{displayDay(day)}</p>
@@ -235,7 +235,7 @@ export function RnpDayEntries({ id, anchor, task, day, entries, bloggerDB, recor
                 <div className="mt-1 grid grid-cols-2 gap-2">
                   {extras.map(renderField)}
                   <label className="col-span-2 flex items-center gap-1.5 text-xs">
-                    <input type="checkbox" checked={!!draft.done} onChange={event => change("done", event.target.checked)} className="accent-[#765199]" />
+                    <input type="checkbox" checked={!!draft.done} onChange={event => change("done", event.target.checked)} className="ap-check accent-[#765199]" />
                     Выполнено
                   </label>
                 </div>

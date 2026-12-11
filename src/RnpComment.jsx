@@ -90,7 +90,7 @@ export function RnpCommentEditor({ id, anchor, day, text, onSave, onClose }) {
 
   return createPortal(
     <form ref={panel} id={id} role="dialog" aria-labelledby={id + "-title"} onSubmit={save}
-      className="fixed z-[115] space-y-2 overflow-y-auto overscroll-contain rounded-xl border border-[#CBCFD8] bg-white p-3 text-[#1E2023] shadow-lg"
+      className="ap-menu fixed z-[115] space-y-2 overflow-y-auto overscroll-contain rounded-xl border border-[#CBCFD8] bg-white p-3 text-[#1E2023] shadow-lg"
       onKeyDown={event => {
         if (event.key !== "Escape") return;
         event.preventDefault();
