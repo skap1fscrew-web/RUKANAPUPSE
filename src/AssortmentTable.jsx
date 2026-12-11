@@ -280,12 +280,6 @@ function rnpInternalDay(task, product, dkey) {
   const n = toNum((product.rnp?.cells || {})[`${task.id}:cost:${dkey}`]);
   return isNaN(n) ? 0 : n;
 }
-function rnpSingleTotal(task, product) {
-  const pre = task.id + ":cost:"; let sum = 0; const seen = new Set();
-  if (task.id === "internal") for (const d of Object.keys(RNP_ADMETA)) { const ad = rnpAdDay(product, d); if (ad !== undefined) { sum += ad; seen.add(d); } }
-  for (const [k, v] of Object.entries(product.rnp?.cells || {})) if (k.startsWith(pre) && !seen.has(k.slice(pre.length))) { const n = toNum(v); if (!isNaN(n)) sum += n; }
-  return sum;
-}
 const RNP_COLORS = { orders: "#16a34a", orderSum: "#16a34a", priceBefore: "#16a34a", priceAfter: "#16a34a", priceDisc: "#16a34a", drr: "#b45309", sales: "#0d9488", internal: "#2563eb", vykupy: "#16a34a", bloggers: "#db2777", razdachi: "#d97706", stars: "#7c3aed", wibes: "#0891b2", promo: "#ea580c", ab: "#64748b" };
 // дашборд «Контент» — чек-лист готовности карточки
 const CONTENT_ITEMS = [
@@ -300,17 +294,6 @@ const CONTENT_ITEMS = [
   { id: "bundle", label: "Связка" },
 ];
 
-// Сумма затрат по строке РНП за весь период (для превью «Фонд / Затраты / Остаток»)
-function rnpTaskTotal(task, product) {
-  const entries = product.rnp?.entries || {};
-  const cells = product.rnp?.cells || {};
-  const rec = (e) => calcRecordCost(task.fields, e);
-  if (task.kind === "rangeTask") return (entries[`${task.id}:_ranges`] || []).reduce((a, e) => a + rec(e), 0);
-  if (task.kind === "singleCost") return rnpSingleTotal(task, product);
-  return task.top === "entries"
-    ? Object.entries(entries).reduce((a, [k, arr]) => a + (k.startsWith(task.id + ":") && !k.endsWith(":_ranges") ? (arr || []).reduce((s, e) => s + rec(e), 0) : 0), 0)
-    : Object.entries(cells).reduce((a, [k, v]) => { if (k.startsWith(task.id + ":cost:")) { const n = toNum(v); if (!isNaN(n)) return a + n; } return a; }, 0);
-}
 // Фонд маркетинга по партиям: на РНП выбираем партию (фонд считается в карточке: кол-во × цена × ДРР)
 // и дату начала реализации. Затраты с этой даты (до старта следующего фонда) списываются из фонда.
 let RNP_BATCHES = [];
@@ -344,32 +327,26 @@ function rnpCostBetween(product, from, to) {
   }
   return sum;
 }
-function rnpBudget(product, ozAd) {
-  const today = isoYMD(new Date());
-  const ozonSpent = (from = "", to = null) => {
-    let sum = 0;
-    for (const [day, products] of Object.entries(ozAd?.dailyProducts || {})) {
-      if (day < from || day > today || (to && day >= to)) continue;
-      const amount = products?.[product.code];
-      if (Number.isFinite(amount)) sum += amount;
-    }
-    return sum;
-  };
+function rnpBatchFund(product, ozAd) {
   const funds = rnpFunds(product);
-  if (funds.length) {
-    let i = -1; funds.forEach((f, k) => { if (f.start <= today) i = k; });
-    const upcoming = i < 0; if (upcoming) i = 0;
-    const f = funds[i], next = funds[i + 1];
-    const allocated = rnpFundAmount(product, f.batchId);
-    const end = next?.start ?? null;
-    const spent = rnpCostBetween(product, f.start, end) + ozonSpent(f.start, end);
-    const b = RNP_BATCHES.find((x) => x.id === f.batchId);
-    return { allocated, spent, ostatok: allocated - spent, fund: { start: f.start, batchName: (b && b.name) || "", upcoming } };
+  if (!funds.length) return null;
+
+  const today = isoYMD(new Date());
+  let current = funds.length - 1;
+  while (current >= 0 && funds[current].start > today) current--;
+  const index = Math.max(0, current);
+  const {batchId, start} = funds[index];
+  const end = funds[index + 1]?.start ?? null;
+  const allocated = rnpFundAmount(product, batchId);
+  let ozonSpent = 0;
+  for (const [day, products] of Object.entries(ozAd?.dailyProducts || {})) {
+    if (day < start || day > today || (end && day >= end)) continue;
+    const amount = products?.[product.code];
+    if (Number.isFinite(amount)) ozonSpent += amount;
   }
-  const alc = toNum(product.rnp?.budget?.allocated);
-  const allocated = isNaN(alc) ? 0 : alc;
-  const spent = RNP_COST_TASKS.reduce((a, t) => a + rnpTaskTotal(t, product), ozonSpent());
-  return { allocated, spent, ostatok: allocated - spent };
+  const spent = rnpCostBetween(product, start, end) + ozonSpent;
+  const batchName = RNP_BATCHES.find(batch => batch.id === batchId)?.name || "";
+  return {allocated, spent, balance: allocated - spent, start, batchName, upcoming: current < 0};
 }
 // Затраты по строке за конкретный день (для суммы затрат за день в календаре)
 function rnpDayCost(task, product, dkey) {
@@ -841,7 +818,7 @@ const normalizeProduct = (p) => {
     external: undefined,
     blocks,
     plan: { sizes: p?.plan?.sizes || [], oneSize: !!p?.plan?.oneSize, oneLabel: p?.plan?.oneLabel || "ONE SIZE" },
-    rnp: p?.rnp || { cells: {}, entries: {}, fills: {}, flags: {}, budget: { allocated: "" } },
+    rnp: p?.rnp || { cells: {}, entries: {}, fills: {}, flags: {} },
     calendar: normalizeCalendar(p?.calendar),
     tasks: Array.isArray(p?.tasks) ? p.tasks : [],
     competitors: Array.isArray(p?.competitors) ? p.competitors : [],
@@ -2072,8 +2049,6 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const setRnpFlag = (pid, flag, val) =>
     editRnp(pid, (r) => ({ ...r, flags: { ...r.flags, [flag]: val } }));
   const setRnpFunds = (pid, funds) => editRnp(pid, (r) => ({ ...r, funds }));
-  const setRnpBudget = (pid, val) =>
-    editRnp(pid, (r) => ({ ...r, budget: { ...r.budget, allocated: val } }));
 
   /* --- Календарь производства (данные по товару): процесс «Логистика» с компонентами --- */
   const editCal = (pid, fn) =>
@@ -3122,7 +3097,6 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                                     onSetEntries={(k, arr) => setRnpEntries(p.id, k, arr)}
                                     onSetFill={(k, c) => setRnpFill(p.id, k, c)}
                                     onSetFlag={(f, v) => setRnpFlag(p.id, f, v)}
-                                    onSetBudget={(v) => setRnpBudget(p.id, v)}
                                     onOpenPopup={(task, dateKey) => setGanttModal({ productId: p.id, mode: "popup", task, dateKey })}
                                     onOpenDB={(task) => setGanttModal({ productId: p.id, mode: "db", task })}
                                     wbOrders={wbOrders}
@@ -3255,7 +3229,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         )}
 
         {activeTab === "summary" && <SummaryTab project={project} ozAccount={ozCfg?.clientId} products={products} wbOrders={wbOrders} way={wbWay} wayLoading={wayLoading} wayMsg={wayMsg} onRefreshWay={fetchWbWay} oz={ozData} ozAd={ozAd} ozReady={!!(ozCfg && ozCfg.clientId && ozCfg.apiKey)} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} />}
-        {activeTab === "rnp" && <RnpOverview ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} wbOrdersMeta={wbOrdersMeta} wbOrdSumMeta={wbOrdSumMeta} purchaseBatches={purchaseBatches} onOpen={(id, options) => { setCardUnitOpen(!!options?.unit); setCardModal(id); }} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} abcSettings={rnpAbc} onSetAbc={setRnpAbcForMarket} comments={rnpComments} onSaveComment={setRnpCommentForMarket} bloggerDB={rnpBloggerOptions} onSaveDayEntries={canSaveRnpDayEntries ? commitRnpDayEntries : undefined} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
+        {activeTab === "rnp" && <RnpOverview ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} wbOrdersMeta={wbOrdersMeta} wbOrdSumMeta={wbOrdSumMeta} purchaseBatches={purchaseBatches} onOpen={(id, options) => { setCardUnitOpen(!!options?.unit); setCardModal(id); }} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} abcSettings={rnpAbc} onSetAbc={setRnpAbcForMarket} comments={rnpComments} onSaveComment={setRnpCommentForMarket} bloggerDB={rnpBloggerOptions} onSaveDayEntries={canSaveRnpDayEntries ? commitRnpDayEntries : undefined} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
 
         {activeTab === "strategy" && blockEl("strategy")}
 
@@ -3394,7 +3368,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             key={cp.id + ":" + cardUnitOpen}
             initialUnitOpen={cardUnitOpen}
             calculatorDraftOwner={userEmail}
-            renderRnp={(onClose) => (<RnpOverview singleProduct onClose={onClose} ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={[withConst(cp)]} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={() => {}} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} onSetBudget={(pid, v) => setRnpBudget(pid, v)} abcSettings={rnpAbc} onSetAbc={setRnpAbcForMarket} comments={rnpComments} onSaveComment={setRnpCommentForMarket} bloggerDB={rnpBloggerOptions} onSaveDayEntries={canSaveRnpDayEntries ? commitRnpDayEntries : undefined} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />)}
+            renderRnp={(onClose) => (<RnpOverview singleProduct onClose={onClose} ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={[withConst(cp)]} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={() => {}} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} abcSettings={rnpAbc} onSetAbc={setRnpAbcForMarket} comments={rnpComments} onSaveComment={setRnpCommentForMarket} bloggerDB={rnpBloggerOptions} onSaveDayEntries={canSaveRnpDayEntries ? commitRnpDayEntries : undefined} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />)}
             onCloseExpanded={() => setCardCalculator(null)}
             project={project}
             msData={msData} msReady={!!(msCfg && msCfg.token)} msLoading={msLoading} onFetchMs={() => { fetchMs(); }} ozStockData={ozData} wbWayData={wbWay}
@@ -3434,7 +3408,6 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             onSetRnpEntries={(k, arr) => setRnpEntries(cp.id, k, arr)}
             onSetRnpFill={(k, c) => setRnpFill(cp.id, k, c)}
             onSetRnpFlag={(f, v) => setRnpFlag(cp.id, f, v)}
-            onSetRnpBudget={(v) => setRnpBudget(cp.id, v)}
             purchaseBatches={purchaseBatches}
             onSetBatchItemFields={(batchId, patch) => setBatchItemFields(batchId, cp.id, patch)}
             onOpenPopup={(task, dateKey) => setGanttModal({ productId: cp.id, mode: "popup", task, dateKey })}
@@ -5291,14 +5264,12 @@ function CalendarBlock({ product, productList = [], onSetEntry, onSetStart, onSe
 }
 
 /* ----------------------------------------------------------------------------
-   Блок «РНП» — диаграмма Ганта (задачи × дни) + Фонд маркетинга. Один на товар.
+   Блок «РНП» — диаграмма Ганта (задачи × дни). Один на товар.
 ---------------------------------------------------------------------------- */
 
-function GanttBlock({ product, hiddenTasks = {}, startDate, days, onSetStartDate, onSetDays, onToggleTask, rnpOrder = [], onSetRnpOrder, onSetCell, onSetEntries, onSetFill, onSetFlag, onSetBudget, onSetSaleStart, onOpenPopup, onOpenDB, wbOrders = {}, wbLoading, wbProgress, onFetchWb, hideBudget = false, monthNav = false }) {
+function GanttBlock({ product, hiddenTasks = {}, startDate, days, onSetStartDate, onSetDays, onToggleTask, rnpOrder = [], onSetRnpOrder, onSetCell, onSetEntries, onSetFill, onSetFlag, onSetSaleStart, onOpenPopup, onOpenDB, wbOrders = {}, wbLoading, wbProgress, onFetchWb, monthNav = false }) {
   const [fillMode, setFillMode] = useState(false);
   const [fillColor, setFillColor] = useState(FILL_COLORS[0]);
-  const [bd, setBd] = useState(null); // позиция окна разбивки затрат
-  const bdBtnRef = useRef(null);
   const nowM = new Date();
   const [ym, setYm] = useState(() => ({ y: nowM.getFullYear(), m: nowM.getMonth() }));
   const [rowsOpen, setRowsOpen] = useState(false);
@@ -5317,18 +5288,12 @@ function GanttBlock({ product, hiddenTasks = {}, startDate, days, onSetStartDate
     [arr[i], arr[j]] = [arr[j], arr[i]];
     onSetRnpOrder && onSetRnpOrder(arr);
   };
-  const openBd = () => {
-    const r = bdBtnRef.current?.getBoundingClientRect();
-    if (r) setBd({ x: Math.min(r.left, (typeof window !== "undefined" ? window.innerWidth : 400) - 300), y: r.bottom + 6 });
-  };
-
   const tasks = orderedAll.filter((t) => !hiddenTasks[t.id]);
 
   const cells = product.rnp.cells || {};
   const entries = product.rnp.entries || {};
   const fills = product.rnp.fills || {};
   const flags = product.rnp.flags || {};
-  const budget = product.rnp.budget || { allocated: "" };
   const monthFirstISO = `${ym.y}-${String(ym.m + 1).padStart(2, "0")}-01`;
   const daysInMo = new Date(ym.y, ym.m + 1, 0).getDate();
   const dayList = monthNav ? buildDays(monthFirstISO, daysInMo) : buildDays(startDate, days);
@@ -5352,16 +5317,6 @@ function GanttBlock({ product, hiddenTasks = {}, startDate, days, onSetStartDate
       ? entrySum(task, entries[`${task.id}:${dkey}`])
       : rnpInternalDay(task, product, dkey);
   };
-  const taskTotal = (task) => {
-    if (task.kind === "rangeTask") return rangeEntries(task).reduce((a, e) => a + recordCost(task, e), 0);
-    return task.top === "entries"
-      ? Object.entries(entries).reduce((a, [k, arr]) => a + (k.startsWith(task.id + ":") && !k.endsWith(":_ranges") ? entrySum(task, arr) : 0), 0)
-      : rnpSingleTotal(task, product);
-  };
-  const allocated = toNum(budget.allocated);
-  const spent = RNP_COST_TASKS.reduce((a, t) => a + taskTotal(t), 0);
-  const ostatok = (isNaN(allocated) ? 0 : allocated) - spent;
-
   const paintOverlay = (tid, dkey) => fillMode ? (
     <div
       onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); const key = `${tid}:${dkey}`; onSetFill(key, fills[key] === fillColor ? null : fillColor); }}
@@ -5541,27 +5496,6 @@ function GanttBlock({ product, hiddenTasks = {}, startDate, days, onSetStartDate
           <input type="number" min="7" max="120" value={days} onChange={(e) => onSetDays(Math.max(7, Math.min(120, parseInt(e.target.value) || 7)))} className="rounded-lg w-16 border border-neutral-200 px-1.5 py-0.5 text-xs" />
         </label>
 
-        {/* Фонд маркетинга */}
-        {!hideBudget && (
-        <div className="rounded-xl ml-auto inline-flex flex-wrap items-center gap-2 border border-neutral-200 bg-white px-2.5 py-1">
-          <span className="text-xs font-semibold text-neutral-800">Фонд маркетинга</span>
-          <label className="flex items-center gap-1 text-xs text-neutral-500">
-            Выделено
-            <input value={budget.allocated} onChange={(e) => onSetBudget(e.target.value)} inputMode="decimal" placeholder="0" className="rounded-lg w-20 border border-neutral-200 px-1.5 py-0.5 text-right text-xs font-semibold text-neutral-800 focus:outline-none focus:ring-2 focus:ring-orange-200" style={{ fontVariantNumeric: "tabular-nums" }} />
-          </label>
-          <div className="flex items-center gap-1 text-xs text-neutral-500">
-            Затраты
-            <span className="bg-neutral-100 px-1.5 py-0.5 text-xs font-semibold text-neutral-700" style={{ fontVariantNumeric: "tabular-nums" }}>{money(spent)}</span>
-            <button ref={bdBtnRef} onClick={() => (bd ? setBd(null) : openBd())} title="Разбивка по строкам" className="rounded-lg flex h-5 w-5 items-center justify-center border border-neutral-200 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-700">
-              <Plus size={13} />
-            </button>
-          </div>
-          <div className="flex items-center gap-1 text-xs text-neutral-500">
-            Остаток
-            <span className="px-1.5 py-0.5 text-xs font-bold" style={{ fontVariantNumeric: "tabular-nums", background: ostatok < 0 ? "#fee2e2" : "#f0fdf4", color: ostatok < 0 ? "#b91c1c" : "#15803d" }}>{money(ostatok)}</span>
-          </div>
-        </div>
-        )}
       </div>
       )}
 
@@ -5618,37 +5552,6 @@ function GanttBlock({ product, hiddenTasks = {}, startDate, days, onSetStartDate
         </table>
       </div>
 
-      {bd && (
-        <>
-          <div className="fixed inset-0 z-50" onClick={() => setBd(null)} />
-          <div className="rounded-2xl fixed z-50 border border-neutral-200 bg-white p-3 text-neutral-700 shadow-xl" style={{ left: bd.x, top: bd.y, minWidth: 280 }}>
-            <div className="mb-1.5 flex items-center justify-between border-b border-neutral-100 pb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-400">
-              <span>Строка</span>
-              <span className="flex gap-4"><span className="w-20 text-right">Всего</span><span className="w-10 text-right">Доля</span></span>
-            </div>
-            {RNP_COST_TASKS.map((t) => {
-              const tot = taskTotal(t);
-              const share = allocated > 0 ? Math.round((tot / allocated) * 100) : 0;
-              return (
-                <div key={t.id} className="flex items-center justify-between gap-6 py-0.5 text-sm">
-                  <span className="text-neutral-600">{t.label}</span>
-                  <span className="flex gap-4" style={{ fontVariantNumeric: "tabular-nums" }}>
-                    <span className="w-20 text-right font-medium text-neutral-800">{tot ? money(tot) : "—"}</span>
-                    <span className="w-10 text-right text-neutral-400">{share}%</span>
-                  </span>
-                </div>
-              );
-            })}
-            <div className="mt-1.5 flex items-center justify-between gap-6 border-t border-neutral-100 pt-1.5 text-sm font-bold">
-              <span>Итого</span>
-              <span className="flex gap-4" style={{ fontVariantNumeric: "tabular-nums" }}>
-                <span className="w-20 text-right">{money(spent)}</span>
-                <span className="w-10 text-right text-neutral-400">{allocated > 0 ? Math.round((spent / allocated) * 100) : 0}%</span>
-              </span>
-            </div>
-          </div>
-        </>
-      )}
     </div>
   );
 }
@@ -6719,7 +6622,7 @@ const CARD_DASHBOARDS = [
   ["sizes", "РАЗМЕРЫ"], ["stock", "ОСТАТКИ"], ["salesDynamics", "ДИНАМИКА"],
 ];
 
-function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onSetRnpBudget, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData: cachedMsData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, renderRnp, onCloseExpanded, onClose, initialUnitOpen = false }) {
+function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData: cachedMsData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, renderRnp, onCloseExpanded, onClose, initialUnitOpen = false }) {
   const ownStore = OWN_WAREHOUSES[project];
   const cardOverlayRootRef = useRef(null);
   const previewEnd = isoYMD(new Date());
@@ -10446,7 +10349,7 @@ function closingPriceTitle(market, snapshot, price) {
   return [title, ...details.map(({value,variants}) => formatPrice(value) + (variants?.length ? " — " + variants.join(", ") : ""))].join("\n");
 }
 
-function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, wbOrdersMeta = {}, wbOrdSumMeta = {}, purchaseBatches = [], onOpen, onOpenCalculator, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetBudget, onSetFunds, abcSettings, onSetAbc, comments, onSaveComment, bloggerDB = [], onSaveDayEntries, onClose }) {
+function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, wbOrdersMeta = {}, wbOrdSumMeta = {}, purchaseBatches = [], onOpen, onOpenCalculator, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetFunds, abcSettings, onSetAbc, comments, onSaveComment, bloggerDB = [], onSaveDayEntries, onClose }) {
   const [marketplace, setMarketplace] = useState(() => ((project === "droprise" ? ["wb","ozon","ym"] : ["wb","ozon"]).includes(lsGet(project + ":rnp.marketplace", "wb")) ? lsGet(project + ":rnp.marketplace", "wb") : "wb"));
   useEffect(() => lsSet(project + ":rnp.marketplace", marketplace), [project, marketplace]);
   useLayoutEffect(()=>{if(project!=="droprise"&&marketplace==="ym")setMarketplace("wb");},[project,marketplace]);
@@ -10886,7 +10789,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
           const bs = (purchaseBatches || []).filter((x) => x && !x.deletedAt && (x.items || []).some((i) => i.productId === p.id));
           const setF = (nf) => onSetFunds && onSetFunds(p.id, nf);
           const upd = (id, patch) => setF(funds.map((f) => (f.id === id ? { ...f, ...patch } : f)));
-          const bd = rnpBudget(p, ozAd);
+          const currentFund = rnpBatchFund(p, ozAd);
           return (<><div className="fixed inset-0 z-40" onClick={() => setFundPop(null)} />
             <div className="fixed z-50 w-[360px] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xl" style={{ top: fundPop.top, left: Math.min(fundPop.left, window.innerWidth - 376) }}>
               <div className="flex items-center gap-2 border-b border-neutral-100 px-3.5 py-2.5"><span className="text-[13px] font-bold text-neutral-800">Фонд маркетинга · {p.code}</span><button onClick={() => setFundPop(null)} className="ml-auto rounded-md p-0.5 text-neutral-400 hover:bg-neutral-100"><X size={14} /></button></div>
@@ -10909,7 +10812,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                   </div>
                 ))}
                 {bs.length > 0 && <button onClick={() => setF([...funds, { id: uid(), batchId: (bs.find((x) => !funds.some((f) => f.batchId === x.id)) || bs[0]).id, start: "" }])} className="w-full rounded-lg border border-dashed border-neutral-300 py-1.5 text-[12px] font-bold text-neutral-500 hover:bg-neutral-50">+ Добавить фонд</button>}
-                <div className="text-[10.5px] leading-snug text-neutral-400">Фонд партии считается в карточке товара (кол-во × цена × ДРР). Затраты — внутренняя реклама, блогеры, раздачи, выкупы и др. — с даты начала реализации списываются из фонда до старта следующего фонда.{bd.fund ? " Сейчас: затрачено " + rub(bd.spent) + " ₽ из " + rub(bd.allocated) + " ₽." : ""}</div>
+                <div className="text-[10.5px] leading-snug text-neutral-400">Фонд партии считается в карточке товара (кол-во × цена × ДРР). Затраты — внутренняя реклама, блогеры, раздачи, выкупы и др. — с даты начала реализации списываются из фонда до старта следующего фонда.{currentFund ? " Сейчас: затрачено " + rub(currentFund.spent) + " ₽ из " + rub(currentFund.allocated) + " ₽." : ""}</div>
               </div>
             </div></>);
         })()}
@@ -10960,13 +10863,10 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
               {(hasMoreProducts ? list.slice(0, productLimit) : list).map((p, index) => {
                 const dividerClass = index < list.length - 1 ? "rnp-product-divider" : undefined;
                 const category = abcCategory(abcSettings[rnpAbcKey(marketplace, p.id)]);
-                const b = rnpBudget(p, ozAd);
-                const pct = b.allocated > 0 ? Math.min(100, Math.round(b.spent / b.allocated * 100)) : 0;
+                const fund = showFund ? rnpBatchFund(p, ozAd) : null;
+                const pct = fund?.allocated > 0 ? Math.min(100, Math.round(fund.spent / fund.allocated * 100)) : 0;
                 const bar = pct < 70 ? "#5CF7B2" : pct < 95 ? "#f59e0b" : "#dc2626";
-                const balanceColor = b.allocated > 0 && !b.fund?.upcoming ? (pct < 70 ? "#007B55" : bar) : "#636877";
-                const fundTitle = b.fund
-                  ? "Фонд партии " + b.fund.batchName + ". Затрачено " + rub(b.spent) + " ₽ из " + rub(b.allocated) + " ₽"
-                  : "Остаток фонда. Затрачено " + rub(b.spent) + " ₽" + (b.allocated > 0 ? " из " + rub(b.allocated) + " ₽ (" + pct + "%)" : "");
+                const balanceColor = fund?.allocated > 0 && !fund.upcoming ? (pct < 70 ? "#007B55" : bar) : "#636877";
                 const metricRows = productMetricRows(p.id);
                 const trs = metricRows.length ? metricRows : [{task:null}];
                 return trs.map(({task:t, groupStart, detail, toggle, expanded}, ti) => (
@@ -11009,21 +10909,18 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                           </div>
                         </td>
                         <td rowSpan={trs.length} className={dividerClass} style={{ ...stk(W_P, W_F, "#fff", 2), display: showFund ? undefined : "none", borderBottom: "1px solid #E0E3EA", borderRight: "1px solid #E0E3EA", verticalAlign: "middle", padding: "0 6px" }}>
-                          <div className="flex flex-col gap-0.5 leading-[1.15] tabular-nums">
-                            <b className="break-words text-[16px] font-semibold" style={{color:balanceColor}} title={fundTitle}>{b.allocated > 0 ? rub(b.ostatok) : "—"}</b>
-                            {b.fund ? <span className="break-words text-[11px] text-[#636877]">из {rub(b.allocated)}</span> : (
-                              <label className="flex items-baseline gap-0.5 text-[11px] text-[#636877]">
-                                из <input value={p.rnp?.budget?.allocated ?? ""} onChange={(e) => onSetBudget && onSetBudget(p.id, e.target.value)} inputMode="decimal" placeholder="0" title="Фонд маркетинга, ₽ — вручную" className="w-[52px] rounded border border-transparent bg-transparent px-0.5 text-[#636877] placeholder:text-neutral-400 hover:border-neutral-200 focus:border-neutral-300 focus:text-neutral-800 focus:outline-none focus:ring-2 focus:ring-orange-200" />
-                              </label>
-                            )}
-                          </div>
-                          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-[#E8ECF1]"><i className="block h-full rounded-full" style={{ width: Math.max(pct, b.spent > 0 ? 3 : 0) + "%", background: bar }} /></div>
-                          {b.fund ? (
+                          {fund ? <>
+                            <div className="flex flex-col gap-0.5 leading-[1.15] tabular-nums">
+                              <b className="break-words text-[16px] font-semibold" style={{color:balanceColor}}
+                                title={`Фонд партии ${fund.batchName}. Затрачено ${rub(fund.spent)} ₽ из ${rub(fund.allocated)} ₽`}>{fund.allocated > 0 ? rub(fund.balance) : "—"}</b>
+                              <span className="break-words text-[11px] text-[#636877]">из {rub(fund.allocated)}</span>
+                            </div>
+                            <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-[#E8ECF1]"><i className="block h-full rounded-full" style={{ width: Math.max(pct, fund.spent > 0 ? 3 : 0) + "%", background: bar }} /></div>
                             <div className="mt-0.5 flex items-center justify-between text-[11px] text-[#636877]">
-                              <span>{b.fund.upcoming ? "старт " : "с "}{dm(b.fund.start)}</span>
+                              <span>{fund.upcoming ? "старт " : "с "}{dm(fund.start)}</span>
                               <button type="button" onClick={(e) => openFund(e, p.id)} title="Выбрать фонд и дату старта" className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] text-[#636877] hover:bg-[#EDF0F4] hover:text-[#1E2023]"><Settings2 size={11} /></button>
                             </div>
-                          ) : <button onClick={(e) => openFund(e, p.id)} title="Выбрать фонд из закупки и дату старта" className="mt-1 rounded-lg border border-dashed border-neutral-300 px-1.5 text-[9.5px] font-bold leading-[15px] text-neutral-400 hover:border-orange-300 hover:text-orange-600">+ фонд</button>}
+                          </> : <button type="button" onClick={(e) => openFund(e, p.id)} title="Выбрать фонд из закупки и дату старта" className="rounded-lg border border-dashed border-neutral-300 px-1.5 text-[9.5px] font-bold leading-[15px] text-neutral-400 hover:border-orange-300 hover:text-orange-600">+ фонд</button>}
                         </td>
                       </>
                     )}
