@@ -2,8 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
-import {loadOzonFinanceJournal} from '../ozon-finance-journal.mjs';
+import {liveJournalDay,loadOzonFinanceJournal} from '../ozon-finance-journal.mjs';
 import {fetchOzonBuyoutDay} from '../ozon-buyout-history.mjs';
+import {journalCategory} from '../ozon-journal-categories.mjs';
 
 const rub = amount => ({amount:String(amount),currency:'RUB'});
 const first='2026-12-01', second='2026-12-02', today='2026-12-03';
@@ -12,6 +13,21 @@ const purchase=(id,day,sku,quantity,price,commission,posting='111-222-1',sellerP
   unit_number:posting,
   posting:{products:[{sku,quantity,commission:{sale_amount:rub(price),sale_price:rub(price),seller_price:rub(sellerPrice),
     sale_commission:rub(commission),coinvestment:rub(0),bonus:rub(0)}}]},
+});
+
+test('Статья определяется видом начисления независимо от привязки и источника данных',()=>{
+  const accrue=(id,type,amount)=>finance(id,first,amount,{non_item_fee:{type_id:type}});
+  const delivery=finance(1,first,-80,{posting:{products:[{sku:22,quantity:1,delivery:{services:[
+    {type_id:98,accrued:rub(-65)},{type_id:45,accrued:rub(-15)},
+  ]}}]}});
+  const day=liveJournalDay({day:first,accruals:[delivery,accrue(2,12,-200),accrue(3,3,-90),
+    accrue(4,52,-500),accrue(5,57,20),accrue(6,123456,-1)]},new Map([['22','05532']]),null,new Map());
+  assert.deepEqual(day.rows.map(row=>[row.scope,journalCategory(row)]),[
+    ['item','logistics'],['item','logistics'],['account','logistics'],['pending','ads'],
+    ['account','services'],['account','other'],['pending','other'],
+  ]);
+  assert.equal(journalCategory({kind:'other',title:'Обработка возвратов'}),'logistics');
+  assert.equal(journalCategory({kind:'realization',title:'Баллы за скидки'}),'sales');
 });
 
 test('Журнал сверяет сальдо с Ozon, сохраняет себестоимость продажи, сторнирует возврат и помечает неполную прибыль',async()=>{
@@ -51,7 +67,9 @@ test('Журнал сверяет сальдо с Ozon, сохраняет се�
     assert.equal(original.rows.reduce((sum,row)=>sum+row.cents,0),384000);
     assert.equal(original.rows.find(row=>row.scope==='pending').cents,-500);
     assert.equal(original.rows.find(row=>row.scope==='account').cents,-10000);
+    assert.equal(original.rows.find(row=>row.scope==='account').category,'logistics');
     assert.equal(original.metrics.all.profitCents,144000);
+    assert.equal(original.taxParts.reduce((sum,row)=>sum+row.cents,0),-original.metrics.all.taxCents);
     assert.equal(original.metrics.all.partial,false);
     assert.equal(original.costParts[0].fixed,true);
 
@@ -79,6 +97,7 @@ test('Журнал сверяет сальдо с Ozon, сохраняет се�
     assert.equal(joint.costParts.find(row=>row.sku==='33').costStatus,'no-cost-snapshot');
     assert.equal(joint.costParts.find(row=>row.sku==='33').exclusion,'missing-operation-cost');
     assert.equal(joint.costParts.filter(row=>row.included).reduce((sum,row)=>sum+row.costCents,0),joint.metrics.all.costCents);
+    assert.deepEqual(joint.taxParts.map(row=>[row.code,row.day,row.cents]),[['05532',first,-40000],['05532',second,20000]]);
     const other=await loadOzonFinanceJournal(db,'melori',first,second,{today});
     assert.deepEqual(other.rows,[]);
     assert.deepEqual(other.missingDays,[first,second]);

@@ -7,6 +7,7 @@ import {ozonIncomeTax,ozonIncomeTaxSettings,salesWithCoinvestment} from './ozon-
 import {loadOzonTaxSettings} from './tax-settings.mjs';
 import {resolveOzonJournalCosts} from './ozon-journal-costs.mjs';
 import {loadOzonBuyoutDays} from './ozon-buyout-history.mjs';
+import {journalCategory} from './ozon-journal-categories.mjs';
 
 const names = new Map(Object.entries(accrualTypes).map(([id,name]) => [Number(id),name]));
 const total = (rows,key) => rows.reduce((sum,row) => sum + row[key],0);
@@ -41,7 +42,7 @@ export function liveJournalDay(snapshot, links, adverts, postings) {
       const code = sku ? links.get(sku) : null;
       const account = ozonAccountAccrualTypes.has(type);
       const kind = code ? 'other' : account ? 'account' : [3,41,47,54,74,96].includes(type) ? 'advertising' : type === 25 ? 'compensation' : 'other';
-      add({scope:code?'item':account?'account':'pending',code,sku,kind,title:names.get(type) ?? `Операция ${type}`,cents,ref,posting,
+      add({scope:code?'item':account?'account':'pending',code,sku,kind,typeId:type,title:names.get(type) ?? `Операция ${type}`,cents,ref,posting,
         ...(type===25?{unconfirmedTax:true}:{})});
       if (cents && type === 41) productsIncomplete = true;
       continue;
@@ -55,12 +56,12 @@ export function liveJournalDay(snapshot, links, adverts, postings) {
       productsIncomplete = true;
       continue;
     }
-    for (const [skuValue,kind,title,amount,quantity,commission] of parts) {
+    for (const [skuValue,kind,title,amount,quantity,commission,typeId] of parts) {
       const sku = String(skuValue ?? '');
       const code = links.get(sku);
       const sale = commission && amount !== 0;
       add({scope:code?'item':'pending',code,sku,kind:sale?(amount>0?'sale':'refund'):kind,
-        title:sale?(amount>0?'Реализация':'Возврат продажи'):title,cents:amount,ref,posting});
+        title:sale?(amount>0?'Реализация':'Возврат продажи'):title,cents:amount,typeId,ref,posting});
       if (!code && amount) productsIncomplete = true;
       if (sale) {
         const units = Number(quantity);
@@ -198,11 +199,11 @@ function taxGroups(rows,sales,rates) {
 }
 
 export function summarizeOzonJournal(days,from,to,latest,today,taxRates,productNames,buyoutMissingDays=[]) {
-  const entries = [], productTotals = new Map(), profit = [], itemProfit = [], costParts = [];
+  const entries = [], productTotals = new Map(), profit = [], itemProfit = [], costParts = [], taxParts = [];
   let productsIncomplete = false, estimated = false, itemEstimated = false;
   for (const date of days) {
     const {day,rows,sales} = date;
-    entries.push(...rows);
+    for (const row of rows) entries.push({...row,category:journalCategory(row)});
     productsIncomplete ||= date.productsIncomplete;
     const provisional = day === today;
     estimated ||= provisional || sales.some(sale=>sale.approximate);
@@ -214,6 +215,10 @@ export function summarizeOzonJournal(days,from,to,latest,today,taxRates,productN
     const groups = taxGroups(rows,sales,ozonIncomeTaxSettings(taxRates.get(day.slice(0,7))));
     for (const entry of groups.values()) {
       profit.push(entry);
+      if (entry.hasTax&&covered(entry)) {
+        taxParts.push({id:day+':tax:'+taxParts.length,day,code:entry.code,
+          scope:entry.code?'item':'pending',source:'Налог, учтённый в ЧП',cents:-entry.taxCents});
+      }
       const product = registerProduct(productTotals,entry);
       if (product) {
         product.profit.push(entry);
@@ -235,7 +240,7 @@ export function summarizeOzonJournal(days,from,to,latest,today,taxRates,productN
   const products = [...productTotals.values()].map(({profit:groups,...row}) => ({...row,name:productNames.get(row.code)||row.code,
     metrics:economics(groups,complete,itemEstimated,days.length>0)})).sort((a,b)=>a.code.localeCompare(b.code,'ru',{numeric:true}));
   return {from,to,latest,missingDays,rows:entries.sort((a,b)=>b.day.localeCompare(a.day)),
-    costParts:costParts.sort((a,b)=>b.day.localeCompare(a.day)),products,
+    costParts:costParts.sort((a,b)=>b.day.localeCompare(a.day)),taxParts,products,
     metrics:{all:economics(profit,complete,estimated,days.length>0),
       items:economics(itemProfit,complete,itemEstimated||unallocated,days.length>0)},
     coverage:{productsIncomplete,unallocated,buyoutMissingDays}};

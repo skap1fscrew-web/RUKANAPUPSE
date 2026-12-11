@@ -29,14 +29,14 @@ export function ozonSellerTotalCents(price, saleCents, units = 1) {
 
 export function forEachOzonItemAccrual(row, typeNames, add) {
   let total = 0;
-  const record = (product, kind, title, amount, saleCommission) => {
+  const record = (product, kind, title, amount, saleCommission, typeId) => {
     const cents = moneyCents(amount);
-    add(product.sku, kind, title, cents, product.quantity, saleCommission);
+    add(product.sku, kind, title, cents, product.quantity, saleCommission, typeId);
     total += cents;
   };
   const recordFee = (product, fee) => {
     const type = Number(fee.type_id);
-    record(product, feeGroup(type), typeNames.get(type) || `Операция ${type}`, fee.accrued);
+    record(product, feeGroup(type), typeNames.get(type) || `Операция ${type}`, fee.accrued,undefined,type);
   };
   for (const product of row.posting?.products || []) {
     const commission = product.commission;
