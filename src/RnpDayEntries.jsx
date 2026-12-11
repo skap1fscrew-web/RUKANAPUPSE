@@ -30,10 +30,12 @@ export function RnpDayEntryCell({ task, day, summary, expanded, popupId, onOpen 
   return <button type="button" aria-label={text} title={text} aria-haspopup="dialog"
     aria-expanded={expanded} aria-controls={expanded ? popupId : undefined}
     onClick={event => onOpen(event.currentTarget)}
-    className={"flex min-h-[26px] w-full items-center justify-center gap-1 truncate px-0.5 tabular-nums hover:bg-[#F4EDF8] " +
-      (expanded ? "bg-[#EEE5F6] text-[#603780] shadow-[inset_0_-2px_#765199]" : summary ? "text-[#603780]" : "text-[#636877]")}>
+    className={summary
+      ? "flex min-h-[26px] w-full items-center justify-center gap-1 truncate px-0.5 text-[#603780] tabular-nums hover:bg-[#F4EDF8]" +
+        (expanded ? " bg-[#EEE5F6] shadow-[inset_0_-2px_#765199]" : "")
+      : "rnp-cell-button text-center text-[#636877]"}>
     {summary ? <><span>{summary.count}</span>{summary.cost !== 0 &&
-      <span className="truncate text-[10px] font-medium">{money.format(summary.cost)}</span>}</> : <Plus size={12} aria-hidden="true" />}
+      <span className="truncate text-[10px] font-medium">{money.format(summary.cost)}</span>}</> : "+"}
   </button>;
 }
 

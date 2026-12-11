@@ -13,7 +13,7 @@ export function RnpCommentCell({ text, day, editable, expanded, popupId, onOpen 
     aria-controls={expanded ? popupId : undefined}
     aria-label={`Комментарий за ${displayDay(day)}${text ? ", " + text : ""}`}
     title={text || (editable ? "Добавить комментарий" : undefined)}
-    className={"block min-h-[26px] w-full truncate px-1.5 text-xs hover:bg-[#F6F7F9] aria-expanded:bg-[#EDF0F4] disabled:hover:bg-transparent " +
+    className={"rnp-cell-button " +
       (text ? "text-left text-[#1E2023]" : "text-center text-[#636877]")}
     onClick={event => onOpen(event.currentTarget)}>
     {firstLine || (editable ? "+" : "")}

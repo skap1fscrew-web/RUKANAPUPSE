@@ -115,6 +115,9 @@ body { margin: 0; }
 .allplugs-rnp-table tbody td > span:where(:not(.rnp-ozon-profit-value)) {
   color: #646C7C !important;
 }
+.rnp-cell-button {
+  @apply block min-h-[26px] w-full truncate px-1.5 text-xs font-normal hover:bg-[#F6F7F9] aria-expanded:bg-[#EDF0F4] disabled:hover:bg-transparent;
+}
 .allplugs-rnp-table tbody td.rnp-order-heat {
   background: var(--order-heat, white) !important;
   color: #104D3B !important;
