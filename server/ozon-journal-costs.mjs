@@ -43,21 +43,23 @@ async function savedCosts(pool,project,accountId,sales,readOnly) {
     if (readOnly&&error.code==='42P01') return {rows:[]};
     throw error;
   });
-  return new Map(rows.map(row=>[saleKey(row),{day:row.source_day,unit:row.unit,approximate:row.approximate,fixed:true}]));
+  return new Map(rows.map(row=>[saleKey(row),{day:row.source_day,unit:row.unit,approximate:row.approximate,fixed:row.source_day===row.day}]));
 }
 
 async function captureCosts(pool,project,accountId,sales,estimates,today) {
-  const values = sales.filter(sale=>sale.day<today&&estimates.has(saleKey(sale))).map(sale=>{
+  const values = sales.filter(sale=>sale.day<today&&estimates.get(saleKey(sale))?.day===sale.day).map(sale=>{
     const cost=estimates.get(saleKey(sale));
     return {sale_id:sale.ref,sku:sale.sku,posting:sale.posting||null,sale_day:sale.day,
       source_day:cost.day,unit_cost:cost.unit,approximate:cost.approximate};
   });
   if (!values.length) return new Map();
   await pool.query(`
-    insert into app_private.ozon_sale_costs(project,account_id,sale_id,sku,posting,sale_day,source_day,unit_cost,approximate)
+    insert into app_private.ozon_sale_costs as stored(project,account_id,sale_id,sku,posting,sale_day,source_day,unit_cost,approximate)
     select $1,$2,sale_id,sku,posting,sale_day,source_day,unit_cost,approximate
     from jsonb_to_recordset($3::jsonb) as row(sale_id text,sku text,posting text,sale_day date,source_day date,unit_cost numeric,approximate boolean)
-    on conflict do nothing
+    on conflict (project,account_id,sale_id,sku,sale_day) do update
+      set source_day=excluded.source_day,unit_cost=excluded.unit_cost,approximate=excluded.approximate
+      where stored.source_day<stored.sale_day and excluded.source_day=excluded.sale_day
   `,[project,accountId,JSON.stringify(values)]);
   return savedCosts(pool,project,accountId,sales,false);
 }
@@ -98,29 +100,56 @@ export async function resolveOzonJournalCosts(pool,project,accountId,days,{today
     matches.set(saleKey(sale),sale);
     originals.set(key,matches);
   }
-  const substitutions=new Map();
+  const returnOrigins=new Map();
   for (const row of returns) {
     const candidates=[...(originals.get(postingKey(row))?.values()??[])].filter(sale=>sale.day<=row.day);
-    if (row.posting&&candidates.length===1) substitutions.set(row,{...candidates[0],code:row.code});
+    returnOrigins.set(row,row.posting?candidates.map(sale=>({...sale,code:row.code})):[]);
   }
-  const requested=new Map([...localSales,...substitutions.values()].map(sale=>[saleKey(sale),sale]));
+  const requested=new Map([...localSales,...[...returnOrigins.values()].flat()].map(sale=>[saleKey(sale),sale]));
   const sales=[...requested.values()].filter(sale=>sale.code);
   const fixed=await savedCosts(pool,project,accountId,sales,readOnly);
-  const missing=sales.filter(sale=>!fixed.has(saleKey(sale)));
+  const missing=sales.filter(sale=>!fixed.get(saleKey(sale))?.fixed);
   const estimates=await estimateCosts(pool,project,missing,today);
   const saved=readOnly?new Map():await captureCosts(pool,project,accountId,missing,estimates,today);
+  const costOf=sale=>{
+    const key=saleKey(sale);
+    const stored=saved.get(key)??fixed.get(key);
+    const current=estimates.get(key);
+    if (stored?.fixed || current?.day!==sale.day) return stored??current;
+    return current;
+  };
   for (const row of rows) {
-    const origin=row.cents>0?row:substitutions.get(row);
-    const key=origin&&saleKey(origin);
-    const cost=key&&(fixed.get(key)??saved.get(key)??estimates.get(key));
-    const cents=cost&&row.units!=null?Math.round(cost.unit*row.units*100):null;
-    row.costCents=Number.isSafeInteger(cents)?Math.sign(row.cents)*cents:null;
-    if (row.costCents!=null) {
-      row.unitCost=cost.unit;
-      row.sourceDay=cost.day;
-      row.saleDay=origin.day;
-      row.fixed=cost.fixed===true;
-      row.approximate=cost.approximate||!row.fixed;
+    row.costCents=null;
+    if (!row.code || !row.units) {
+      row.costStatus=row.code?'unknown-quantity':'unknown-sku';
+      continue;
     }
+    const candidates=row.cents>0?[row]:returnOrigins.get(row);
+    if (!candidates.length) {
+      row.costStatus=row.posting?'sale-not-found':'no-posting';
+      continue;
+    }
+    const [origin]=candidates;
+    const cost=costOf(origin);
+    if (candidates.length>1&&!candidates.every(sale=>{
+      const alternative=costOf(sale);
+      return sale.day===origin.day&&cost&&alternative?.day===cost.day&&alternative.unit===cost.unit;
+    })) {
+      row.costStatus='ambiguous-sale';
+      continue;
+    }
+    const cents=cost?Math.round(cost.unit*row.units*100):null;
+    if (!Number.isSafeInteger(cents)) {
+      row.saleDay=origin.day;
+      row.costStatus='no-cost-snapshot';
+      continue;
+    }
+    row.costCents=Math.sign(row.cents)*cents;
+    row.unitCost=cost.unit;
+    row.sourceDay=cost.day;
+    row.saleDay=origin.day;
+    row.fixed=cost.fixed===true;
+    row.approximate=cost.approximate||!row.fixed;
+    row.costStatus=cost.day===origin.day?'sale-day-snapshot':'earlier-snapshot';
   }
 }

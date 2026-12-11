@@ -93,7 +93,7 @@ function archiveJournalDay(pilot,daily,products,account,pending) {
     if (item.sold || item.returned) {
       sales.push({day,code,cents:Object.values(item.lines.realization ?? {}).reduce((sum,cents)=>sum+cents,0),
         taxBase:item.salesWithCoinvestmentCents, costCents:item.costCents, archive:true,
-        approximate:false,sold:item.sold,returned:item.returned});
+        costStatus:item.costCents==null?'no-cost-snapshot':'archive',approximate:false,sold:item.sold,returned:item.returned});
     }
   }
   for (const item of account) add({...item,scope:'account',kind:'account',title:item.label});
@@ -189,7 +189,10 @@ export function summarizeOzonJournal(days,from,to,latest,today,taxRates,productN
     }
     for (const sale of sales) {
       const group=groups.get(sale.code?'item:'+sale.code:'pending');
-      costParts.push({...sale,included:covered(group),id:day+':cost:'+costParts.length});
+      const included=covered(group);
+      const exclusion=included?null:!Number.isSafeInteger(sale.costCents)?'missing-operation-cost':
+        !Number.isSafeInteger(group.taxCents)?'missing-tax':'missing-product-day-cost';
+      costParts.push({...sale,included,exclusion,id:day+':cost:'+costParts.length});
     }
   }
   const available = new Set(days.map(row=>row.day));

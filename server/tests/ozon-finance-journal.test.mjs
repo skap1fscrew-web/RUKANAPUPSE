@@ -62,10 +62,35 @@ test('Журнал сверяет сальдо с Ozon, сохраняет се�
     assert.equal(joint.metrics.all.roi,64);
     assert.equal(joint.metrics.all.margin,25.6);
     assert.equal(joint.costParts.find(row=>row.sku==='33').included,false);
+    assert.equal(joint.costParts.find(row=>row.sku==='33').costStatus,'no-cost-snapshot');
+    assert.equal(joint.costParts.find(row=>row.sku==='33').exclusion,'missing-operation-cost');
     assert.equal(joint.costParts.filter(row=>row.included).reduce((sum,row)=>sum+row.costCents,0),joint.metrics.all.costCents);
     const other=await loadOzonFinanceJournal(db,'melori',first,second,{today});
     assert.deepEqual(other.rows,[]);
     assert.deepEqual(other.missingDays,[first,second]);
     assert.equal(other.metrics.all.profitCents,null);
+
+    const saleDay='2026-12-04', returnDay='2026-12-05', after='2026-12-07';
+    const posting='111-333-2';
+    await dayData(saleDay,[purchase(7,saleDay,22,1,2500,-500,posting),purchase(8,saleDay,22,1,2500,-500,posting)]);
+    await dayData(returnDay,[purchase(9,returnDay,22,1,-2500,500,posting)]);
+    await db.query(`insert into app_private.ozon_sale_costs values
+      ('droprise','738786','7','22',$1,$2,$3,1750,true)`,[posting,saleDay,second]);
+    const provisional=await loadOzonFinanceJournal(db,'droprise',saleDay,saleDay,{today:after});
+    assert.ok(provisional.costParts.every(row=>!row.fixed&&row.costStatus==='earlier-snapshot'));
+    const lockedBefore=(await db.query("select sale_id from app_private.ozon_sale_costs where sale_day=$1",[saleDay])).rows;
+    assert.deepEqual(lockedBefore,[{sale_id:'7'}]);
+    const uncertainReturn=await loadOzonFinanceJournal(db,'droprise',returnDay,returnDay,{today:after});
+    assert.equal(uncertainReturn.costParts[0].costStatus,'ambiguous-sale');
+    assert.equal(uncertainReturn.costParts[0].costCents,null);
+
+    await setting('inventoryCost:'+saleDay,snapshot(saleDay,2000));
+    const corrected=await loadOzonFinanceJournal(db,'droprise',returnDay,returnDay,{today:after});
+    assert.equal(corrected.costParts[0].costCents,-200000);
+    assert.equal(corrected.costParts[0].costStatus,'sale-day-snapshot');
+    assert.equal(corrected.costParts[0].fixed,true);
+    await setting('inventoryCost:'+saleDay,snapshot(saleDay,3100));
+    const locked=await loadOzonFinanceJournal(db,'droprise',returnDay,returnDay,{today:after});
+    assert.equal(locked.costParts[0].costCents,-200000);
   } finally {await db.close();}
 });
