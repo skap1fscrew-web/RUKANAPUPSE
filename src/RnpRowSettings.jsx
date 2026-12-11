@@ -1,11 +1,10 @@
-import { Switch } from "./Controls";
 import {useEffect, useLayoutEffect, useRef, useState} from "react";
 import {createPortal} from "react-dom";
 import {ChevronDown, ChevronRight, ChevronUp, X} from "lucide-react";
 import {moveRnpMetricGroup} from "./lib/rnpRowSettings";
 
 const iconButton = "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#636877] hover:bg-[#EDF0F4] disabled:opacity-30";
-const checkbox = "ap-check h-3.5 w-3.5 shrink-0 accent-[#1E2023]";
+const checkbox = "h-3.5 w-3.5 shrink-0 accent-[#1E2023]";
 const selectItem = (values, id, checked) => checked
   ? [...new Set([...values,id])]
   : values.filter(value => value !== id);
@@ -64,7 +63,7 @@ export default function RnpRowSettings({id, anchor, marketplace, marketplaceLabe
 
   return createPortal(
     <div id={id} role="dialog" aria-labelledby={id+"-title"} ref={popup}
-      className="ap-menu fixed z-[115] overflow-y-auto overscroll-contain rounded-xl border border-[#CBCFD8] bg-white text-[#1E2023] shadow-lg"
+      className="fixed z-[115] overflow-y-auto overscroll-contain rounded-xl border border-[#CBCFD8] bg-white text-[#1E2023] shadow-lg"
       onKeyDown={event => {
         if (event.key !== "Escape") return;
         event.preventDefault();
@@ -136,7 +135,9 @@ export default function RnpRowSettings({id, anchor, marketplace, marketplaceLabe
         })}
       </div>
       <footer className="space-y-2 border-t border-[#E0E3EA] px-3 py-2.5 text-xs text-[#636877]">
-        {marketplace !== "ym" && <Switch label="Столбец «Фонд»" className="w-full" checked={showFund} onChange={onToggleFund} />}
+        {marketplace !== "ym" && <label className="flex items-center justify-between gap-2">
+          Столбец «Фонд» <input type="checkbox" className={checkbox} checked={showFund} onChange={onToggleFund} />
+        </label>}
         <label className="flex items-center justify-between gap-2">
           Прогноз выкупа
           <select aria-label="Период прогноза выкупа" value={redemptionWindow} onChange={event => onWindowChange(Number(event.target.value))}

@@ -1,4 +1,3 @@
-import { Segments as SegmentButtons } from "./Controls";
 import {useEffect, useState} from 'react';
 import {Maximize2} from 'lucide-react';
 import {salesPeriods} from './lib/productSalesHistory';
@@ -81,6 +80,13 @@ export function ProductSalesDynamicsPreview({buttonRef, sales, onOpen}) {
       </div>)}
     </div>}
   </button>;
+}
+
+function SegmentButtons({label, options, value, onChange}) {
+  return <div role="group" aria-label={label} className="inline-flex w-fit flex-wrap gap-0.5 rounded-lg bg-[#EDF0F4] p-0.5">
+    {options.map(([id,text]) => <button key={id} type="button" aria-pressed={id === value} onClick={() => onChange(id)}
+      className={'min-h-8 rounded-md px-2.5 text-xs font-semibold ' + (id === value ? 'bg-white text-[#1E2023] shadow-sm' : 'text-[#636877] hover:bg-white/60')}>{text}</button>)}
+  </div>;
 }
 
 function SalesChart({periods, active, unit, onSelect}) {

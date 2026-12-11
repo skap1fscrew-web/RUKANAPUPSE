@@ -1,9 +1,7 @@
-import { Segments } from "./Controls";
-
 const marketplaces = [
-  { id: "wb", label: "ВБ" },
-  { id: "ozon", label: "Ozon" },
-  { id: "ym", label: "ЯМ" },
+  { id: "wb", label: "ВБ", background: "#74477F", color: "white" },
+  { id: "ozon", label: "Ozon", background: "#4C80BC", color: "white" },
+  { id: "ym", label: "ЯМ", background: "#F9F961", color: "#1E2023" },
 ];
 
 export function rnpMarketplaces(project) {
@@ -11,6 +9,11 @@ export function rnpMarketplaces(project) {
 }
 
 export default function RnpMarketplaceSwitch({ project, value, onChange, label = "Площадка РНП" }) {
-  return <Segments label={label} value={value} onChange={onChange}
-    options={rnpMarketplaces(project).map(({ id, label }) => [id, label])} />;
+  return <div role="group" aria-label={label} className="inline-flex h-[28.8px] items-stretch rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">
+    {rnpMarketplaces(project).map(({ id, label, background, color }) => (
+      <button key={id} type="button" aria-pressed={value === id} onClick={() => onChange(id)}
+        className="flex items-center rounded-md px-3 text-xs font-semibold transition"
+        style={value === id ? { background, color } : { color: "#636877" }}>{label}</button>
+    ))}
+  </div>;
 }

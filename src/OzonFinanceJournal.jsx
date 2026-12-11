@@ -1,6 +1,5 @@
-import { ProductLabel, Segments } from "./Controls";
 import React, {useEffect,useMemo,useState} from "react";
-import {ChevronDown,ChevronRight} from "lucide-react";
+import {ChevronDown,ChevronRight,Image as ImageIcon} from "lucide-react";
 import {historyDay} from "./lib/historyPolicy";
 import DashboardMenu from "./DashboardMenu";
 import OzonJournalPeriod,{shiftDay} from "./OzonJournalPeriod";
@@ -38,7 +37,7 @@ const shortDates = new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short",
 const lastClosedDay = () => shiftDay(historyDay(),-1);
 const numbers = "whitespace-nowrap text-right tabular-nums";
 const button = "rounded-lg px-2.5 py-1.5 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#477AB1]";
-const input = "ap-field min-w-0 rounded-lg border border-[#C7CDD9] bg-white px-2.5 py-1.5 text-sm text-[#1E2024]";
+const input = "min-w-0 rounded-lg border border-[#C7CDD9] bg-white px-2.5 py-1.5 text-sm text-[#1E2024]";
 const subtle = "text-xs text-[#626879]";
 const emptyMetric = {profitCents:null,costCents:null,roi:null,margin:null};
 const groupOrder = Object.keys(kinds);
@@ -149,7 +148,12 @@ function ProductPicker({products,byCode,query,onQuery,selected,onSelect}) {
     <div className="mt-1 space-y-0.5 sm:max-h-[65vh] sm:overflow-y-auto">
       {[{code:"",name:"Все товары"},...matching].map(row=><button type="button" key={row.code} aria-pressed={selected===row.code} onClick={()=>onSelect(row.code)}
         className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-[#EDF0F4] ${selected===row.code?"bg-[#EAF2FE]":""}`}>
-        {row.code ? <ProductLabel code={row.code} name={row.name} image={row.photo} /> : <span className="text-xs">{row.name}</span>}
+        {row.code&&(row.photo?<img alt="" src={row.photo} loading="lazy" decoding="async" className="h-[43px] w-8 shrink-0 rounded-md bg-[#F4F5F7] object-contain"/>
+          :<span className="grid h-[43px] w-8 shrink-0 place-items-center rounded-md bg-[#F4F5F7] text-[#626879]"><ImageIcon size={16} aria-hidden="true"/></span>)}
+        <span className="min-w-0 break-words text-xs">
+          {row.code&&<span className="block text-[11px] font-semibold text-[#626879]">{row.code}</span>}
+          {row.name&&<span className={row.code?"line-clamp-2 font-semibold":undefined} title={row.code?row.name:undefined}>{row.name}</span>}
+        </span>
       </button>)}
       {!matching.length&&<p className={`${subtle} px-2 py-2`}>Товары не найдены</p>}
     </div>
@@ -161,8 +165,11 @@ function CostBreakdown({parts,byCode}) {
   const review=useMemo(()=>parts.filter(part=>!part.included||part.costStatus==="earlier-snapshot"),[parts]);
   const visible=reviewOnly?review:parts;
   return <>
-    <Segments className="mb-1 ml-4" label="Фильтр себестоимости" value={reviewOnly} onChange={setReviewOnly}
-      options={[[false,"Все"],[true,"К проверке · "+review.length]]} />
+    <div role="group" aria-label="Фильтр себестоимости" className="mb-1 flex flex-wrap gap-1 pl-4">
+      {[[false,"Все"],[true,"К проверке · "+review.length]].map(([value,label])=><button type="button" key={label}
+        onClick={()=>setReviewOnly(value)} aria-pressed={reviewOnly===value}
+        className={`${button} text-xs text-[#275D9C] ${reviewOnly===value?"bg-[#EAF2FE]":"hover:bg-[#EDF0F4]"}`}>{label}</button>)}
+    </div>
     {visible.length?<DailyBreakdown key={String(reviewOnly)} rows={visible} amountOf={includedCostAmount}
       renderEntries={rows=><CostEntries parts={rows} byCode={byCode}/>}/>:
       <p className={`${subtle} py-2 pl-4`}>Нет строк к проверке</p>}
@@ -395,13 +402,16 @@ export default function OzonFinanceJournal({project,accountId,products,userId}) 
     };
   },[report,metric,scope,product,selectedCategory,selectedArticle]);
   return <div className="rounded-2xl border border-[#D9DDE6] bg-white text-sm text-[#1E2024]">
-    <header className="ap-header relative flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-[#E1E4EA] px-3 py-2.5 sm:px-4">
+    <header className="relative flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-[#E1E4EA] px-3 py-2.5 sm:px-4">
       <div>
         <h2 className="text-lg font-semibold">Сводка начислений</h2>
         <p className={subtle}>{project==="droprise"?"Дропрайс":"Мелори"} · Ozon</p>
       </div>
       <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
-        <Segments label="Привязка" options={scopes} value={scope} onChange={setScope} />
+        <div role="group" aria-label="Привязка" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-[#EDF0F4] p-0.5">
+          {scopes.map(([id,label])=><button type="button" key={id} onClick={()=>setScope(id)} aria-pressed={scope===id}
+            className={`${button} ${scope===id?"bg-white font-semibold shadow-sm":"text-[#626879]"}`}>{label}</button>)}
+        </div>
         <OzonJournalPeriod period={period} today={historyDay()} first={history?.first} latest={history?.latest} onChange={setPeriod}/>
         <select aria-label="Тип операции" className={`${input} min-h-9 w-[164px] max-w-full`} value={type} onChange={event=>setType(event.target.value)}>
           <option value="">Все операции</option>

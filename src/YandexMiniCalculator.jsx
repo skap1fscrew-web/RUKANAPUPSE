@@ -53,7 +53,7 @@ export default function YandexMiniCalculator({project,product,draftKey,anchor,on
    commission={manualOnly?field('Комиссия ЯМ','commissionYm'):
    <div className="oz-mini-commission-action">{field('Комиссия ЯМ','commissionYm','%',refreshState?.commissionHint)}<button className="oz-mini-details-toggle" disabled={tariffLoading||refreshState?.loading||!(calculatorTariffPrice(draft.priceYm)>0)} onClick={loadTariff}>{tariffLoading?'Загрузка тарифа…':'Тариф FBY при этой цене'}</button>{tariffError&&<p className="oz-mini-period">{tariffError}</p>}</div>}
    logistics={<>
-   <div className="oz-mini-modes ap-segments" role="group" aria-label="Расчёт логистики">{[['manual','Итоговая'],['calc','По выкупу']].map(([mode,label])=><button key={mode} aria-pressed={(manual?'manual':'calc')===mode} onClick={()=>edit('ymLogisticsMode',mode)}>{label}</button>)}</div>
+   <div className="oz-mini-modes">{[['manual','Итоговая'],['calc','По выкупу']].map(([mode,label])=><button key={mode} aria-pressed={(manual?'manual':'calc')===mode} onClick={()=>edit('ymLogisticsMode',mode)}>{label}</button>)}</div>
    {manual?field('Итоговая логистика','logisticsManualYm','₽'):<>{<div className="oz-mini-log-result"><span>5% цены, не более 1 000 ₽</span><b>{rub(calc.baseLogistics)}</b></div>}{field('Последняя миля','lastMileYm','₽')}{field('% выкупа','buybackYm')}</>}
    {(!embedded||!manual)&&<div className="oz-mini-log-result"><span>Итоговая логистика</span><b>{rub(calc.logistics)}</b></div>}
    </>}

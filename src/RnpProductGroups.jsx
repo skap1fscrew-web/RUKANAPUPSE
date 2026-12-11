@@ -5,7 +5,7 @@ import {RNP_GROUP_METRICS, validCustomGroup} from './lib/rnpGroups';
 const icons = {all: Layers, abc: Star, stock: Package, roi: TrendingDown, cover: Warehouse,
   price: Tag, ads: Megaphone, orders: ShoppingBag, missing: CircleHelp, custom: ListFilter};
 const defaultRule = {name: '', metric: 'roi', operator: 'lt', limit: 25};
-const field = 'ap-field mt-1 h-8 w-full min-w-0 rounded-lg border border-neutral-200 bg-white px-2 text-xs text-[#1E2023]';
+const field = 'mt-1 h-8 w-full min-w-0 rounded-lg border border-neutral-200 bg-white px-2 text-xs text-[#1E2023]';
 
 export default function RnpProductGroups({groups, filters, selected, marketplace, date, custom, onSelect, onClose, onSave}) {
   const [editing, setEditing] = useState(false);
@@ -20,7 +20,7 @@ export default function RnpProductGroups({groups, filters, selected, marketplace
     }
   };
   return <aside id="rnp-product-groups" aria-label="Группы товаров" className="rnp-groups-panel flex min-w-0 flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white text-[#1E2023]">
-    <div className="ap-header flex shrink-0 items-center justify-between gap-2 border-b border-[#E0E3EA] px-4 py-3">
+    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#E0E3EA] px-4 py-3">
       <h2 className="text-sm font-semibold">Группы товаров</h2>
       <button type="button" title="Свернуть группы" aria-label="Свернуть группы" onClick={onClose} className="grid h-[28.8px] w-8 place-items-center rounded-lg bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]"><PanelRightClose size={16}/></button>
     </div>
