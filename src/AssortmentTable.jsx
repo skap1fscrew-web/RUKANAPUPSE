@@ -2,10 +2,6 @@ import RnpTableScroll from './RnpTableScroll';
 import RnpMarketplaceSwitch from './RnpMarketplaceSwitch';
 import RnpProductGroups from './RnpProductGroups';
 import RnpRowSettings from './RnpRowSettings';
-import RnpRowPresets from './RnpRowPresets';
-import RnpSettingsPopover from './RnpSettingsPopover';
-import { useRnpRowPresets } from './lib/useRnpRowPresets';
-import { rnpPresetMatches } from './lib/rnpRowPresets';
 import { RNP_COMMENT_PREFIX, RnpCommentCell, RnpCommentEditor, rnpCommentKey } from './RnpComment';
 import { isRnpDayEntry, RnpDayEntries, RnpDayEntryCell } from './RnpDayEntries';
 import {RNP_AUTOMATIC_ROWS,RNP_COMMENT_ROW,RNP_FINANCE_ROWS,RNP_STOCK_METRICS,RNP_OZON_ACCRUALS,RNP_OZON_SALES_PRICE,RNP_OZON_TAX,RNP_OZON_PROFIT,RNP_OZON_ROI,getRnpMetricGroups,getVisibleRnpGroups,normalizeRnpRowSettings} from './lib/rnpRowSettings';
@@ -37,7 +33,7 @@ import ProjectSwitch from "./ProjectSwitch";
 import "./PurchasesBoard.css";
 import allplugsLogo from "./logo.png";
 import {
-  Bot, SlidersHorizontal, Layers,
+  Bot, SlidersHorizontal,
   Plus, Trash2, Archive, ImagePlus, Settings2, X, Check, Download,
   ChevronRight, ChevronDown, ChevronUp, Minus, ArrowRight, ArrowLeftRight, Copy, ExternalLink, Paperclip, Pencil,
   PanelRightOpen, Target, Focus, Calculator, ChevronLeft, Flag, AlertTriangle, GitBranch, ArrowUpRight, ZoomIn, ZoomOut, Maximize2, Minimize2, Undo2, Redo2, Square, CalendarPlus, Wand2, ListChecks, LayoutTemplate, Repeat, Users, Star, Filter, GripVertical, Columns3, List as ListIcon, Calendar as CalendarIcon, GanttChart, ClipboardCheck, PackagePlus, Megaphone, ShoppingCart, Box, FileText, Eye, EyeOff, History, Search, CalendarCheck, Camera, LogOut, User,
@@ -10544,14 +10540,9 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   },[project]);
   const [st, setSt] = useState("");
   const [pur, setPur] = useState(""); // фильтр по закупке (партии)
-  const [rowPopup, setRowPopup] = useState(null);
+  const [rowsAnchor, setRowsAnchor] = useState(null);
   const rowPanelId = useId();
-  const closeRowPopup = useCallback(() => setRowPopup(null), []);
-  const toggleRowPopup = (view, anchor) => setRowPopup(current =>
-    current?.anchor === anchor ? null : { view, anchor },
-  );
-  const presets = useRnpRowPresets(project, marketplace);
-  const pinnedPreset = presets.presets.find(preset => preset.id === presets.pinnedId);
+  const closeRowPanel = useCallback(() => setRowsAnchor(null), []);
   const [searchOpen, setSearchOpen] = useState(false);
   const [focusId, setFocusId] = useState(null); // фокус на одном товаре: остальные размыты
   const [abcMenu, setAbcMenu] = useState(null);
@@ -10711,12 +10702,6 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   ];
   const metricGroups = getRnpMetricGroups(availableTasks, rowSettings.order);
   const shownGroups = getVisibleRnpGroups(metricGroups, rowSettings);
-  const visibleMetrics = new Set(rowSettings.visible);
-  const allRowsShown = metricGroups.every(({ id, tasks }) =>
-    !rowSettings.hiddenGroups.includes(id) && tasks.every(task => visibleMetrics.has(task.id)) &&
-    (tasks.length === 1 || (rowSettings.expanded.includes(id) &&
-      !Object.values(metricExpansion[groupScope + ":" + id] ?? {}).includes(false))),
-  );
   const changeDefaultExpansion = (id, expanded) => {
     const key = `${groupScope}:${id}`;
     setMetricExpansion(previous => {
@@ -10730,20 +10715,6 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
     }));
     closeAccrual();
   };
-  const applyRowPreset = settings => {
-    setMetricExpansion(previous => Object.fromEntries(
-      Object.entries(previous).filter(([key]) => !key.startsWith(groupScope + ":")),
-    ));
-    closeAccrual();
-    changeRowSettings(() => settings);
-    closeRowPopup();
-  };
-  const showAllRows = () => applyRowPreset({
-    ...rowSettings,
-    visible: metricGroups.flatMap(group => group.tasks.map(task => task.id)),
-    hiddenGroups: [],
-    expanded: metricGroups.filter(group => group.tasks.length > 1).map(group => group.id),
-  });
   const productMetricRows = productId => {
     return shownGroups.flatMap(({ id, tasks: [first, ...details] }) => {
       const key = `${groupScope}:${id}`;
@@ -10927,31 +10898,19 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
           <button onClick={() => setSearchOpen(true)} title="Поиск по товару" className="inline-flex h-[28.8px] w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200"><Search size={15} /></button>
         ))}
         {!singleProduct && !groupsOpen && <button type="button" aria-expanded={false} onClick={toggleGroups} className="inline-flex h-[28.8px] shrink-0 items-center gap-1.5 rounded-lg bg-[#EDF0F4] px-2.5 font-semibold text-[#636877] hover:bg-[#E0E3EA]"><PanelRightOpen size={15}/> Группы</button>}
-        <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          {!allRowsShown && <button type="button" onClick={showAllRows}
-            className="h-[28.8px] shrink-0 rounded-lg bg-[#E6F0FB] px-2 text-xs font-semibold text-[#245888] hover:bg-[#D8E9FA]">
-            Все строки
-          </button>}
-          {pinnedPreset && <button type="button" onClick={() => applyRowPreset(pinnedPreset.settings)}
-            title={pinnedPreset.name} aria-label={"Применить набор «" + pinnedPreset.name + "»"}
-            aria-pressed={rnpPresetMatches(rowSettings, pinnedPreset.settings)}
-            className="flex h-[28.8px] w-8 shrink-0 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA] aria-pressed:bg-[#E6F0FB] aria-pressed:text-[#245888]">
-            <Star size={15} fill="currentColor" aria-hidden="true" />
-          </button>}
-          <button type="button" onClick={event => toggleRowPopup("presets", event.currentTarget)}
-            title="Быстрые наборы строк РНП" aria-label="Быстрые наборы строк РНП" aria-haspopup="dialog"
-            aria-expanded={!!rowPopup && rowPopup.view !== "table"}
-            aria-controls={rowPopup && rowPopup.view !== "table" ? rowPanelId : undefined}
-            className="flex h-[28.8px] shrink-0 items-center justify-center gap-1 rounded-lg bg-[#EDF0F4] px-2 text-xs font-semibold text-[#636877] hover:bg-[#E0E3EA] aria-expanded:bg-[#E6F0FB] aria-expanded:text-[#245888]">
-            <Layers size={15} aria-hidden="true" /> Наборы
+        <div className={"flex items-center gap-2" + (onClose ? " ml-auto" : "")}>
+          <button type="button" onClick={event => setRowsAnchor(rowsAnchor ? null : event.currentTarget)}
+            title="Настройки строк РНП" aria-label="Настройки строк РНП" aria-expanded={!!rowsAnchor} aria-controls={rowsAnchor ? rowPanelId : undefined}
+            className={"flex h-[28.8px] w-8 items-center justify-center rounded-lg transition " + (rowsAnchor ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200")}>
+            <Settings2 size={15} aria-hidden="true" />
           </button>
-          <button type="button" onClick={event => toggleRowPopup("table", event.currentTarget)}
-            title="Параметры таблицы" aria-label="Параметры таблицы" aria-haspopup="dialog"
-            aria-expanded={rowPopup?.view === "table"}
-            aria-controls={rowPopup?.view === "table" ? rowPanelId : undefined}
-            className="flex h-[28.8px] shrink-0 items-center justify-center gap-1 rounded-lg bg-[#EDF0F4] px-2 text-xs font-semibold text-[#636877] hover:bg-[#E0E3EA] aria-expanded:bg-[#E6F0FB] aria-expanded:text-[#245888]">
-            <Settings2 size={15} aria-hidden="true" /> Таблица
-          </button>
+          {rowsAnchor && <RnpRowSettings id={rowPanelId} anchor={rowsAnchor} marketplace={marketplace} marketplaceLabel={marketplaceLabel}
+            groups={metricGroups} settings={rowSettings} onChange={changeRowSettings} onChangeDefault={changeDefaultExpansion}
+            onClose={closeRowPanel} showFund={showFund} onToggleFund={() => {
+              const next = !showFund;
+              setFundColumns(previous => ({...previous,[project]:next}));
+              lsSet(project + ":rnp.showFund", next);
+            }} redemptionWindow={redemptionWindow} onWindowChange={setRedemptionWindow} />}
           {onClose && (
             <button type="button" autoFocus aria-label="Закрыть РНП товара" onClick={onClose}
               className="flex h-[28.8px] w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877] transition hover:bg-[#E0E3EA]">
@@ -10960,6 +10919,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
           )}
         </div>
       </div>
+      {(
         <RnpTableScroll scrollRef={tableScrollRef} headerHeight={HEADER_H} maxHeight={singleProduct ? "calc(100vh / 0.8 - 230px)" : "calc(100vh / 0.8 - 190px)"}>
           <table className="allplugs-rnp-table border-separate text-xs" style={{ borderSpacing: 0, tableLayout: "fixed", width: "100%", minWidth: minTableWidth }}>
             <colgroup><col style={{ width: W_P }} />{showFund && <col style={{ width: W_F }} />}<col style={{ width: W_L }} /><col span={dayList.length} /></colgroup>
@@ -11287,38 +11247,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
             </tbody>
           </table>
         </RnpTableScroll>
-        {rowPopup && <RnpSettingsPopover id={rowPanelId} anchor={rowPopup.anchor} onClose={closeRowPopup}
-          title={rowPopup.view === "table" ? "Параметры таблицы" : rowPopup.view === "rows" ? "Настроить строки" : "Быстрые наборы"}>
-          {rowPopup.view === "table" ? <div className="mt-1 space-y-1 px-2 pb-1 text-xs">
-            <label className="flex min-h-8 items-center justify-between gap-3">
-              Период прогноза выкупа
-              <select value={redemptionWindow} onChange={event => setRedemptionWindow(Number(event.target.value))}
-                className="shrink-0 rounded-md border-0 bg-[#EDF0F4] px-2 py-1">
-                <option value={7}>7 дней</option><option value={28}>28 дней</option>
-              </select>
-            </label>
-            {marketplace !== "ym" && <label className="flex min-h-8 items-center justify-between gap-3">
-              Показывать колонку «Фонд маркетинга»
-              <input type="checkbox" checked={showFund} className="h-4 w-4 shrink-0 accent-[#1E2023]"
-                onChange={event => {
-                  const next = event.target.checked;
-                  setFundColumns(previous => ({ ...previous, [project]: next }));
-                  lsSet(project + ":rnp.showFund", next);
-                }} />
-            </label>}
-          </div> : <RnpRowPresets key={groupScope} {...presets} settings={rowSettings}
-            allRowsShown={allRowsShown} onApply={settings => {
-              applyRowPreset(settings);
-              rowPopup.anchor.focus({ preventScroll: true });
-            }} onShowAll={() => {
-              showAllRows();
-              rowPopup.anchor.focus({ preventScroll: true });
-            }} editing={rowPopup.view === "rows"}
-            onEdit={editing => setRowPopup({ ...rowPopup, view: editing ? "rows" : "presets" })}>
-            <RnpRowSettings groups={metricGroups} settings={rowSettings}
-              onChange={changeRowSettings} onChangeDefault={changeDefaultExpansion} />
-          </RnpRowPresets>}
-        </RnpSettingsPopover>}
+      )}
     </div>
     {!singleProduct && groupsOpen && <RnpProductGroups key={project} groups={groups} filters={groupFilters} selected={activeGroup.id} marketplace={marketplaceLabel} date={groupDateLabel} custom={customGroup} onSelect={chooseGroup} onClose={toggleGroups} onSave={saveGroup}/>}
     {abcMenuProduct && onSetAbc && <RnpProductAbcMenu anchor={abcMenu.anchor} category={abcCategory(abcSettings[rnpAbcKey(marketplace, abcMenuProduct.id)])}
