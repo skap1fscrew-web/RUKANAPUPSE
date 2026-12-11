@@ -1,6 +1,10 @@
 import {readFile} from 'node:fs/promises';
 import {moscowDay} from './stock-history.mjs';
 import {isFrozenDay,historyCutoff} from './history-policy.mjs';
+import {fetchOzonAccrualDay} from './logistics-history.mjs';
+
+// Для первого дня 14-дневного РНП нужны 28 предшествующих дней.
+const MELORI_HISTORY_DAYS = 28 + 13;
 export const shiftDay=(day,n)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
 export function redemptionForecast(finance,returns,skuMap,from,to,window=7,today=moscowDay()){
  const sales={},refusals={},unknown={},seenSales=new Set(),seenReturns=new Set();
@@ -57,29 +61,38 @@ export async function syncReturns(pool,project,{from='2026-10-04',to=moscowDay()
 export async function syncRedemptionFinance(pool,project,from,to,{fetcher=fetch}={}){
  const table=project==='droprise'?'droprise_settings':project==='melori'?'settings':null;if(!table)throw new Error('PROJECT');
  const cfg=(await pool.query(`select value from ${table} where key='ozCfg'`)).rows[0]?.value;if(!cfg?.clientId||!cfg?.apiKey)throw new Error('REDEMPTION_CREDENTIALS');
+ const logisticsDays = project === 'melori' ? new Set((await pool.query(`
+  select accrual_day::text as day from app_private.ozon_logistics_days
+  where project=$1 and accrual_day between $2 and $3 and accrual_day<$4
+    and payload->>'accountId'=$5 and payload->>'source'='/v1/finance/accrual/by-day'
+    and jsonb_typeof(payload->'accruals')='array'
+ `,[project,from,to,historyCutoff(),String(cfg.clientId)])).rows.map(row=>row.day)) : null;
  for(let day=from;day<=to;day=shiftDay(day,1)){
+  if(logisticsDays?.has(day))continue;
   if(isFrozenDay(day)&&(await pool.query('select 1 from app_private.ozon_redemption_finance_days where project=$1 and accrual_day=$2',[project,day])).rowCount)continue;
-  const accruals=[],seen=new Set();let cursor='';
-  for(let page=0;page<10000;page++){
-   const r=await fetcher('https://api-seller.ozon.ru/v1/finance/accrual/by-day',{method:'POST',headers:{'Client-Id':String(cfg.clientId),'Api-Key':cfg.apiKey,'Content-Type':'application/json'},body:JSON.stringify({date:day,last_id:cursor}),signal:AbortSignal.timeout(60000)});
-   if(!r.ok)throw new Error('REDEMPTION_FINANCE_HTTP_'+r.status);
-   const data=await r.json();if(!Array.isArray(data.accruals))throw new Error('REDEMPTION_FINANCE_RESPONSE');
-   accruals.push(...data.accruals);
-   if(!data.last_id)break;if(seen.has(data.last_id)||page===9999)throw new Error('REDEMPTION_FINANCE_CURSOR');cursor=data.last_id;seen.add(cursor);
-  }
+  const accruals=await fetchOzonAccrualDay(cfg,day,fetcher);
   await pool.query('insert into app_private.ozon_redemption_finance_days(project,accrual_day,payload) values($1,$2,$3) on conflict(project,accrual_day) do update set payload=excluded.payload,updated_at=now()',[project,day,JSON.stringify({accruals})]);
  }
 }
-export async function startRedemptionHistory(pool,{enabled=true,logger=console}={}){
+export async function startRedemptionHistory(pool,{enabled=true,logger=console,fetcher=fetch}={}){
  if(!enabled)return ()=>{};
  await pool.query(await readFile(new URL('./sql/007-redemption-history.sql',import.meta.url),'utf8'));
  let running=false;
  const tick=async()=>{
   if(running)return;running=true;
   try{
-   const recent=(await pool.query("select 1 from app_private.ozon_returns_history where project='droprise' and updated_at>now()-interval '2 hours'")).rowCount;
-   if(!recent){await syncRedemptionFinance(pool,'droprise',shiftDay(moscowDay(),-7),moscowDay());logger.info('returns_history_saved',await syncReturns(pool,'droprise'));}
-  }catch{logger.error('returns_history_failed');}finally{running=false;}
+   const today=moscowDay();
+   await Promise.all(['droprise','melori'].map(async project=>{
+    try {
+     const recent=(await pool.query("select 1 from app_private.ozon_returns_history where project=$1 and updated_at>now()-interval '2 hours'",[project])).rowCount;
+     if(recent)return;
+     const financeFrom=shiftDay(today,project==='melori'?-MELORI_HISTORY_DAYS:-7);
+     await syncRedemptionFinance(pool,project,financeFrom,today,{fetcher});
+     const returns=await syncReturns(pool,project,{fetcher,to:today,...(project==='melori'?{from:financeFrom}:{})});
+     logger.info('returns_history_saved',{project,...returns});
+    }catch{logger.error('returns_history_failed',{project});}
+   }));
+  }finally{running=false;}
  };
  void tick();const timer=setInterval(()=>void tick(),2*3600000);timer.unref();return ()=>clearInterval(timer);
 }
