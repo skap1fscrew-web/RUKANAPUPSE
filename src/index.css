@@ -338,9 +338,22 @@ body { margin: 0; }
   border-bottom:1px solid transparent;
 }
 .tasks-column {
+  --task-high: #ffe5ed;
+  --task-today: #ff6c36;
+  --task-overdue: #ff005a;
   --column-bg: #f6f7f9;
   --column-edge: transparent;
   --column-radius: 1rem;
+}
+/* Исходные цвета образцов в Display P3 без потери насыщенности при переводе в sRGB. */
+@media (color-gamut: p3) {
+  @supports (color: color(display-p3 1 0 0)) {
+    .tasks-column {
+      --task-high: color(display-p3 1 0.901961 0.929412);
+      --task-today: color(display-p3 1 0.466667 0.282353);
+      --task-overdue: color(display-p3 0.917647 0.164706 0.364706);
+    }
+  }
 }
 .tasks-column:not([data-group="priority"]) {
   --column-edge: #dce1e9;
