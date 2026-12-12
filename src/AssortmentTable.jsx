@@ -2607,9 +2607,9 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         {/* Шапка */}
         <div className="mb-3 flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-3">
-            {/* Убираем прозрачные поля PNG: видимый знак заполняет квадрат 42×42, равный высоте меню. */}
+            {/* Убираем прозрачные поля PNG: видимый знак заполняет квадрат 36×36, равный высоте меню. */}
             <span role="img" aria-label="AllPlugs" className="h-[36px] w-[36px] shrink-0 bg-[#1E2023]" style={{ maskImage: `url(${allplugsLogo})`, WebkitMaskImage: `url(${allplugsLogo})`, maskSize: "106.6225% 105.9603%", WebkitMaskSize: "106.6225% 105.9603%", maskPosition: "50% 44.4444%", WebkitMaskPosition: "50% 44.4444%", maskRepeat: "no-repeat", WebkitMaskRepeat: "no-repeat" }} />
-            <nav aria-label="Главное меню" className="relative inline-flex h-[42px] rounded-xl bg-white">
+            <nav aria-label="Главное меню" className="relative inline-flex h-[36px] rounded-xl bg-white">
               <MainNavTabs tabs={navShown} activeTab={activeTab} onSelect={setActiveTab} />
               {navRest.length > 0 && (
                 <div className="relative">
@@ -2644,27 +2644,27 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           })()}
           <div className="ml-auto flex items-center gap-2">
             {activeTab !== "base" && hasExpandable && products.length > 0 && (
-              <button onClick={allOpen ? collapseAll : expandAll} className="rounded-xl inline-flex items-center gap-1.5 border border-transparent bg-white h-[42px] px-3.5 text-sm font-medium text-neutral-700 hover:bg-neutral-50">
+              <button onClick={allOpen ? collapseAll : expandAll} className="rounded-xl inline-flex items-center gap-1.5 border border-transparent bg-white h-[36px] px-3.5 text-sm font-medium text-neutral-700 hover:bg-neutral-50">
                 {allOpen ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
                 {allOpen ? "Свернуть всё" : "Развернуть всё"}
               </button>
             )}
             {activeTab === "purchases" && (
-            <button onClick={exportCsv} title={activeTab === "purchases" ? "Выгрузка партии в Excel (с фото)" : "Экспорт CSV"} className="rounded-xl inline-flex items-center justify-center border border-transparent bg-white h-[42px] w-[42px] text-neutral-700 hover:bg-neutral-50">
+            <button onClick={exportCsv} title={activeTab === "purchases" ? "Выгрузка партии в Excel (с фото)" : "Экспорт CSV"} className="rounded-xl inline-flex items-center justify-center border border-transparent bg-white h-[36px] w-[36px] text-neutral-700 hover:bg-neutral-50">
               <Download size={16} />
             </button>
             )}
             {(activeTab === "tasks" || activeTab === "assortment" || activeTab === "duties") && (
-            <button onClick={() => openTrash(activeTab === "assortment" ? "products" : activeTab === "duties" ? "functions" : "jobs")} title="Корзина" className="relative rounded-xl inline-flex h-[42px] w-[42px] items-center justify-center border border-transparent bg-white text-neutral-700 hover:bg-neutral-50">
+            <button onClick={() => openTrash(activeTab === "assortment" ? "products" : activeTab === "duties" ? "functions" : "jobs")} title="Корзина" className="relative rounded-xl inline-flex h-[36px] w-[36px] items-center justify-center border border-transparent bg-white text-neutral-700 hover:bg-neutral-50">
               <Trash2 size={16} />
             </button>
             )}
-            <button onClick={() => { setSettingsTab("statuses"); setSettingsOpen(true); }} title="Настройки" className="rounded-xl inline-flex h-[42px] items-center gap-1.5 border-[0.5px] border-transparent bg-white px-3.5 text-sm font-semibold text-[#636877] hover:bg-neutral-50">
+            <button onClick={() => { setSettingsTab("statuses"); setSettingsOpen(true); }} title="Настройки" className="rounded-xl inline-flex h-[36px] items-center gap-1.5 border-[0.5px] border-transparent bg-white px-3.5 text-sm font-semibold text-[#636877] hover:bg-neutral-50">
               <Settings2 size={15} /> Настройки
             </button>
             <ProjectSwitch project={project} onChange={switchProject} disabled={switchingProject || !loaded} />
         <div className="relative">
-          <button onClick={() => setProfileMenuOpen((v) => !v)} className="inline-flex h-[42px] items-center gap-2 rounded-xl border-[0.5px] border-transparent bg-white pl-1.5 pr-3 hover:bg-neutral-50">
+          <button onClick={() => setProfileMenuOpen((v) => !v)} className="inline-flex h-[36px] items-center gap-2 rounded-xl border-[0.5px] border-transparent bg-white pl-1.5 pr-3 hover:bg-neutral-50">
             <PersonAvatar p={myProfile} size={28} />
             <span className="text-sm font-semibold text-[#636877]">{myProfile ? profileLabel(myProfile) : "Профиль"}</span>
             <ChevronDown size={13} className="text-neutral-400" />
