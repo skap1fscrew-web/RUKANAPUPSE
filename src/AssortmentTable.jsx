@@ -8665,7 +8665,7 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, selected
           <div {...dropHandlers(col)} className="tasks-column-header flex shrink-0 items-center gap-2">
             {canCollapse && <button type="button" aria-expanded={!collapsed} onClick={() => setColsCollapsed((o) => ({ ...o, [col.key]: !o[col.key] }))} title={collapsed ? "Раскрыть" : "Свернуть"} className="-ml-0.5 shrink-0 text-[#636877] transition hover:text-[#1E2023]"><ChevronRight size={15} className={"transition " + (collapsed ? "" : "rotate-90")} /></button>}
             <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: col.color }} />
-            <span id={columnId} className="truncate text-xs font-bold uppercase tracking-wide text-[#636877]">{col.name}</span>
+            <span id={columnId} className="truncate text-xs font-semibold uppercase tracking-wide text-[#636877]">{col.name}</span>
             <span className="rounded-full bg-[#E1E2E5] px-1.5 text-[11px] font-bold text-[#636877]">
               {kanbanCount(byCol[col.key], groupBy)}
             </span>
