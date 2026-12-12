@@ -38,7 +38,7 @@ import {
   Bot, SlidersHorizontal, UserCheck, Clock, Loader, CheckCircle2, Zap, GraduationCap, Hammer,
   Plus, Trash2, Archive, ImagePlus, Settings2, X, Check, Download,
   ChevronRight, ChevronDown, ChevronUp, Minus, ArrowRight, ArrowLeftRight, Copy, ExternalLink, Paperclip, Pencil,
-  PanelRightOpen, Target, Focus, Calculator, ChevronLeft, Flag, AlertTriangle, GitBranch, ArrowUpRight, ZoomIn, ZoomOut, Maximize2, Minimize2, Undo2, Redo2, Square, CalendarPlus, Wand2, ListChecks, LayoutTemplate, Repeat, Users, Star, Filter, GripVertical, Columns3, List as ListIcon, Calendar as CalendarIcon, GanttChart, ClipboardCheck, PackagePlus, Megaphone, ShoppingCart, Box, FileText, Eye, EyeOff, History, Search, CalendarCheck, Camera, LogOut, User,
+  PanelRightOpen, Target, Focus, Calculator, ChevronLeft, Flag, AlertTriangle, GitBranch, ArrowUpRight, ZoomIn, ZoomOut, Maximize2, Minimize2, Undo2, Redo2, Square, CalendarPlus, Wand2, ListChecks, LayoutTemplate, Repeat, Users, Star, Filter, GripVertical, Columns3, List as ListIcon, Calendar as CalendarIcon, GanttChart, ClipboardCheck, PackagePlus, Megaphone, ShoppingCart, Box, FileText, Eye, EyeOff, FileClock, Search, CalendarCheck, Camera, LogOut, User,
 } from "lucide-react";
 
 function AiMarker() {
@@ -9680,7 +9680,7 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
     return (
       <div className="flex-1 overflow-y-auto p-5">
         <div className="mb-1 text-lg font-bold leading-snug text-neutral-900">{stripProdSuffix(j.title, ((products || []).find((p) => p.id === j.productId) || {}).name) || "Без названия"}</div>
-        <div className="mb-4 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-neutral-400"><History size={12} /> История</div>
+        <div className="mb-4 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-neutral-400"><FileClock size={12} /> История</div>
         {!items.length ? (
           <div className="py-10 text-center text-sm text-neutral-400">Событий пока нет</div>
         ) : groups.map((g) => (
@@ -9719,7 +9719,7 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
           })()}
           <div className="job-editor-tools ml-auto flex items-center">
             {curType !== "op" && <>
-              <button type="button" onClick={() => setShowLog((v) => !v)} title={showLog ? "К деталям" : "История"} aria-pressed={showLog}><History size={17} /></button>
+              <button type="button" onClick={() => setShowLog((v) => !v)} title={showLog ? "К деталям" : "История"} aria-pressed={showLog}><FileClock size={17} /></button>
               <span className="mx-1.5 h-4 w-px bg-[#E0E3EA]" />
             </>}
             {onPin && (
