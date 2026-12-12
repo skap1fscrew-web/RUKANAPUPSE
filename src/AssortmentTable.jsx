@@ -10483,7 +10483,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const chip = "rounded-full border px-2.5 py-1 text-[11.5px] font-bold transition ";
   return (
     <div className={"rnp-groups-layout" + (!singleProduct && groupsOpen ? " rnp-groups-open" : "")}>
-    <div aria-label="Рабочая таблица РНП" className={"min-w-0 rounded-2xl border bg-white text-[#1E2023] " + (singleProduct ? "rnp-card-table border-neutral-200" : "rnp-overview-table border-transparent overflow-hidden")}
+    <div aria-label="Рабочая таблица РНП" className={"min-w-0 rounded-2xl border bg-white text-[#1E2023] " + (singleProduct ? "rnp-card-table border-neutral-200" : "rnp-overview-table border-l-0 border-transparent overflow-hidden")}
       onKeyDown={onClose ? (event) => {
         if (event.key === "Escape") {
           event.stopPropagation();
