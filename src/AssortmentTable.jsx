@@ -10637,8 +10637,8 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
             <colgroup><col style={{ width: W_P }} />{showFund && <col style={{ width: W_F }} />}<col style={{ width: W_L }} /><col span={dayList.length} /></colgroup>
             <thead>
               <tr>
-                {[["ТОВАР", 0, W_P], ...(showFund ? [["ФОНД", W_P, W_F]] : []), ["МЕТРИКИ", metricsLeft, W_L]].map(([label, left, width]) => <th key={label} style={{ ...stk(left, width, "#F6F7F9", 5), top: 0, textAlign: "left", height: HEADER_H, padding: "4px 10px", color: "#646C7C", fontSize: 12, fontWeight: 600, borderBottom: "1px solid #CBCFD8" }}>{label}</th>)}
-                {dayList.map((d) => { const dt = new Date(d.key + "T00:00:00"); const tdy = d.key === todayISO; return <th key={d.key} style={{ position: "sticky", top: 0, zIndex: 4, background: tdy ? "#1E2023" : "#F6F7F9", height: HEADER_H, padding: "3px 0", borderLeft: tdy ? "1px solid #1E2023" : undefined, borderRight: tdy ? "1px solid #1E2023" : undefined, textAlign: "center", borderBottom: "1px solid #CBCFD8", color: tdy ? "#CBCFD8" : "#959DAD", fontWeight: 600 }}><div style={{ fontSize: 12, fontWeight: 800, color: tdy ? "#fff" : "#1E2023" }}>{dt.getDate()}</div><div style={{ fontSize: 11 }}>{dow[dt.getDay()]}</div></th>; })}
+                {[["ТОВАР", 0, W_P], ...(showFund ? [["ФОНД", W_P, W_F]] : []), ["МЕТРИКИ", metricsLeft, W_L]].map(([label, left, width]) => <th key={label} style={{ ...stk(left, width, "var(--rnp-header-bg)", 5), top: 0, textAlign: "left", height: HEADER_H, padding: "4px 10px", color: "#646C7C", fontSize: 12, fontWeight: 600, borderBottom: "1px solid #CBCFD8" }}>{label}</th>)}
+                {dayList.map((d) => { const dt = new Date(d.key + "T00:00:00"); const tdy = d.key === todayISO; return <th key={d.key} style={{ position: "sticky", top: 0, zIndex: 4, background: tdy ? "#1E2023" : "var(--rnp-header-bg)", height: HEADER_H, padding: "3px 0", borderLeft: tdy ? "1px solid #1E2023" : undefined, borderRight: tdy ? "1px solid #1E2023" : undefined, textAlign: "center", borderBottom: "1px solid #CBCFD8", color: tdy ? "#CBCFD8" : "#959DAD", fontWeight: 600 }}><div style={{ fontSize: 12, fontWeight: 800, color: tdy ? "#fff" : "#1E2023" }}>{dt.getDate()}</div><div style={{ fontSize: 11 }}>{dow[dt.getDay()]}</div></th>; })}
               </tr>
             </thead>
             <tbody>
@@ -10652,7 +10652,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                 const balanceColor = fund?.allocated > 0 && !fund.upcoming ? (pct < 70 ? "#007B55" : bar) : "#636877";
                 const metricRows = productMetricRows(p.id);
                 const trs = metricRows.length ? metricRows : [{task:null}];
-                return trs.map(({task:t, detail, toggle, expanded}, ti) => (
+                const rows = trs.map(({task:t, detail, toggle, expanded}, ti) => (
                   <tr key={p.id + ":" + (t ? t.id : "none")} ref={node => {
                     if (!node || !["orders", "orderSum", "internal", "drr", "priceDisc", "adViews"].includes(t?.id)) return;
                     const isAdvertising = ["internal", "drr", "adViews"].includes(t.id);
@@ -10949,6 +10949,12 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                     }) : <td colSpan={dayList.length} style={{ borderBottom: "1px solid #E0E3EA", color: "#a3a3a3", padding: "0 12px" }}>Включите строки в настройках РНП</td>}
                   </tr>
                 ));
+                if (index > 0) rows.unshift(
+                  <tr key={p.id + ":separator"} aria-hidden="true" className="rnp-product-gap">
+                    <td colSpan={dayList.length + (showFund ? 3 : 2)} />
+                  </tr>
+                );
+                return rows;
               })}
               {hasMoreProducts && <tr aria-hidden="true"><td colSpan={dayList.length + (showFund ? 3 : 2)} ref={loadMoreProductsRef} style={{height: 1, padding: 0}} /></tr>}
             </tbody>

@@ -160,14 +160,20 @@ body { margin: 0; }
   color: #3F3159 !important;
 }
 
-.allplugs-rnp-table tbody tr.rnp-product-end > td,
-.allplugs-rnp-table tbody td[rowspan] {
-  border-bottom-width: 2px !important;
+.allplugs-rnp-table {
+  --rnp-header-bg: #F6F7F9;
 }
 
 .allplugs-rnp-table tbody tr.rnp-product-end:not(:last-child) > td,
 .allplugs-rnp-table tbody td.rnp-product-divider {
-  border-bottom-color: #929EAF !important;
+  border-bottom-width: 0 !important;
+}
+
+.allplugs-rnp-table tbody tr.rnp-product-gap > td {
+  height: 6px;
+  padding: 0;
+  border: 0;
+  background: var(--rnp-header-bg) !important;
 }
 
 /* Разделитель перед первой датой уже есть у закреплённой колонки метрик. */
