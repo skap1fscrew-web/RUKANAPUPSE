@@ -170,8 +170,9 @@ body { margin: 0; }
   border-bottom-color: #929EAF !important;
 }
 
-.allplugs-rnp-table tbody tr.rnp-metric-group-start > td:not([rowspan]) {
-  border-top: 1px solid #CBCFD8;
+/* Разделитель перед первой датой уже есть у закреплённой колонки метрик. */
+.allplugs-rnp-table tbody .rnp-metric-label + td {
+  border-left-width: 0 !important;
 }
 
 .allplugs-rnp-table tbody td.rnp-discount-heat {

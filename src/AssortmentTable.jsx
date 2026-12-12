@@ -10393,7 +10393,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
         setMetricExpansion(previous => ({...previous,[key]:{...previous[key],[productId]:!expanded}}));
       } : undefined;
       return [
-        { task: first, groupStart: true, toggle, expanded },
+        { task: first, toggle, expanded },
         ...(expanded ? details.map(task => ({task, detail:true})) : []),
       ];
     });
@@ -10639,7 +10639,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                 const balanceColor = fund?.allocated > 0 && !fund.upcoming ? (pct < 70 ? "#007B55" : bar) : "#636877";
                 const metricRows = productMetricRows(p.id);
                 const trs = metricRows.length ? metricRows : [{task:null}];
-                return trs.map(({task:t, groupStart, detail, toggle, expanded}, ti) => (
+                return trs.map(({task:t, detail, toggle, expanded}, ti) => (
                   <tr key={p.id + ":" + (t ? t.id : "none")} ref={node => {
                     if (!node || !["orders", "orderSum", "internal", "drr", "priceDisc", "adViews"].includes(t?.id)) return;
                     const isAdvertising = ["internal", "drr", "adViews"].includes(t.id);
@@ -10651,7 +10651,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                       cell.classList.add(isDiscount ? "rnp-discount-heat" : isAdvertising ? "rnp-ad-heat" : "rnp-order-heat");
                       cell.style.setProperty("--order-heat", `rgba(${isDiscount ? "255, 171, 148" : isAdvertising ? "176, 144, 239" : "92, 247, 178"}, ${max > 0 ? counts[index] / max : 0})`);
                     });
-                  }} className={(ti === trs.length - 1 ? "rnp-product-end " : "") + (ti > 0 && groupStart ? "rnp-metric-group-start " : "") + (focusId && focusId !== p.id && list.some((x) => x.id === focusId) ? "rnp-dim" : "")}>
+                  }} className={(ti === trs.length - 1 ? "rnp-product-end " : "") + (focusId && focusId !== p.id && list.some((x) => x.id === focusId) ? "rnp-dim" : "")}>
                     {ti === 0 && (
                       <>
                         <td rowSpan={trs.length} className={dividerClass} style={{ ...stk(0, W_P, "#fff", 2), borderBottom: "1px solid #E0E3EA", borderRight: "1px solid #E0E3EA", verticalAlign: "middle", padding: 0 }}>
@@ -10694,7 +10694,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                         </td>
                       </>
                     )}
-                    <td title={t?.id === "logistics" ? (() => { if (marketplace === "ozon") {
+                    <td className="rnp-metric-label" title={t?.id === "logistics" ? (() => { if (marketplace === "ozon") {
                       const entries = stockHistory.scope === stockScope ? dayList.map(d => stockHistory.logisticsDays?.[d.key]?.items?.[p.code]).filter(entry => entry?.netSoldUnits != null) : [];
                       const soldUnits = entries.reduce((sum, entry) => sum + entry.netSoldUnits, 0);
                       const expenseCents = entries.reduce((sum, entry) => sum + entry.expenseCents, 0);
