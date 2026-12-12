@@ -8574,8 +8574,8 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, selected
     ];
   } else {
     columns = [
-      { key: "high", name: "Высокий", color: PRIORITIES.high.color, match: (j) => j.priority === "high", preset: { priority: "high" } },
-      { key: "med", name: "Средний", color: PRIORITIES.med.color, match: (j) => j.priority === "med", preset: { priority: "med" } },
+      { key: "high", name: "Высокий", color: "var(--task-overdue)", match: (j) => j.priority === "high", preset: { priority: "high" } },
+      { key: "med", name: "Средний", color: "var(--task-today)", match: (j) => j.priority === "med", preset: { priority: "med" } },
       { key: "low", name: "Низкий", color: PRIORITIES.low.color, match: (j) => j.priority === "low", preset: { priority: "low" } },
     ];
   }
