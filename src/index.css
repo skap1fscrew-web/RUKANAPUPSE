@@ -337,6 +337,20 @@ body { margin: 0; }
 .tasks-toolbar {
   border-bottom:1px solid transparent;
 }
+.tasks-toolbar-separated {
+  position: relative;
+  margin-left: calc(.5rem + 1px);
+}
+.tasks-toolbar-separated::before {
+  content: "";
+  position: absolute;
+  left: calc(-.5rem - 1px);
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1px;
+  height: 20px;
+  background: #E2E5EB;
+}
 .tasks-column {
   --task-high: #ffe5ed;
   --task-today: #ff6c36;

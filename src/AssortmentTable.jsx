@@ -7793,18 +7793,18 @@ function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, tas
     <div className="flex flex-col rounded-2xl border-[0.5px] border-transparent bg-white" style={{ maxHeight: `calc(${zvh(100)} - 128px)` }}>
       <div className="tasks-toolbar flex shrink-0 flex-wrap items-center gap-2 px-4 py-3 text-xs">
         <h2 className="mr-4 text-sm font-semibold text-[#1E2023]">ЗАДАЧИ</h2>
-        <div className="inline-flex items-center gap-0.5" role="group" aria-label="Тип задач">
+        <div className="inline-flex items-center gap-0.5 rounded-[9px] bg-[#F6F7F9]" role="group" aria-label="Тип задач">
           {TASK_TYPE_META.map(({ key, label, toolbarLabel, Icon }) => (
             <TaskToolbarButton key={key} icon={Icon} title={label} label={toolbarLabel}
               active={!focusMode && fltType === key} onClick={() => { setFocusMode(false); setFltType(key); }} />
           ))}
         </div>
-        {!focusMode && <div className="inline-flex items-center gap-0.5 border-l border-[#E2E5EB] pl-2" role="group" aria-label="Вид задач">
+        {!focusMode && <div className="tasks-toolbar-separated inline-flex items-center gap-0.5 rounded-[9px] bg-[#F6F7F9]" role="group" aria-label="Вид задач">
           {viewOptions.map(([id, Icon, title]) => (
             <TaskToolbarButton key={id} icon={Icon} label={title} active={view === id} onClick={() => setView(id)} />
           ))}
         </div>}
-        <div className="inline-flex items-center gap-0.5 border-l border-[#E2E5EB] pl-2" role="group" aria-label="Фокус и итоги">
+        <div className="tasks-toolbar-separated inline-flex items-center gap-0.5" role="group" aria-label="Фокус и итоги">
           <TaskToolbarButton icon={Target} label="Фокус" title="Фокус — повестка на сегодня"
             active={focusMode} onClick={() => setFocusMode(value => !value)} />
           <TaskToolbarButton icon={ClipboardCheck} label="Итоги" title="Итоги — отчёт по выполненным задачам"
