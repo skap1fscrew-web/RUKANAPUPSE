@@ -389,7 +389,7 @@ body { margin: 0; }
   height: 20px;
   background: #E2E5EB;
 }
-.tasks-column, .job-editor-window {
+.tasks-column, .job-editor-window, .task-filter-panel {
   --task-high: #ffe5ed;
   --task-today: #ff6c36;
   --task-overdue: #ff005a;
@@ -402,7 +402,7 @@ body { margin: 0; }
 /* Исходные цвета образцов в Display P3 без потери насыщенности при переводе в sRGB. */
 @media (color-gamut: p3) {
   @supports (color: color(display-p3 1 0 0)) {
-    .tasks-column, .job-editor-window {
+    .tasks-column, .job-editor-window, .task-filter-panel {
       --task-high: color(display-p3 1 0.901961 0.929412);
       --task-today: color(display-p3 1 0.466667 0.282353);
       --task-overdue: color(display-p3 0.917647 0.164706 0.364706);
@@ -482,4 +482,35 @@ body { margin: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .task-search-field { animation: task-search-in 160ms ease-out; }
   @keyframes task-search-in { from { width: 72px; } }
+}
+
+.task-filter-panel {
+  max-height: min(72dvh, 550px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 8px 32px rgb(30 32 35 / 13%), 0 2px 6px rgb(30 32 35 / 5%);
+}
+.task-filter-panel .job-editor-segments {
+  background: #F6F7F9;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.task-filter-panel .job-editor-segments > button[aria-pressed="true"] { padding-inline: 8px; }
+.task-filter-people button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  border-radius: 10px;
+  background: #F6F7F9;
+  padding: 5px 9px 5px 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #636877;
+  overflow-wrap: anywhere;
+}
+.task-filter-people button:hover { background: #E0E3EA; }
+.task-filter-people button[aria-pressed="true"] { background: #1E2023; color: white; }
+@media (max-width: 520px) {
+  .task-filter-panel { position: fixed; inset: auto 12px 12px; width: auto; }
 }

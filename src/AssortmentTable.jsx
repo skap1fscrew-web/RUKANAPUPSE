@@ -7729,6 +7729,23 @@ function TaskToolbarButton({ icon: Icon, label, title = label, active, onClick, 
   );
 }
 
+const toggleTaskFilter = (arr, v) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
+
+function TaskFilterRow({ label, value, options, onChange }) {
+  return (
+    <div role="group" aria-label={label}>
+      <div className="mb-1.5 text-xs font-semibold uppercase text-[#636877]">{label}</div>
+      <div className="job-editor-segments">
+        <button type="button" aria-pressed={!value.length} onClick={() => onChange([])}>Все</button>
+        {options.map(({ key, ...option }) => (
+          <JobEditorChoice key={key} {...option} active={value.includes(key)}
+            onClick={() => onChange(toggleTaskFilter(value, key))} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, taskTags = [], people = [], myId = null, onUpdateJob, products, batches = [], opTypes, opDone, onToggleDone, onEditOp, onAddJob, onOpen, onOpenBatch }) {
   const now = new Date();
   const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() });
@@ -7745,7 +7762,6 @@ function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, tas
   const [fltAssignee, setFltAssignee] = useState([]); // исполнители (мультивыбор), "__none" — не назначен
   const mineInitRef = useRef(false);
   useEffect(() => { if (myId && !mineInitRef.current) { mineInitRef.current = true; setFltAssignee([myId]); } }, [myId]); // по умолчанию — «Свои»
-  const togV = (arr, v) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
   const iAmOnly = !!myId && fltAssignee.length === 1 && fltAssignee[0] === myId;
   const resetFilters = () => { setFltPrio([]); setFltMark([]); setFltStatus([]); setFltAssignee([]); };
   const [fltType, setFltType] = useState("project"); // тип задачи всегда выбран (у каждого — свой набор видов); по умолчанию проектные
@@ -7853,37 +7869,31 @@ function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, tas
           {(isBoard || view === "gantt" || view === "today") && (
             <div className="relative">
               <button onClick={() => setFltOpen(fltOpen === "filter" ? null : "filter")} title="Фильтр" aria-expanded={fltOpen === "filter"} className="task-action-icon relative" data-active={!!activeFilters}><Filter size={16} />{activeFilters > 0 && <span className="absolute -right-0.5 -top-0.5 inline-flex h-[14px] min-w-[14px] items-center justify-center rounded-full bg-neutral-900 px-1 text-[9px] font-bold text-white">{activeFilters}</span>}</button>
-              {fltOpen === "filter" && (<><div className="fixed inset-0 z-10" onClick={() => setFltOpen(null)} /><div className="absolute right-0 z-20 mt-1 w-[340px] rounded-2xl border border-neutral-200 bg-white p-3.5 shadow-xl">
-                <div className="mb-2.5 flex items-center"><b className="text-[14px] text-neutral-900">Фильтры</b>{activeFilters > 0 && <button onClick={resetFilters} className="ml-auto text-[12px] font-bold text-blue-600 hover:underline">Сбросить всё</button>}</div>
-                <div className="mb-3">
-                  <div className="mb-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-neutral-400">Статус</div>
-                  <div className="flex gap-0.5 rounded-[10px] bg-neutral-100 p-[3px]">
-                    <button onClick={() => setFltStatus([])} className={"flex-1 whitespace-nowrap rounded-lg px-1.5 py-1 text-[12.5px] font-bold transition " + (fltStatus.length === 0 ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-800")}>Все</button>
-                    {[["wait", "Ожидает"], ["progress", "В процессе"], ["done", "Готово"]].map(([k, lbl]) => <button key={k} onClick={() => setFltStatus(togV(fltStatus, k))} className={"flex-1 whitespace-nowrap rounded-lg px-1.5 py-1 text-[12.5px] font-bold transition " + (fltStatus.includes(k) ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-800")}>{lbl}</button>)}
+              {fltOpen === "filter" && (<><div className="fixed inset-0 z-10" onClick={() => setFltOpen(null)} /><div className="task-filter-panel absolute right-0 z-20 mt-1 flex w-[340px] flex-col gap-4 rounded-2xl bg-white p-4 shadow-xl" role="dialog" aria-label="Фильтры">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-[#1E2023]">Фильтры</h3>
+                  {activeFilters > 0 && <button onClick={resetFilters} className="text-xs font-semibold text-[#636877] hover:text-[#1E2023] hover:underline">Сбросить всё</button>}
+                </div>
+                <TaskFilterRow label="Статус" value={fltStatus} onChange={setFltStatus}
+                  options={STAGE_ORDER.map(key => ({ key, label: STAGES[key].label, Icon: EDITOR_STAGES[key] }))} />
+                <TaskFilterRow label="Приоритет" value={fltPrio} onChange={setFltPrio}
+                  options={Object.keys(PRIORITIES).map(key => ({ key, label: PRIORITIES[key].label, color: EDITOR_PRIORITY_COLORS[key] }))} />
+                <div role="group" aria-label="Исполнитель">
+                  <div className="mb-1.5 text-xs font-semibold uppercase text-[#636877]">Исполнитель</div>
+                  <div className="task-filter-people flex flex-wrap gap-1.5">
+                    {(people || []).length === 0 && <span className="text-xs text-[#636877]">Исполнителей нет</span>}
+                    {(people || []).map(pr => (
+                      <button key={pr.id} aria-pressed={fltAssignee.includes(pr.id)} onClick={() => setFltAssignee(toggleTaskFilter(fltAssignee, pr.id))}>
+                        <PersonAvatar p={pr} size={22} />{profileLabel(pr)}
+                      </button>
+                    ))}
+                    {(people || []).length > 0 && <button aria-pressed={fltAssignee.includes("__none")} onClick={() => setFltAssignee(toggleTaskFilter(fltAssignee, "__none"))}>
+                      <span className="inline-flex h-[22px] w-[22px] items-center justify-center"><User size={15} /></span>Никто
+                    </button>}
                   </div>
                 </div>
-                <div className="mb-3">
-                  <div className="mb-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-neutral-400">Приоритет</div>
-                  <div className="flex gap-0.5 rounded-[10px] bg-neutral-100 p-[3px]">
-                    <button onClick={() => setFltPrio([])} className={"flex-1 whitespace-nowrap rounded-lg px-1.5 py-1 text-[12.5px] font-bold transition " + (fltPrio.length === 0 ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-800")}>Все</button>
-                    {Object.keys(PRIORITIES).map((k) => <button key={k} onClick={() => setFltPrio(togV(fltPrio, k))} className={"flex-1 whitespace-nowrap rounded-lg px-1.5 py-1 text-[12.5px] font-bold transition " + (fltPrio.includes(k) ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-800")}>{PRIORITIES[k].label}</button>)}
-                  </div>
-                </div>
-                <div className="mb-3">
-                  <div className="mb-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-neutral-400">Исполнитель</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(people || []).length === 0 && <span className="text-[11px] text-neutral-400">Исполнителей нет</span>}
-                    {(people || []).map((pr) => { const on = fltAssignee.includes(pr.id); return <button key={pr.id} onClick={() => setFltAssignee(togV(fltAssignee, pr.id))} title={profileLabel(pr)} className={"flex w-[58px] flex-col items-center gap-1 rounded-xl border-[1.5px] py-1.5 text-[11px] font-bold transition " + (on ? "border-neutral-900 text-neutral-900" : "border-transparent text-neutral-500 hover:bg-neutral-50")}><PersonAvatar p={pr} size={30} /><span className="max-w-full truncate px-0.5">{profileLabel(pr)}</span></button>; })}
-                    {(people || []).length > 0 && <button onClick={() => setFltAssignee(togV(fltAssignee, "__none"))} className={"flex w-[58px] flex-col items-center gap-1 rounded-xl border-[1.5px] py-1.5 text-[11px] font-bold transition " + (fltAssignee.includes("__none") ? "border-neutral-900 text-neutral-900" : "border-transparent text-neutral-500 hover:bg-neutral-50")}><span className="flex h-[30px] w-[30px] items-center justify-center rounded-full bg-neutral-200 text-neutral-400"><User size={15} /></span>Никто</button>}
-                  </div>
-                </div>
-                <div>
-                  <div className="mb-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-neutral-400">Метка</div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {JOB_MARKS.map(([id, ic]) => <button key={id} onClick={() => setFltMark(togV(fltMark, id))} className={"rounded-full border px-2.5 py-1 text-[14px] leading-none transition " + (fltMark.includes(id) ? "border-neutral-900 bg-white" : "border-neutral-200 bg-white hover:bg-neutral-50")}>{ic}</button>)}
-                    <button onClick={() => setFltMark(togV(fltMark, "__none"))} className={"rounded-full border px-3 py-1 text-[12.5px] font-semibold transition " + (fltMark.includes("__none") ? "border-neutral-900 text-neutral-900" : "border-neutral-200 text-neutral-500 hover:bg-neutral-50")}>Без метки</button>
-                  </div>
-                </div>
+                <TaskFilterRow label="Метка" value={fltMark} onChange={setFltMark}
+                  options={EDITOR_MARKS.map(mark => mark.key ? mark : { ...mark, key: "__none", label: "Без метки" })} />
               </div></>)}
             </div>
           )}
