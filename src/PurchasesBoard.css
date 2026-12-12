@@ -4,14 +4,10 @@
   --purchase-hint: #747d90;
   --purchase-line: #e1e3e9;
   --purchase-border: #c7ced9;
-  --purchase-fill: #eef0f4;
   --purchase-heading-fill: #f6f7f9;
   --purchase-green: #007f66;
   --purchase-text-size: 13px;
-}
-
-.purchase-surface {
-  border-color: var(--purchase-border);
+  --purchase-batch-height: 28.8px;
 }
 
 .purchase-batch-tab {
@@ -40,6 +36,25 @@
   min-height: 34px;
 }
 
+.purchase-batch-toolbar .purchase-batch-control {
+  height: var(--purchase-batch-height);
+  min-height: var(--purchase-batch-height);
+  font-size: 12px;
+}
+
+.purchase-stage > span {
+  overflow-wrap: anywhere;
+}
+
+.purchase-board .purchase-icon-action[aria-expanded="true"] {
+  color: #fff;
+  background-color: var(--purchase-ink);
+}
+
+.purchase-icon-action[aria-expanded="true"] .purchase-task-count {
+  outline: 1px solid #fff;
+}
+
 .purchase-label {
   color: var(--purchase-muted);
   font-size: 11px;
@@ -53,7 +68,7 @@
   min-height: 42px;
   padding: 4px 10px;
   border-radius: 9px;
-  background-color: var(--purchase-fill);
+  background-color: var(--purchase-heading-fill);
   color: var(--purchase-ink);
 }
 
@@ -106,8 +121,17 @@
 
 .purchase-field {
   min-height: 28px;
-  border-color: var(--purchase-border);
+  border-color: transparent;
   border-radius: 7px;
+  background-color: var(--purchase-heading-fill);
+}
+
+.purchase-field:is(:focus-within, :hover) {
+  border-color: var(--purchase-border);
+}
+
+.purchase-field[aria-expanded="true"] {
+  background-color: #eef0f4;
 }
 
 .purchase-field input {
@@ -127,6 +151,29 @@
 
 .purchase-lines input[type="checkbox"] {
   accent-color: var(--purchase-green);
+}
+
+.purchase-flag-check {
+  display: none;
+}
+
+@media (forced-colors: none) {
+  .purchase-flag input[type="checkbox"] {
+    appearance: none;
+    border: 1px solid var(--purchase-border);
+    border-radius: 4px;
+    background-color: #fff;
+  }
+
+  .purchase-flag input:checked {
+    border-color: transparent;
+    background-color: #e8f6f0;
+  }
+
+  .purchase-flag input:checked + .purchase-flag-check {
+    display: block;
+    color: var(--purchase-green);
+  }
 }
 
 .purchase-line-flag-label,
@@ -214,5 +261,20 @@
     display: flex;
     flex-wrap: wrap;
     gap: 12px;
+  }
+}
+
+@media (max-width: 560px) {
+  .purchase-toolbar-actions {
+    width: 100%;
+  }
+
+  .purchase-toolbar-actions .purchase-action-anchor {
+    position: static;
+  }
+
+  .purchase-toolbar-actions .purchase-action-popover {
+    top: 100%;
+    max-width: 100%;
   }
 }

@@ -4223,6 +4223,12 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
   const curStage = curIdx >= 0 ? cycSt[curIdx] : null;
   const cycDates = cycStarted ? cycleStageDates(cyc.startDate, cycSt) : {};
   const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const currentStageEnd = curStage ? cycDates[curStage.id]?.endISO : null;
+  const currentStageLate = !!(currentStageEnd && currentStageEnd < todayISO());
+  const stageTooltip = !cycStarted ? "Запустить производственный цикл"
+    : !curStage ? "Все этапы цикла пройдены"
+    : currentStageEnd ? `Текущий этап цикла · до ${currentStageEnd.slice(8, 10)}.${currentStageEnd.slice(5, 7)}${currentStageLate ? " (просрочено)" : ""}`
+    : "Текущий этап цикла";
   const buildCycleStages = (cy, old = []) => (cy ? cy.stages : (cycleStages || []).map((x) => ({ id: x.id, days: x.days }))).map((x) => { const L = (cycleStages || []).find((y) => y.id === x.id); if (!L) return null; const o = old.find((z) => z.id === x.id); return { id: L.id, name: L.name, days: Math.max(0, parseInt(x.days) || 0), done: !!(o && o.done), ...(o && o.actualDate ? { actualDate: o.actualDate } : {}) }; }).filter(Boolean);
   const pickedCycle = (cycles || []).find((c) => c.id === cycPick) || (cycles || [])[0] || null;
   const startCycle = () => { patchBatch({ cycle: { started: true, startDate: todayISO(), fired: {}, cycleId: pickedCycle ? pickedCycle.id : null, stages: buildCycleStages(pickedCycle) } }); setCycOpen(true); };
@@ -4303,7 +4309,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
   const shortName = (n) => { const t = String(n || ""); return t.length > 15 ? t.slice(0, 15).trimEnd() + "…" : t; };
   const batchActionClass = "inline-flex h-5 w-5 items-center justify-center rounded text-white/70 hover:bg-white/10 hover:text-white";
   const batchToolbar = (
-    <div className="flex items-start gap-2">
+    <div className="purchase-batch-toolbar flex items-start gap-2">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
         {tabList.map((b, bi) => {
           const selected = b.id === active?.id;
@@ -4312,18 +4318,18 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
           const title = b.name || "Без названия";
           return (
             <Fragment key={b.id}>
-              {bi === activeBatches.length && activeBatches.length > 0 && <span className="mx-1 h-6 w-px self-center bg-neutral-200" />}
+              {bi === activeBatches.length && activeBatches.length > 0 && <span aria-hidden="true" className="mx-1 h-4 w-px self-center bg-neutral-200" />}
               {editingId === b.id ? (
                 <input aria-label="Название партии" autoFocus defaultValue={b.name}
                   onBlur={(e) => { renameBatch(b.id, e.target.value); setEditingId(null); }}
                   onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); else if (e.key === "Escape") setEditingId(null); }}
-                  className="w-40 max-w-full rounded-lg border border-neutral-300 px-3 py-1.5 text-sm font-semibold text-neutral-800 focus:outline-none" />
+                  className="purchase-batch-control w-40 max-w-full rounded-lg border border-neutral-300 px-3 text-xs font-semibold text-neutral-800 focus:outline-none" />
               ) : (
                 <div className={"purchase-batch-tab inline-flex max-w-full items-center rounded-lg " + (selected ? "purchase-batch-tab-selected" : running ? "purchase-batch-tab-running" : "")}>
                   <button type="button" onClick={() => setActiveId(b.id)} onDoubleClick={() => setEditingId(b.id)}
                     aria-label={title} aria-pressed={selected}
                     title={title + (running ? (late ? " · этап просрочен" : " · активная партия") : "")}
-                    className={"purchase-control inline-flex min-w-0 items-center gap-1.5 rounded-lg py-1.5 pl-3 " + (selected ? "pr-1" : "pr-3")}>
+                    className={"purchase-control purchase-batch-control inline-flex min-w-0 items-center gap-1.5 rounded-lg pl-3 " + (selected ? "pr-1" : "pr-3")}>
                     {running && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: late ? "#ef4444" : "#f59e0b" }} />}
                     <span className="truncate">{shortName(b.name) || "Без названия"}</span>
                   </button>
@@ -4345,9 +4351,9 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
             </Fragment>
           );
         })}
-        <button type="button" onClick={addBatch} className="purchase-control purchase-surface inline-flex items-center gap-1 rounded-lg border border-dashed px-3 py-1.5 text-[#646C7C] hover:text-[#1E2023]"><Plus size={14} /> Партия</button>
+        <button type="button" onClick={addBatch} className="purchase-control purchase-batch-control inline-flex items-center gap-1 rounded-lg px-3 text-[#646C7C] hover:text-[#1E2023]"><Plus size={14} aria-hidden="true" /> Партия</button>
       </div>
-      <button type="button" onClick={onOpenArchive} className="purchase-control purchase-surface inline-flex shrink-0 items-center gap-1.5 rounded-lg border bg-white px-3 py-1.5 text-[#1E2023] hover:bg-[#F6F7F9]">
+      <button type="button" onClick={onOpenArchive} className="purchase-control purchase-batch-control inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 text-[#646C7C] hover:text-[#1E2023]">
         <Archive size={14} aria-hidden="true" /> Архив
         {archiveCount > 0 && <span className="rounded-full bg-neutral-100 px-1.5 text-xs text-neutral-500">{archiveCount}</span>}
       </button>
@@ -4398,29 +4404,38 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
     <div className="purchase-board flex flex-col gap-3">
       {batchToolbar}
 
-      <div className="purchase-surface rounded-xl border bg-white">
+      <div className="purchase-panel rounded-2xl bg-white">
         <div className="flex flex-wrap items-center gap-3 px-4 py-3">
-          {(() => { const curEnd = curStage && cycDates[curStage.id] ? cycDates[curStage.id].endISO : null; const late = !!(curEnd && curEnd < todayISO()); return (
-          <button onClick={() => setCycOpen((o) => !o)} title={!cycStarted ? "Запустить производственный цикл" : curStage ? "Текущий этап цикла" + (curEnd ? " · до " + curEnd.slice(8, 10) + "." + curEnd.slice(5, 7) + (late ? " (просрочено)" : "") : "") : "Все этапы цикла пройдены"} className="purchase-control purchase-surface inline-flex min-w-[136px] max-w-full flex-col gap-1 rounded-lg border bg-white px-3 py-1.5 text-left transition hover:bg-[#F6F7F9]">
-            <span className={"flex items-center gap-2 " + (!cycStarted ? "text-[#646C7C]" : "text-[#1E2023]")}>
-              {!cycStarted ? "Запустить цикл" : curStage ? curStage.name : "Готово"}
-              <span className="ml-auto text-[10.5px] font-bold" style={{ color: late ? "#dc2626" : "#a3a3a3" }}>
-                {!cycStarted ? "" : curStage ? (late ? "просрочен на " + Math.max(1, Math.round((new Date(todayISO()) - new Date(curEnd)) / 86400000)) + " д" : "") : "все этапы пройдены"}
+          <div className="purchase-toolbar-actions relative flex min-w-0 flex-wrap items-center gap-1">
+          <button type="button" onClick={() => setCycOpen((o) => !o)} aria-expanded={cycOpen} title={stageTooltip}
+            className="purchase-stage purchase-control inline-flex max-w-full items-start gap-2 rounded-lg py-1.5 pr-1 text-left transition-colors hover:text-[#646C7C]">
+            <span className="flex min-w-0 flex-col gap-1">
+              <span className="flex flex-wrap items-baseline gap-x-1.5">
+                {!cycStarted ? "Запустить цикл" : curStage ? curStage.name : "Готово"}
+                {currentStageLate && <span className="text-[10.5px] font-bold text-[#dc2626]">
+                  просрочен на {Math.max(1, isoDiff(currentStageEnd, todayISO()))} д
+                </span>}
+                {cycStarted && !curStage && <span className="text-[10.5px] font-bold text-neutral-500">все этапы пройдены</span>}
               </span>
-              <ChevronDown size={11} className={"opacity-50 transition " + (cycOpen ? "rotate-180" : "")} />
+              <span aria-hidden="true" className="purchase-stage-dots flex flex-wrap gap-[3px]">
+                {(cycStarted && cycSt.length ? cycSt : [null, null, null, null, null]).map((stage, index) => {
+                  let fill = "#e2e6ee";
+                  if (cycStarted) {
+                    if (!curStage || index < curIdx) fill = "var(--purchase-green)";
+                    else if (index === curIdx) fill = currentStageLate ? "#ef4444" : "#f59e0b";
+                  }
+                  return <i key={stage?.id ?? index} className="block h-[5px] w-[5px] rounded-full" style={{ background: fill }} />;
+                })}
+              </span>
             </span>
-            <span className="flex gap-[3px]">
-              {(cycStarted && cycSt.length ? cycSt : [null, null, null, null, null]).map((x, xi) => <i key={xi} className="block h-1 flex-1 rounded-full" style={{ background: !cycStarted ? "#e5e5e5" : !curStage ? "#16a34a" : xi < curIdx ? "#16a34a" : xi === curIdx ? (late ? "#ef4444" : "#f59e0b") : "#e5e5e5" }} />)}
-            </span>
+            <ChevronDown size={12} aria-hidden="true" className={"mt-[3px] shrink-0 transition " + (cycOpen ? "rotate-180" : "")} />
           </button>
-          ); })()}
-          <div className="relative">
-            <button onClick={() => setRatesOpen((o) => !o)} title="Ставки партии" className={"purchase-control inline-flex items-center gap-1.5 rounded-lg border px-3 transition " + (ratesOpen ? "border-[#1E2023] bg-[#1E2023] text-white" : "purchase-surface bg-white text-[#1E2023] hover:bg-[#F6F7F9]")}>
-              Ставки
-              <ChevronDown size={12} className={"transition " + (ratesOpen ? "rotate-180" : "")} />
+          <div className="purchase-action-anchor relative">
+            <button type="button" onClick={() => setRatesOpen((o) => !o)} title="Ставки партии" aria-label="Ставки партии" aria-expanded={ratesOpen} className="task-action-icon purchase-icon-action rounded-[9px]">
+              <span aria-hidden="true" className="text-base font-bold leading-none">¥</span>
             </button>
             {ratesOpen && (<><div className="fixed inset-0 z-10" onClick={() => setRatesOpen(false)} />
-              <div className="absolute left-0 z-20 mt-1.5 w-60 rounded-xl border border-neutral-200 bg-white p-2.5 shadow-xl">
+              <div className="purchase-action-popover absolute left-0 z-20 mt-1.5 w-60 rounded-xl border border-neutral-200 bg-white p-2.5 shadow-xl">
                 <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wide text-neutral-400">Ставки партии</div>
                 <div className="space-y-1.5">{rate("Курс ¥", "cny", "₽")}{rate("Курс $", "usd", "₽")}{rate("Карго", "cargo", "$/кг")}{rate("Комиссия", "commission", "%")}{rate("Страховка", "insurance", "%")}</div>
               </div></>)}
@@ -4430,14 +4445,13 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
             const personById = Object.fromEntries((people || []).map((p) => [p.id, p]));
             const fmtD = (d) => d ? `${d.slice(8, 10)}.${d.slice(5, 7)}` : "";
             return (
-              <div className="relative">
-                <button onClick={() => setTasksOpen((o) => !o)} title="Задачи по партии" className={"purchase-control inline-flex items-center gap-1.5 rounded-lg border px-3 transition " + (tasksOpen ? "border-[#1E2023] bg-[#1E2023] text-white" : "purchase-surface bg-white text-[#1E2023] hover:bg-[#F6F7F9]")}>
-                  Задачи
-                  <span className={"inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 text-[11px] font-bold " + (tasksOpen ? "bg-white/15 text-white" : "bg-[#ECEFF3] text-[#636877]")}>{batchJobs.length}</span>
-                  <ChevronDown size={12} className={"transition " + (tasksOpen ? "rotate-180" : "")} />
+              <div className="purchase-action-anchor relative">
+                <button type="button" onClick={() => setTasksOpen((o) => !o)} title="Задачи по партии" aria-label={"Задачи по партии, " + batchJobs.length} aria-expanded={tasksOpen} className="task-action-icon purchase-icon-action relative rounded-[9px]">
+                  <ListChecks size={16} aria-hidden="true" />
+                  <span aria-hidden="true" className="purchase-task-count absolute -right-0.5 -top-0.5 inline-flex h-[14px] min-w-[14px] items-center justify-center rounded-full bg-[#1E2023] px-1 text-[9px] font-bold text-white">{batchJobs.length}</span>
                 </button>
                 {tasksOpen && (<><div className="fixed inset-0 z-10" onClick={() => setTasksOpen(false)} />
-                  <div className="absolute left-0 z-20 mt-1.5 w-[420px] max-w-[88vw] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xl">
+                  <div className="purchase-action-popover absolute left-0 z-20 mt-1.5 w-[420px] max-w-[88vw] overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xl">
                     <div className="flex items-center gap-2.5 border-b border-neutral-100 px-4 py-3">
                       <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan-50 text-cyan-600"><ListChecks size={15} /></span>
                       <div className="min-w-0"><div className="text-[13px] font-bold text-neutral-900">Задачи по партии</div><div className="truncate text-[11px] text-neutral-400">{active.name || "Партия"} · {batchJobs.length} {batchJobs.length === 1 ? "задача" : batchJobs.length >= 2 && batchJobs.length <= 4 ? "задачи" : "задач"}</div></div>
@@ -4461,19 +4475,23 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
               </div>
             );
           })()}
+          </div>
           <dl aria-label="Итоги партии" className="ml-auto flex flex-wrap items-stretch gap-1.5 tabular-nums">
             {[
               ["Позиций", rows.length],
               ["Кол-во", tot.qty.toLocaleString("ru-RU") + " шт."],
               ["Вес", (Math.round(tot.wkg * 10) / 10).toLocaleString("ru-RU") + " кг"],
-              ["Сумма ₽", fmtRub(tot.rubSum)],
-              ["Сумма ¥", fmtCny(tot.cnySum)],
             ].map(([k, v]) => (
               <div key={k} className="purchase-summary-tile">
                 <dt className="purchase-label">{k}</dt>
                 <dd className="purchase-value whitespace-nowrap">{v}</dd>
               </div>
             ))}
+            <div className="purchase-summary-tile">
+              <dt className="purchase-label">Сумма</dt>
+              <dd className="purchase-value whitespace-nowrap">{fmtRub(tot.rubSum)}</dd>
+              <dd className="purchase-secondary whitespace-nowrap">{fmtCny(tot.cnySum)}</dd>
+            </div>
             <div className="flex">
               <dt className="sr-only">Оплачено</dt>
               <dd className="flex">
@@ -4503,6 +4521,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
             <div className="mt-2 flex flex-wrap items-center gap-3">
               <button onClick={addPayment} className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-neutral-300 bg-white px-3 py-1.5 text-sm font-semibold text-neutral-500 hover:border-neutral-400 hover:text-neutral-700"><Plus size={14} /> Транзакция</button>
               <span className="text-xs text-neutral-500">Всего оплачено: <b className="text-neutral-800">{fmtRub(paidRub)}</b></span>
+              <span className="text-xs text-neutral-500">Осталось оплатить: <b className="text-neutral-800">{fmtRub(Math.max(0, tot.rubSum - paidRub))}</b></span>
               {payments.length > 0 && <span className="text-xs text-neutral-400">Транзакций: {payments.length}</span>}
             </div>
           </div>
@@ -4605,7 +4624,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
               <col className="w-[12%]" /><col className="w-[11%]" /><col className="w-[12%]" />
               <col className="w-[8%]" /><col className="w-[10%]" /><col className="w-8" />
             </colgroup>
-            <thead><tr className="border-y border-[#E1E3E9]">
+            <thead><tr>
               <th scope="col" className="purchase-label text-left">Товар</th>
               <th scope="col" className="purchase-label text-left">Примечание</th>
               <th scope="col" className="purchase-label text-right">Цена за ед.</th>
@@ -4658,7 +4677,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
                     <div className="purchase-secondary mt-0.5">{fmtRub(rubUnit)}</div>
                   </td>
                   <td className="purchase-line-number text-right tabular-nums" data-label="Кол-во / вес">
-                    <button onClick={(e) => toggleQty(it.id, e.currentTarget)} title="Количество по размерам" className={"purchase-value purchase-field inline-flex max-w-full items-center gap-1 border px-2 py-0.5 transition " + (open ? "bg-[#EEF0F4]" : "hover:bg-[#F6F7F9]")}>
+                    <button onClick={(e) => toggleQty(it.id, e.currentTarget)} title="Количество по размерам" aria-expanded={open} className="purchase-value purchase-field inline-flex max-w-full items-center gap-1 border px-2 py-0.5 transition">
                       {qTotal ? qTotal.toLocaleString("ru-RU") : "0"}
                       {open ? <ChevronUp size={12} className="text-neutral-400" /> : <ChevronDown size={12} className="text-neutral-400" />}
                     </button>
@@ -4701,11 +4720,17 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
                     <div className="purchase-secondary mt-0.5">{fmtCny(sumCny)}</div>
                   </td>
                   <td className="purchase-line-flag text-center"><label className="inline-flex min-h-7 cursor-pointer items-center gap-1.5">
-                    <input type="checkbox" aria-label={`Заказан ${productLabel}`} checked={!!it.ordered} onChange={(e) => setItem(it.id, "ordered", e.target.checked)} className="h-4 w-4 cursor-pointer" />
+                    <span className="purchase-flag relative grid place-items-center">
+                      <input type="checkbox" aria-label={`Заказан ${productLabel}`} checked={!!it.ordered} onChange={(e) => setItem(it.id, "ordered", e.target.checked)} className="h-4 w-4 cursor-pointer" />
+                      <Check size={12} aria-hidden="true" className="purchase-flag-check pointer-events-none absolute" />
+                    </span>
                     <span className="purchase-line-flag-label text-xs text-[#636877]">Заказан</span>
                   </label></td>
                   <td className="purchase-line-flag text-center"><label className="inline-flex min-h-7 cursor-pointer items-center gap-1.5">
-                    <input type="checkbox" aria-label={`Сертификат ${productLabel}`} checked={!!it.cert} onChange={(e) => setItem(it.id, "cert", e.target.checked)} className="h-4 w-4 cursor-pointer" />
+                    <span className="purchase-flag relative grid place-items-center">
+                      <input type="checkbox" aria-label={`Сертификат ${productLabel}`} checked={!!it.cert} onChange={(e) => setItem(it.id, "cert", e.target.checked)} className="h-4 w-4 cursor-pointer" />
+                      <Check size={12} aria-hidden="true" className="purchase-flag-check pointer-events-none absolute" />
+                    </span>
                     <span className="purchase-line-flag-label text-xs text-[#636877]">Сертификат</span>
                   </label></td>
                   <td className="purchase-line-remove text-center">
@@ -4722,9 +4747,9 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
           </div>
         </div>
         <div className="relative border-t border-neutral-100 px-3 py-3">
-          <button ref={addBtnRef} onClick={() => setPicker((o) => { const next = !o; if (next && addBtnRef.current) { const r = addBtnRef.current.getBoundingClientRect(); const below = window.innerHeight - r.bottom; setPickerUp(below < 360 && r.top > below); } return next; })} className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-neutral-300 px-3 py-1.5 text-sm font-semibold text-neutral-500 hover:border-neutral-400 hover:text-neutral-700"><Plus size={14} /> Товар в партию</button>
+          <button type="button" ref={addBtnRef} aria-expanded={picker} onClick={() => setPicker((o) => { const next = !o; if (next && addBtnRef.current) { const r = addBtnRef.current.getBoundingClientRect(); const below = window.innerHeight - r.bottom; setPickerUp(below < 360 && r.top > below); } return next; })} className="inline-flex h-[28.8px] items-center gap-1.5 rounded-lg bg-[#1E2023] px-3 text-xs font-semibold text-white hover:bg-[#303338]"><Plus size={14} aria-hidden="true" /> Товар в партию</button>
           {picker && <><div className="fixed inset-0 z-30" onClick={() => { setPicker(false); setPq(""); }} />
-            <div className={"absolute left-3 z-40 w-80 rounded-xl border border-neutral-200 bg-white p-2 shadow-xl " + (pickerUp ? "bottom-full mb-1" : "top-full mt-1")}>
+            <div className={"absolute left-3 z-40 w-80 max-w-[calc(100%-24px)] rounded-xl border border-neutral-200 bg-white p-2 shadow-xl " + (pickerUp ? "bottom-full mb-1" : "top-full mt-1")}>
               <input autoFocus value={pq} onChange={(e) => setPq(e.target.value)} placeholder="Поиск по коду или названию…" className="mb-2 w-full rounded-lg border border-neutral-200 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-200" />
               <div className="overflow-auto" style={{ maxHeight: "min(18rem, 60vh)" }}>
                 {pcands.length === 0 && <div className="px-2 py-3 text-center text-xs text-neutral-400">Нет подходящих товаров</div>}
