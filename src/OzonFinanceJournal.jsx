@@ -1,5 +1,6 @@
-import React, {useEffect,useId,useMemo,useState} from "react";
-import {ChevronDown,ChevronRight,Image as ImageIcon,Wallet,TrendingUp,Percent,ShoppingBag,Truck,TriangleAlert,Layers,Package,Store,ListChecks,Filter} from "lucide-react";
+import React, {useEffect,useId,useMemo,useRef,useState} from "react";
+import {X,ChevronRight,Image as ImageIcon,Wallet,TrendingUp,Percent,ShoppingBag,Truck,TriangleAlert,Layers,Package,Store,ListChecks,Filter} from "lucide-react";
+import {journalWarnings} from "./lib/ozonJournalWarnings";
 import {historyDay} from "./lib/historyPolicy";
 import DashboardMenu from "./DashboardMenu";
 import OzonJournalPeriod,{shiftDay} from "./OzonJournalPeriod";
@@ -85,7 +86,7 @@ const tileStyles = {
   penalties: [TriangleAlert,"bg-[#FFF1E4] text-[#A65015]"],
 };
 
-function DashboardTile({id,label,stat,substitutions}) {
+function DashboardTile({id,label,stat}) {
   const {value,amount,quantity,caption,tip}=stat;
   const decimal=value.indexOf(",");
   const [Icon,base]=tileStyles[id];
@@ -110,9 +111,6 @@ function DashboardTile({id,label,stat,substitutions}) {
         onClick={event=>{event.currentTarget.focus({preventScroll:true});setOpen(true);}}>
         <Icon size={16} className="shrink-0" aria-hidden="true"/>
         <span className="mr-auto text-[#1E2024]">{label}</span>
-        {substitutions>0&&<span className="inline-flex items-center gap-1 rounded-full bg-[#FFF2D6] px-1.5 py-0.5 text-xs font-semibold text-[#825516]">
-          <TriangleAlert size={13} aria-hidden="true"/><span className="sr-only">Подстановок себестоимости — </span>{substitutions}
-        </span>}
       </button>
     </dt>
     <dd className="mt-[7px] flex flex-wrap items-center gap-x-2.5 gap-y-1 tabular-nums [container-type:inline-size]">
@@ -136,15 +134,96 @@ function readHidden(key) {
   } catch { return []; }
 }
 
-function Efficiency({metric,scope,missingDays,coverage,visible}) {
+function WarningRow({label,value}) {
+  return <div className="flex items-center justify-between gap-2">
+    <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
+    <b className="max-w-[57%] shrink-0 text-right [overflow-wrap:anywhere]">{value}</b>
+  </div>;
+}
+
+function JournalWarnings({report,metric,itemsOnly,code}) {
+  const issues=useMemo(()=>journalWarnings(report,metric,itemsOnly,code),[report,metric,itemsOnly,code]);
+  const [open,setOpen]=useState(false);
+  const shell=useRef(null),trigger=useRef(null);
+  const panelId=useId();
+  function close() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
+  useEffect(()=>{
+    if(!open)return;
+    const outside=event=>{if(!shell.current?.contains(event.target))setOpen(false);};
+    const escape=event=>{if(event.key==="Escape"){event.stopPropagation();close();}};
+    document.addEventListener("pointerdown",outside);
+    document.addEventListener("focusin",outside);
+    document.addEventListener("keydown",escape,true);
+    return ()=>{
+      document.removeEventListener("pointerdown",outside);
+      document.removeEventListener("focusin",outside);
+      document.removeEventListener("keydown",escape,true);
+    };
+  },[open]);
+  if(!issues)return null;
+  const {incomplete,missingDays,buyouts,monthly,costs,unallocated}=issues;
+  const title=incomplete?"Неполные данные":"Предварительные данные";
+  const rows=[
+    missingDays.length>0&&["Нет начислений",missingDays.map(shortDay).join(", ")],
+    buyouts.length>0&&["Выкупы и возвраты требуют загрузки или сверки",buyouts.map(shortDay).join(", ")],
+    monthly.length>0&&["Выкупы из месячного отчёта требуют сверки по дням",monthly.map(shortDay).join(", ")],
+    metric.missingCost>0&&["Без себестоимости",rowCount(metric.missingCost)],
+    metric.missingTax>0&&["Вне ЧП из-за отсутствия налога",rowCount(metric.missingTax)],
+    metric.missingBeforeSpp&&["Цена до СПП","Есть пропуски"],
+    unallocated&&["Привязка к товарам","Есть операции без товара"],
+    costs.count>0&&["Подстановки себестоимости",rowCount(costs.count)],
+    costs.count>0&&costs.cents!=null&&["Сумма подстановок с учётом возвратов",money(costs.cents)],
+    !!metric.excludedAccrualsCents&&["Начисления вне расчёта ЧП",money(metric.excludedAccrualsCents)],
+  ].filter(Boolean);
+  const deduction=cents=>money(cents==null?null:cents===0?0:-cents,true);
+  return <div ref={shell} className="relative flex">
+    <button ref={trigger} type="button" aria-label={title} title={title} aria-expanded={open}
+      aria-controls={open?panelId:undefined} onClick={()=>setOpen(!open)}
+      className="task-action-icon rounded-[9px] hover:bg-[#FFF5E3] aria-expanded:bg-[#FFF0D4]">
+      <TriangleAlert size={16} aria-hidden="true" className={open?"text-[#985508]":"text-[#B66B09]"}/>
+    </button>
+    {open&&<section id={panelId} aria-label={title}
+      className="absolute -right-[72px] top-full z-[80] mt-2 max-h-[70vh] w-[390px] max-w-[calc(100vw-2.75rem)] overflow-y-auto overscroll-contain rounded-[18px] bg-white p-3 text-xs font-semibold leading-normal tabular-nums text-[#1E2023] shadow-[0_10px_40px_#18243421,0_3px_8px_#18243412] sm:p-[17px] sm:text-[13px]">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-[15px] font-bold">{title}</h3>
+        <button type="button" aria-label="Закрыть предупреждение" onClick={close} className="rounded-md p-1 text-[#636879] hover:bg-[#EDF0F4]"><X size={16}/></button>
+      </div>
+      <p className={subtle}>Часть данных за период ещё уточняется</p>
+      {!!rows.length&&<div className="mt-3.5 space-y-2 rounded-xl bg-[#FFF5E3] p-3 text-[#844C0A]">
+        {rows.map(([label,value])=><WarningRow key={label} label={label} value={value}/>)}
+        {costs.count>0&&<p className="text-xs font-medium">Даты и суммы — в разделе «Себестоимость» → «К проверке».</p>}
+      </div>}
+      {metric.accrualsCents!=null&&<>
+        <h4 className="mb-2 mt-4 text-[11.5px] font-bold uppercase tracking-[0.01em] text-[#636879]">Расчёт чистой прибыли</h4>
+        <div className="space-y-2 rounded-xl bg-[#F5F6F8] p-3 [&_span]:text-[#626879]">
+          <WarningRow label="Учтённые начисления" value={money(metric.accrualsCents)}/>
+          <WarningRow label="Себестоимость" value={deduction(metric.costCents)}/>
+          <WarningRow label="Налог" value={deduction(metric.taxCents)}/>
+        </div>
+        <div className={`mt-3 px-3 text-sm font-bold [&_span]:text-[#1E2023] ${tone(metric.profitCents)}`}>
+          <WarningRow label="Чистая прибыль" value={money(metric.profitCents,true)}/>
+        </div>
+      </>}
+    </section>}
+  </div>;
+}
+
+const rowForms={one:"строка",few:"строки",many:"строк"};
+const plural=new Intl.PluralRules("ru-RU");
+const rowCount=count=>count+" "+(rowForms[plural.select(count)]??"строк");
+
+function Efficiency({metric,scope,visible}) {
+  if(!visible.length)return null;
   const stats={
     profit:{value:tileMoney(metric.profitCents,true),amount:metric.profitCents,
-      tip:"Начисления за вычетом себестоимости и налога",caption:metric.partial?"По учтённым операциям":null},
+      tip:"Начисления за вычетом себестоимости и налога"},
     roi:{value:metric.roi==null?"—":tenths.format(metric.roi)+" %",amount:metric.roi,
       tip:"Чистая прибыль / себестоимость с учётом возвратов"},
     margin:{value:metric.margin==null?"—":tenths.format(metric.margin)+" %",amount:metric.margin,
-      tip:metric.missingBeforeSpp?"Для части учтённых операций Ozon не передал цену до СПП":
-        `Чистая прибыль / продажи и выкупы по цене до СПП за вычетом возвратов${metric.beforeSppCents>0?` (${money(metric.beforeSppCents)})`:""}`,
+      tip:`Чистая прибыль / продажи и выкупы по цене до СПП за вычетом возвратов${metric.beforeSppCents>0?` (${money(metric.beforeSppCents)})`:""}`,
       caption:"От цены до СПП"},
     realization:{value:tileMoney(metric.realizationCents),
       quantity:metric.realizationUnits==null?"—":metric.realizationUnits.toLocaleString("ru-RU"),
@@ -153,34 +232,12 @@ function Efficiency({metric,scope,missingDays,coverage,visible}) {
       tip:"Расходы на логистику за период / количество проданных единиц за вычетом возвратов",caption:"На чистую продажу"},
     penalties:{value:tileMoney(metric.penaltyCents,true),amount:metric.penaltyCents,tip:"Штрафы с учётом корректировок Ozon"},
   };
-  const notices=[
-    missingDays.length>0&&`В сводке отсутствуют начисления за ${missingDays.map(shortDay).join(", ")}.`,
-    coverage.buyoutMissingDays?.length>0&&`Выкупы и возвраты требуют загрузки или сверки за ${coverage.buyoutMissingDays.length} дн.`,
-    metric.missingCost>0&&`Строки по товарам и датам без себестоимости — ${metric.missingCost}.`,
-    metric.missingTax>0&&"Часть операций исключена из ЧП из-за отсутствия суммы налога.",
-    metric.missingBeforeSpp&&"Для части учтённых операций Ozon не передал цену до СПП.",
-    metric.accrualsCents!=null&&metric.partial&&
-      `В расчёте ЧП начисления ${money(metric.accrualsCents)}, себестоимость ${money(metric.costCents)}, налог ${money(metric.taxCents)}.`,
-    metric.excludedAccrualsCents!==0&&metric.excludedAccrualsCents!=null&&
-      `Сумма начислений вне расчёта ЧП — ${money(metric.excludedAccrualsCents)}.`,
-    metric.approximate&&"Часть данных предварительная.",
-    coverage.productsIncomplete&&"Часть операций ожидает товарной привязки.",
-  ].filter(Boolean);
-  if(!visible.length&&!notices.length)return null;
   const columns=visible.length===1?"grid-cols-1":visible.length===2||visible.length===4?"grid-cols-2":"grid-cols-2 sm:grid-cols-3";
   return <section className="space-y-1.5 px-3 pt-1 sm:px-4"
     aria-label={"Эффективность "+scope+" за период"}>
-    {!!visible.length&&<dl className={`grid gap-2 sm:gap-[9px] ${columns}`}>
-      {visible.map(([id,label])=><DashboardTile key={id} id={id} label={label} stat={stats[id]}
-        substitutions={id==="profit"?metric.substitutedCount:0}/>)}
-    </dl>}
-    {!!notices.length&&<details className="min-w-0 text-xs open:basis-full">
-      <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[#825516]">
-        {metric.partial||metric.missingCost>0||metric.missingTax>0||metric.missingBeforeSpp||missingDays.length>0?"Неполные данные":"Предварительные данные"}
-        <ChevronDown size={12} aria-hidden="true"/>
-      </summary>
-      <p className={`mt-1 ${subtle}`} title={missingDays.map(dateLabel).join(", ")}>{notices.join(" ")}</p>
-    </details>}
+    <dl className={`grid gap-2 sm:gap-[9px] ${columns}`}>
+      {visible.map(([id,label])=><DashboardTile key={id} id={id} label={label} stat={stats[id]}/>)}
+    </dl>
   </section>;
 }
 
@@ -468,6 +525,7 @@ export default function OzonFinanceJournal({project,accountId,products,userId}) 
         <OzonJournalPeriod period={period} today={historyDay()} first={history?.first} latest={history?.latest} onChange={setPeriod}/>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
+        {report&&<JournalWarnings key={`${scope}:${code}`} report={report} metric={metric} itemsOnly={scope==="item"} code={product?.code}/>}
         <label data-active={!!type} className="task-action-icon relative rounded-[9px] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[#477AB1]">
           <Filter size={16} aria-hidden="true"/>
           {type&&<span aria-hidden="true" className="pointer-events-none absolute -right-0.5 -top-0.5 inline-flex h-[14px] min-w-[14px] items-center justify-center rounded-full bg-neutral-900 px-1 text-[9px] font-bold text-white">1</span>}
@@ -489,7 +547,7 @@ export default function OzonFinanceJournal({project,accountId,products,userId}) 
       <button type="button" className={`${button} ml-1 text-[#275D9C]`} onClick={()=>setRetry(n=>n+1)}>Повторить</button></div>}
     {current&&!current.error&&!report&&<p className="p-4 text-[#626879]">Начисления для этого кабинета пока недоступны</p>}
     {report&&<>
-      <Efficiency visible={dashboards.filter(([id])=>isVisible(id))} metric={metric} scope={product?`товара ${product.code}`:scope==="item"?"всех товаров":"кабинета"} missingDays={report.missingDays} coverage={report.coverage}/>
+      <Efficiency visible={dashboards.filter(([id])=>isVisible(id))} metric={metric} scope={product?`товара ${product.code}`:scope==="item"?"всех товаров":"кабинета"}/>
       <div className={`grid items-start gap-3 px-3 py-2.5 sm:px-4 ${scope==="item"?"lg:grid-cols-[220px_minmax(0,1fr)]":""}`}>
         {scope==="item"&&<ProductPicker products={product&&!product.metrics?[product,...report.products]:report.products}
           byCode={byCode} query={query} onQuery={setQuery} selected={product?.code??""} onSelect={setCode}/>}
