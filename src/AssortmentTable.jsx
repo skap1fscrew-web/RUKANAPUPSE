@@ -7887,7 +7887,7 @@ function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, tas
               </div></>)}
             </div>
           )}
-          <button onClick={() => addForType()} title="Добавить задачу" className="inline-flex h-[28.8px] items-center gap-1 rounded-lg bg-neutral-900 px-3 text-white hover:bg-neutral-800"><Plus size={16} /><span className="hidden text-xs font-semibold sm:inline">Задача</span></button>
+          <button onClick={() => addForType()} title="Добавить задачу" className="inline-flex h-[28.8px] items-center gap-1 rounded-lg bg-neutral-900 px-3 text-white hover:bg-neutral-800 sm:pl-[11px] sm:pr-[13px]"><Plus size={16} /><span className="hidden text-xs font-semibold sm:inline">Задача</span></button>
         </div>}
       </div>
 
