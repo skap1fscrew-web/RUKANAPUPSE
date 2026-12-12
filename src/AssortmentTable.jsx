@@ -10517,15 +10517,26 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
           onClose();
         }
       } : undefined}>
-      <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-xs">
-        <h2 className="mr-4 text-sm font-semibold text-[#1E2023]">РНП</h2>
-        <RnpMarketplaceSwitch project={project} value={marketplace} onChange={switchMarketplace} />
-        <div className="inline-flex items-center gap-1 rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">
-          <button onClick={() => setEndOff((o) => o - 7)} title="Неделей раньше" className="flex h-[25.2px] w-[25.2px] shrink-0 items-center justify-center rounded-md bg-white text-[#636877] transition hover:bg-neutral-50"><ChevronLeft size={16} /></button>
-          <span className="flex h-[25.2px] items-center rounded-md px-2 text-xs font-semibold text-[#636877]">{fmtRange(start, end)}</span>
-          <button onClick={() => setEndOff((o) => o + 7)} title="Неделей позже" className="flex h-[25.2px] w-[25.2px] shrink-0 items-center justify-center rounded-md bg-white text-[#636877] transition hover:bg-neutral-50"><ChevronRight size={16} /></button>
+      <div className="rnp-toolbar flex flex-wrap items-center gap-2 px-4 py-3 text-xs">
+        <div className="inline-flex items-center gap-6">
+          <h2 className="text-sm font-semibold text-[#1E2023]">РНП</h2>
+          <RnpMarketplaceSwitch toolbar project={project} value={marketplace} onChange={switchMarketplace} />
         </div>
-        {marketplace === "ozon" && <button onClick={onRefreshOz} disabled={ozLoading} title={ozMsg || (ozData?.updatedAt ? "Ozon FBO + FBS. Обновлено " + new Date(ozData.updatedAt).toLocaleString("ru-RU") : "Загрузить заказы Ozon FBO + FBS")} className="flex h-[28.8px] w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877]"><Repeat size={15} className={ozLoading ? "animate-spin" : ""} /></button>}
+        <div className="inline-flex items-center gap-2">
+          <span aria-hidden="true" className="hidden h-[18px] w-px bg-[#E2E5EB] sm:block" />
+          <div className="inline-flex items-center rounded-[9px] bg-[#F6F7F9]" role="group" aria-label="Период РНП">
+            <button type="button" onClick={() => setEndOff((o) => o - 7)} title="Неделей раньше" className="task-action-icon rounded-[9px] hover:bg-[#E2E5EB]"><ChevronLeft size={16} /></button>
+            <span className="whitespace-nowrap px-1 font-semibold tabular-nums text-[#1E2023]" aria-live="polite">{fmtRange(start, end)}</span>
+            <button type="button" onClick={() => setEndOff((o) => o + 7)} title="Неделей позже" className="task-action-icon rounded-[9px] hover:bg-[#E2E5EB]"><ChevronRight size={16} /></button>
+          </div>
+          {marketplace === "ozon" && (
+            <button type="button" onClick={onRefreshOz} disabled={ozLoading} aria-label="Обновить заказы Ozon"
+              title={ozMsg || (ozData?.updatedAt ? "Ozon FBO + FBS. Обновлено " + new Date(ozData.updatedAt).toLocaleString("ru-RU") : "Загрузить заказы Ozon FBO + FBS")}
+              className="task-action-icon disabled:opacity-60">
+              <Repeat size={16} className={ozLoading ? "animate-spin" : ""} />
+            </button>
+          )}
+        </div>
         {fundPop && (() => {
           const p = products.find((x) => x.id === fundPop.pid); if (!p) return null;
           const funds = p.rnp.funds || [];
@@ -10559,22 +10570,29 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
               </div>
             </div></>);
         })()}
-        {!onClose && <span className="ml-auto" />}
-        {!singleProduct && (searchOpen || q ? (
-          <div className="inline-flex h-[28.8px] items-center gap-1.5 rounded-lg bg-[#EDF0F4] px-2.5" style={{ width: 190 }}>
-            <Search size={14} className="shrink-0 text-neutral-400" />
-            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} onBlur={() => { if (!q.trim()) setSearchOpen(false); }} onKeyDown={(e) => { if (e.key === "Escape") { setQ(""); setSearchOpen(false); } }} placeholder="Поиск по товару…" className="min-w-0 flex-1 border-0 bg-transparent p-0 text-xs text-neutral-800 outline-none placeholder:text-neutral-400" />
-            <button onClick={() => { setQ(""); setSearchOpen(false); }} className="shrink-0 text-neutral-300 hover:text-neutral-600" title="Очистить"><X size={14} /></button>
-          </div>
-        ) : (
-          <button onClick={() => setSearchOpen(true)} title="Поиск по товару" className="inline-flex h-[28.8px] w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200"><Search size={15} /></button>
-        ))}
-        {!singleProduct && !groupsOpen && <button type="button" aria-expanded={false} onClick={toggleGroups} className="inline-flex h-[28.8px] shrink-0 items-center gap-1.5 rounded-lg bg-[#EDF0F4] px-2.5 font-semibold text-[#636877] hover:bg-[#E0E3EA]"><PanelRightOpen size={15}/> Группы</button>}
-        <div className={"flex items-center gap-2" + (onClose ? " ml-auto" : "")}>
+        <div className="ml-auto flex max-w-full items-center gap-1">
+          {!singleProduct && (searchOpen || q ? (
+            <div className="task-search-field min-w-0">
+              <Search size={16} aria-hidden="true" className="shrink-0 text-[#636879]" />
+              <input autoFocus value={q} onChange={(e) => setQ(e.target.value)}
+                onBlur={() => { if (!q.trim()) { setQ(""); setSearchOpen(false); } }}
+                onKeyDown={(e) => { if (e.key === "Escape") { setQ(""); setSearchOpen(false); } }}
+                aria-label="Поиск по товару" placeholder="Поиск по товару…"
+                className="min-w-0 flex-1 border-0 bg-transparent p-0 text-xs text-neutral-800 outline-none placeholder:text-neutral-400" />
+              {q && <button type="button" onClick={() => { setQ(""); setSearchOpen(false); }} className="inline-flex h-full w-5 shrink-0 items-center justify-center text-[#636879] hover:text-black" title="Очистить" aria-label="Очистить поиск"><X size={14} /></button>}
+            </div>
+          ) : (
+            <button type="button" onClick={() => setSearchOpen(true)} title="Поиск по товару" className="task-action-icon"><Search size={16} /></button>
+          ))}
+          {!singleProduct && !groupsOpen && (
+            <button type="button" aria-expanded={false} onClick={toggleGroups} title="Группы товаров" className="inline-flex h-[28.8px] shrink-0 items-center gap-1.5 px-1.5 font-semibold text-[#636879] hover:text-[#1E2023]">
+              <PanelRightOpen size={16} /> Группы
+            </button>
+          )}
           <button type="button" onClick={event => setRowsAnchor(rowsAnchor ? null : event.currentTarget)}
             title="Настройки строк РНП" aria-label="Настройки строк РНП" aria-expanded={!!rowsAnchor} aria-controls={rowsAnchor ? rowPanelId : undefined}
-            className={"flex h-[28.8px] w-8 items-center justify-center rounded-lg transition " + (rowsAnchor ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-neutral-200")}>
-            <Settings2 size={15} aria-hidden="true" />
+            className="task-action-icon rounded-[9px] aria-expanded:bg-[#1E2023]">
+            <Settings2 size={16} aria-hidden="true" className={rowsAnchor ? "text-white" : undefined} />
           </button>
           {rowsAnchor && <RnpRowSettings id={rowPanelId} anchor={rowsAnchor} marketplace={marketplace} marketplaceLabel={marketplaceLabel}
             groups={metricGroups} settings={rowSettings} onChange={changeRowSettings} onChangeDefault={changeDefaultExpansion}
@@ -10585,8 +10603,8 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
             }} redemptionWindow={redemptionWindow} onWindowChange={setRedemptionWindow} />}
           {onClose && (
             <button type="button" autoFocus aria-label="Закрыть РНП товара" onClick={onClose}
-              className="flex h-[28.8px] w-8 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877] transition hover:bg-[#E0E3EA]">
-              <X size={15} aria-hidden="true" />
+              className="task-action-icon">
+              <X size={16} aria-hidden="true" />
             </button>
           )}
         </div>
