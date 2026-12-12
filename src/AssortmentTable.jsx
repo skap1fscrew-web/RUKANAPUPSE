@@ -1,3 +1,4 @@
+import TaskProductPicker from "./TaskProductPicker";
 import RnpTableScroll from './RnpTableScroll';
 import RnpMarketplaceSwitch from './RnpMarketplaceSwitch';
 import RnpProductGroups from './RnpProductGroups';
@@ -9884,10 +9885,7 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
                     className={"inline-flex h-5 w-5 items-center justify-center rounded-md border transition " + (j.productId ? "border-neutral-200 text-neutral-500 hover:border-orange-300 hover:bg-orange-50 hover:text-orange-600" : "cursor-not-allowed border-neutral-100 text-neutral-300")}
                   ><Maximize2 size={12} /></button>
                 </div>
-                <select value={j.productId || ""} onChange={(e) => set("productId", e.target.value || null)} className="w-full rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
-                  <option value="">—</option>
-                  {(products || []).map((p) => (<option key={p.id} value={p.id}>{(p.code || "—") + (p.name ? " · " + p.name : "")}</option>))}
-                </select>
+                <TaskProductPicker products={products || []} value={j.productId} onChange={id => set("productId", id)} />
               </div>
             )}
             
