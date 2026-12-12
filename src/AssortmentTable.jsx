@@ -8663,13 +8663,13 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, selected
           className={"tasks-column flex shrink-0 flex-col " + (collapsed ? "w-auto" : widePriority ? "w-[calc((100%-1.5rem)/3)] min-w-[19rem]" : wideCol ? "w-[30rem]" : "w-72")}
           data-drag-over={overCol === col.key || undefined}>
           <div {...dropHandlers(col)} className="tasks-column-header flex shrink-0 items-center gap-2">
-            {canCollapse && <button type="button" aria-expanded={!collapsed} onClick={() => setColsCollapsed((o) => ({ ...o, [col.key]: !o[col.key] }))} title={collapsed ? "Раскрыть" : "Свернуть"} className="-ml-0.5 shrink-0 text-neutral-400 transition hover:text-neutral-700"><ChevronRight size={15} className={"transition " + (collapsed ? "" : "rotate-90")} /></button>}
+            {canCollapse && <button type="button" aria-expanded={!collapsed} onClick={() => setColsCollapsed((o) => ({ ...o, [col.key]: !o[col.key] }))} title={collapsed ? "Раскрыть" : "Свернуть"} className="-ml-0.5 shrink-0 text-[#636877] transition hover:text-[#1E2023]"><ChevronRight size={15} className={"transition " + (collapsed ? "" : "rotate-90")} /></button>}
             <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: col.color }} />
-            <span id={columnId} className="truncate text-xs font-bold uppercase tracking-wide text-neutral-600">{col.name}</span>
-            <span className="rounded-full bg-neutral-200/70 px-1.5 text-[11px] font-bold text-neutral-500">
+            <span id={columnId} className="truncate text-xs font-bold uppercase tracking-wide text-[#636877]">{col.name}</span>
+            <span className="rounded-full bg-[#E1E2E5] px-1.5 text-[11px] font-bold text-[#636877]">
               {kanbanCount(byCol[col.key], groupBy)}
             </span>
-            {!collapsed && <button onClick={() => onAddJob({ ...col.preset })} title="Добавить задачу" className="ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-neutral-400 transition hover:bg-neutral-200/70 hover:text-neutral-700"><Plus size={15} /></button>}
+            {!collapsed && <button onClick={() => onAddJob({ ...col.preset })} title="Добавить задачу" className="ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[#636877] transition hover:bg-[#E1E2E5] hover:text-[#1E2023]"><Plus size={15} /></button>}
           </div>
           {!collapsed && (
             <div {...dropHandlers(col)} className={"tasks-column-body shrink-0" + (widePriority ? "" : " grow")}>
@@ -8696,11 +8696,11 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, selected
               )}
               {!isStatusGroup && (!widePriority || visibleStages.includes("done")) && (() => { const doneJobs = byCol[col.key].filter((j) => stageOf(j) === "done"); if (!widePriority && !doneJobs.length) return null; const open = !!doneOpen[col.key]; return (
                 <div {...(widePriority ? dropHandlers(col, "done") : {})} className={"tasks-done mt-2 pt-2 " + (overCol === `${col.key}:done` ? "bg-orange-50" : "")}>
-                  <button type="button" aria-expanded={open} onClick={() => setDoneOpen((o) => ({ ...o, [col.key]: !o[col.key] }))} className="flex w-full items-center gap-1.5 rounded-lg px-1.5 py-1 text-[11px] font-bold uppercase tracking-wide text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-600">
+                  <button type="button" aria-expanded={open} onClick={() => setDoneOpen((o) => ({ ...o, [col.key]: !o[col.key] }))} className="flex w-full items-center gap-1.5 rounded-lg px-1.5 py-1 text-[11px] font-bold uppercase tracking-wide text-[#636877] transition hover:bg-[#EDF0F4] hover:text-[#1E2023]">
                     <ChevronRight size={13} className={"transition " + (open ? "rotate-90" : "")} />
                     {widePriority && <span className="h-1.5 w-1.5 shrink-0 rounded-sm" style={{ background: STAGES.done.color }} />}
                     {widePriority ? STAGES.done.label : "Выполненные"}
-                    <span className="rounded-full bg-neutral-200/70 px-1.5 text-[11px] font-bold text-neutral-500">{doneJobs.length}</span>
+                    <span className="rounded-full bg-[#E1E2E5] px-1.5 text-[11px] font-bold text-[#636877]">{doneJobs.length}</span>
                   </button>
                   {open && <div className="mt-2 flex flex-col gap-2">{doneJobs.map((j) => jobCard(j))}</div>}
                 </div>
