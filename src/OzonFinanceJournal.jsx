@@ -1,5 +1,5 @@
 import React, {useEffect,useId,useMemo,useState} from "react";
-import {ChevronDown,ChevronRight,Image as ImageIcon,Wallet,TrendingUp,Percent,ShoppingBag,Truck,TriangleAlert,Layers,Package,Store,ListChecks,ListFilter} from "lucide-react";
+import {ChevronDown,ChevronRight,Image as ImageIcon,Wallet,TrendingUp,Percent,ShoppingBag,Truck,TriangleAlert,Layers,Package,Store,ListChecks,Filter} from "lucide-react";
 import {historyDay} from "./lib/historyPolicy";
 import DashboardMenu from "./DashboardMenu";
 import OzonJournalPeriod,{shiftDay} from "./OzonJournalPeriod";
@@ -466,12 +466,12 @@ export default function OzonFinanceJournal({project,accountId,products,userId}) 
         </div>
         <span aria-hidden="true" className="hidden h-5 w-px shrink-0 bg-[#DFE3EB] lg:block"/>
         <OzonJournalPeriod period={period} today={historyDay()} first={history?.first} latest={history?.latest} onChange={setPeriod}/>
-        <span aria-hidden="true" className="hidden h-5 w-px shrink-0 bg-[#DFE3EB] lg:block"/>
-        <label title={operationLabel} className="relative flex h-8 min-w-0 max-w-[min(100%,240px)] items-center gap-[7px] rounded-[10px] bg-[#F5F6F8] px-[11px] hover:bg-[#E9ECF1] focus-within:outline focus-within:outline-2 focus-within:outline-[#477AB1]">
-          <ListFilter size={16} className="shrink-0" aria-hidden="true"/>
-          <span className="truncate" aria-hidden="true">{operationLabel}</span>
-          <ChevronDown size={14} className="shrink-0" aria-hidden="true"/>
-          <select aria-label="Тип операции" className="absolute inset-0 h-full w-full cursor-pointer opacity-0" value={type} onChange={event=>setType(event.target.value)}>
+      </div>
+      <div className="ml-auto flex shrink-0 items-center gap-1">
+        <label data-active={!!type} className="task-action-icon relative rounded-[9px] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[#477AB1]">
+          <Filter size={16} aria-hidden="true"/>
+          {type&&<span aria-hidden="true" className="pointer-events-none absolute -right-0.5 -top-0.5 inline-flex h-[14px] min-w-[14px] items-center justify-center rounded-full bg-neutral-900 px-1 text-[9px] font-bold text-white">1</span>}
+          <select aria-label="Тип операции" title={operationLabel} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" value={type} onChange={event=>setType(event.target.value)}>
             <option value="">Все операции</option>
             {categories.map(([id,label])=><optgroup key={id} label={label}>
               <option value={filterKey(id)}>{label} · все статьи</option>
@@ -480,9 +480,9 @@ export default function OzonFinanceJournal({project,accountId,products,userId}) 
             </optgroup>)}
           </select>
         </label>
+        <DashboardMenu toolbar options={dashboards} isVisible={isVisible} onToggle={toggleDashboard}
+          hint="Для сводки проекта в этом браузере"/>
       </div>
-      <DashboardMenu toolbar options={dashboards} isVisible={isVisible} onToggle={toggleDashboard}
-        hint="Для сводки проекта в этом браузере"/>
     </header>
     {!current&&<p role="status" className="p-4 text-[#626879]">Загружаем начисления…</p>}
     {current?.error&&<div className="p-4" role="alert">Не удалось загрузить начисления.
