@@ -83,13 +83,13 @@ export default function OzonJournalPeriod({period,today,first,latest,onChange}) 
   const lower=first?.slice(0,7);
   const label=displayRange(period,today);
 
-  return <div ref={shell} className="lg:relative" onKeyDown={event=>{
+  return <div ref={shell} className="min-w-0 max-w-full lg:relative" onKeyDown={event=>{
     if(event.key==="Escape"&&open){event.stopPropagation();close();}
   }}>
     <button ref={trigger} type="button" onClick={toggle} aria-expanded={open} aria-label={"Выбрать период, "+label}
-      className={`${focus} inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#EDF0F4] px-2.5 py-1.5 text-sm tabular-nums hover:bg-[#E0E3EA]`}>
+      className="flex h-8 max-w-full items-center gap-[7px] rounded-[10px] bg-[#F5F6F8] px-[11px] text-[12.5px] font-semibold tabular-nums text-[#626879] hover:bg-[#E9ECF1] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#477AB1]">
       <CalendarDays size={15} className="shrink-0 text-[#626879]" aria-hidden="true"/>
-      <span>{label}</span><ChevronDown size={14} className="shrink-0 text-[#626879]" aria-hidden="true"/>
+      <span className="truncate" title={label}>{label}</span><ChevronDown size={14} className="shrink-0 text-[#626879]" aria-hidden="true"/>
     </button>
     {open&&<section aria-label="Календарь" className="absolute left-3 top-full z-20 mt-1.5 w-[288px] max-w-[calc(100vw-42px)] rounded-xl border border-[#D9DDE6] bg-white p-2.5 shadow-lg sm:w-[304px] lg:left-0">
       <div role="group" aria-label="Быстрые периоды" className="flex flex-wrap gap-0.5 border-b border-[#E1E4EA] pb-1.5">

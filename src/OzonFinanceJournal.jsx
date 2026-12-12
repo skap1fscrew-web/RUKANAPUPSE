@@ -1,10 +1,10 @@
 import React, {useEffect,useId,useMemo,useState} from "react";
-import {ChevronDown,ChevronRight,Image as ImageIcon,Wallet,TrendingUp,Percent,ShoppingBag,Truck,TriangleAlert} from "lucide-react";
+import {ChevronDown,ChevronRight,Image as ImageIcon,Wallet,TrendingUp,Percent,ShoppingBag,Truck,TriangleAlert,Layers,Package,Store,ListChecks,ListFilter} from "lucide-react";
 import {historyDay} from "./lib/historyPolicy";
 import DashboardMenu from "./DashboardMenu";
 import OzonJournalPeriod,{shiftDay} from "./OzonJournalPeriod";
 
-const scopes = [["all","Все"],["item","Товары"],["account","Кабинет"],["pending","К сверке"]];
+const scopes = [["all","Все",Layers],["item","Товары",Package],["account","Кабинет",Store],["pending","К сверке",ListChecks]];
 const scopeNames = Object.fromEntries(scopes);
 const kinds = {
   sale:"Реализация",refund:"Возвраты",realization:"Реализация с учётом возвратов",commission:"Комиссия",
@@ -387,6 +387,7 @@ export default function OzonFinanceJournal({project,accountId,products,userId}) 
   const [retry,setRetry]=useState(0);
   const [response,setResponse]=useState(null);
   const [selectedCategory,selectedArticle]=type?JSON.parse(type):[];
+  const operationLabel=selectedArticle || categories.find(([id])=>id===selectedCategory)?.[1] || "Все операции";
   const params=new URLSearchParams({project,...period}).toString();
   const responseKey=`${accountId}:${params}:${retry}`;
   useEffect(()=>{
@@ -445,28 +446,38 @@ export default function OzonFinanceJournal({project,accountId,products,userId}) 
     };
   },[report,metric,scope,product,selectedCategory,selectedArticle]);
   return <div className="rounded-2xl bg-white text-sm text-[#1E2024]">
-    <header className="relative flex flex-wrap items-center justify-between gap-x-5 gap-y-2 px-3 py-2.5 sm:px-4">
-      <div>
-        <h2 className="text-lg font-semibold">Сводка начислений</h2>
-        <p className={subtle}>{project==="droprise"?"Дропрайс":"Мелори"} · Ozon</p>
+    <header className="relative flex flex-wrap items-center gap-x-6 gap-y-2 px-3 py-3 sm:px-4 lg:flex-nowrap lg:py-3.5">
+      <div className="flex items-center gap-3 whitespace-nowrap">
+        <h2 aria-label="Сводка начислений" className="text-sm font-bold tracking-[-0.03em]">СВОДКА</h2>
+        <p className="text-xs font-semibold text-[#626879]">{project==="droprise"?"Дропрайс":"Мелори"} · Ozon</p>
       </div>
-      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
-        <div role="group" aria-label="Привязка" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-[#EDF0F4] p-0.5">
-          {scopes.map(([id,label])=><button type="button" key={id} onClick={()=>setScope(id)} aria-pressed={scope===id}
-            className={`${button} ${scope===id?"bg-white font-semibold shadow-sm":"text-[#626879]"}`}>{label}</button>)}
+      <div className="order-last flex w-full min-w-0 flex-wrap items-center gap-2 text-[12.5px] font-semibold text-[#626879] lg:order-none lg:w-auto lg:flex-nowrap">
+        <div role="group" aria-label="Привязка" className="flex shrink-0 rounded-[10px] bg-[#F5F6F8]">
+          {scopes.map(([id,label,Icon])=><button type="button" key={id} onClick={()=>setScope(id)} aria-pressed={scope===id}
+            title={label} aria-label={label}
+            className={`inline-flex h-8 items-center justify-center gap-[7px] rounded-[10px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#477AB1] ${scope===id?"w-[98px] bg-[#1E2023] font-bold text-white":"w-9 hover:text-[#1E2023]"}`}>
+            <Icon size={16} aria-hidden="true"/>{scope===id&&label}
+          </button>)}
         </div>
+        <span aria-hidden="true" className="hidden h-5 w-px shrink-0 bg-[#DFE3EB] lg:block"/>
         <OzonJournalPeriod period={period} today={historyDay()} first={history?.first} latest={history?.latest} onChange={setPeriod}/>
-        <select aria-label="Тип операции" className="min-h-9 w-[164px] max-w-full rounded-lg bg-[#EDF0F4] px-2.5 py-1.5 text-sm" value={type} onChange={event=>setType(event.target.value)}>
-          <option value="">Все операции</option>
-          {categories.map(([id,label])=><optgroup key={id} label={label}>
-            <option value={filterKey(id)}>{label} · все статьи</option>
-            {[...options.get(id)??[]].sort((a,b)=>a.localeCompare(b,"ru")).map(title=>
-              <option key={title} value={filterKey(id,title)}>{title}</option>)}
-          </optgroup>)}
-        </select>
-        <DashboardMenu options={dashboards} isVisible={isVisible} onToggle={toggleDashboard}
-          hint="Для сводки проекта в этом браузере"/>
+        <span aria-hidden="true" className="hidden h-5 w-px shrink-0 bg-[#DFE3EB] lg:block"/>
+        <label title={operationLabel} className="relative flex h-8 min-w-0 max-w-[min(100%,240px)] items-center gap-[7px] rounded-[10px] bg-[#F5F6F8] px-[11px] hover:bg-[#E9ECF1] focus-within:outline focus-within:outline-2 focus-within:outline-[#477AB1]">
+          <ListFilter size={16} className="shrink-0" aria-hidden="true"/>
+          <span className="truncate" aria-hidden="true">{operationLabel}</span>
+          <ChevronDown size={14} className="shrink-0" aria-hidden="true"/>
+          <select aria-label="Тип операции" className="absolute inset-0 h-full w-full cursor-pointer opacity-0" value={type} onChange={event=>setType(event.target.value)}>
+            <option value="">Все операции</option>
+            {categories.map(([id,label])=><optgroup key={id} label={label}>
+              <option value={filterKey(id)}>{label} · все статьи</option>
+              {[...options.get(id)??[]].sort((a,b)=>a.localeCompare(b,"ru")).map(title=>
+                <option key={title} value={filterKey(id,title)}>{title}</option>)}
+            </optgroup>)}
+          </select>
+        </label>
       </div>
+      <DashboardMenu toolbar options={dashboards} isVisible={isVisible} onToggle={toggleDashboard}
+        hint="Для сводки проекта в этом браузере"/>
     </header>
     {!current&&<p role="status" className="p-4 text-[#626879]">Загружаем начисления…</p>}
     {current?.error&&<div className="p-4" role="alert">Не удалось загрузить начисления.

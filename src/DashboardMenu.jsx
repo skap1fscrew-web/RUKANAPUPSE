@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from "react";
-import {SlidersHorizontal, X} from "lucide-react";
+import {Settings2, SlidersHorizontal, X} from "lucide-react";
 
-export default function DashboardMenu({options, isVisible, onToggle, hint}) {
+export default function DashboardMenu({options, isVisible, onToggle, hint, toolbar = false}) {
   const [open, setOpen] = useState(false);
   const menu = useRef(null);
   const trigger = useRef(null);
@@ -28,12 +28,13 @@ export default function DashboardMenu({options, isVisible, onToggle, hint}) {
     };
   }, [open]);
 
-  return <div ref={menu} className="relative shrink-0 self-start">
+  return <div ref={menu} className={toolbar ? "relative ml-auto flex shrink-0 items-center" : "relative shrink-0 self-start"}>
     <button ref={trigger} type="button" onClick={() => setOpen(value => !value)}
       aria-label="Настроить дашборды" title="Настроить дашборды" aria-expanded={open} aria-haspopup="dialog"
-      className={"flex h-9 w-9 items-center justify-center rounded-lg transition " +
+      className={toolbar ? "task-action-icon rounded-[9px] aria-expanded:bg-[#1E2023]" :
+        "flex h-9 w-9 items-center justify-center rounded-lg transition " +
         (open ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]")}>
-      <SlidersHorizontal size={16} />
+      {toolbar ? <Settings2 size={16} aria-hidden="true" className={open ? "text-white" : undefined} /> : <SlidersHorizontal size={16} />}
     </button>
     {open && <div role="dialog" aria-label="Отображение дашбордов"
       className="absolute right-0 top-full z-[80] mt-2 max-h-[70vh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-[#CBCFD8] bg-white p-3.5 text-[#636877] shadow-xl">
