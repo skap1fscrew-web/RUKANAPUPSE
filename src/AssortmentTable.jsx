@@ -158,6 +158,33 @@ const TABS = [
   { id: "base", label: "База" },
 ];
 
+function MainNavTabs({ tabs, activeTab, onSelect }) {
+  const marker = useRef(null);
+  const previous = useRef(null);
+  useLayoutEffect(() => {
+    const pill = marker.current;
+    const from = previous.current;
+    const to = pill?.parentElement;
+    previous.current = to;
+    if (!from?.isConnected || !to || from === to || !pill.animate ||
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // Оба смещения заданы в координатах меню, включая пользовательский масштаб.
+    pill.animate([
+      { transform: `translateX(${from.offsetLeft - to.offsetLeft}px)`, width: `${from.offsetWidth}px` },
+      { transform: "translateX(0)", width: "100%" },
+    ], { duration: 180, easing: "ease-out" });
+  }, [activeTab]);
+
+  return tabs.map(({ id, label }) => (
+    <button key={id} type="button" onClick={() => onSelect(id)}
+      aria-current={id === activeTab ? "page" : undefined}
+      className="relative whitespace-nowrap rounded-[10px] first:rounded-l-xl last:rounded-r-xl px-4 text-sm font-semibold text-[#636877] aria-[current=page]:text-white motion-safe:transition-colors">
+      {id === activeTab && <span ref={marker} aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-[inherit] bg-[#1E2023]" />}
+      <span className="relative z-[1]">{label}</span>
+    </button>
+  ));
+}
+
 // Задачи диаграммы Ганта (общие для всех товаров). kind задаёт поведение строки.
 // Схемы полей окна записи. type: text | link | bool | triple | choice | cost.
 // Поля type:"cost" суммируются в затраты записи (и далее в ячейку затрат дня).
@@ -2582,23 +2609,11 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           <div className="flex items-center gap-3">
             {/* Убираем прозрачные поля PNG: видимый знак заполняет квадрат 42×42, равный высоте меню. */}
             <span role="img" aria-label="AllPlugs" className="h-[36px] w-[36px] shrink-0 bg-[#1E2023]" style={{ maskImage: `url(${allplugsLogo})`, WebkitMaskImage: `url(${allplugsLogo})`, maskSize: "106.6225% 105.9603%", WebkitMaskSize: "106.6225% 105.9603%", maskPosition: "50% 44.4444%", WebkitMaskPosition: "50% 44.4444%", maskRepeat: "no-repeat", WebkitMaskRepeat: "no-repeat" }} />
-            <div className="rounded-xl inline-flex border-[0.5px] border-transparent bg-white p-1">
-              {navShown.map((t) => {
-                const on = activeTab === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    onClick={() => setActiveTab(t.id)}
-                    className="rounded-lg px-4 py-1.5 text-sm font-semibold transition"
-                    style={on ? { background: "#1E2023", color: "#fff", boxShadow: "0 0 0 2px #1E2023" } : { color: "#636877" }}
-                  >
-                    {t.label}
-                  </button>
-                );
-              })}
+            <nav aria-label="Главное меню" className="relative inline-flex h-[42px] rounded-xl bg-white">
+              <MainNavTabs tabs={navShown} activeTab={activeTab} onSelect={setActiveTab} />
               {navRest.length > 0 && (
                 <div className="relative">
-                  <button onClick={() => setNavMoreOpen((v) => !v)} title="Остальные блоки" className={"rounded-lg px-3 py-1.5 text-sm font-black tracking-tighter transition " + (navMoreOpen ? "bg-neutral-100 text-neutral-900" : "text-neutral-500 hover:bg-neutral-100")}>⋯</button>
+                  <button type="button" onClick={() => setNavMoreOpen((v) => !v)} title="Остальные блоки" aria-label="Остальные блоки" aria-expanded={navMoreOpen} className={"h-full rounded-[10px] rounded-r-xl px-3 text-sm font-black tracking-tighter transition " + (navMoreOpen ? "bg-neutral-100 text-neutral-900" : "text-neutral-500 hover:bg-neutral-100")}>⋯</button>
                   {navMoreOpen && (
                     <>
                       <div className="fixed inset-0 z-30" onClick={() => setNavMoreOpen(false)} />
@@ -2611,7 +2626,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                   )}
                 </div>
               )}
-            </div>
+            </nav>
             <span className="text-sm text-neutral-400">{activeTab === "duties" ? `${(duties.functions || []).filter((f) => !f.deletedAt).length} функций` : ""}</span>
           </div>
         {mq.on && mq.text.split("\n").map((x) => x.trim()).filter(Boolean).length > 0 && (() => {
