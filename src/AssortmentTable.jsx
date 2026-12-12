@@ -35,7 +35,7 @@ import ProjectSwitch from "./ProjectSwitch";
 import "./PurchasesBoard.css";
 import allplugsLogo from "./logo.png";
 import {
-  Bot, SlidersHorizontal, UserCheck,
+  Bot, SlidersHorizontal, UserCheck, Clock, Loader, CheckCircle2, Zap, GraduationCap, Hammer, PanelsTopLeft,
   Plus, Trash2, Archive, ImagePlus, Settings2, X, Check, Download,
   ChevronRight, ChevronDown, ChevronUp, Minus, ArrowRight, ArrowLeftRight, Copy, ExternalLink, Paperclip, Pencil,
   PanelRightOpen, Target, Focus, Calculator, ChevronLeft, Flag, AlertTriangle, GitBranch, ArrowUpRight, ZoomIn, ZoomOut, Maximize2, Minimize2, Undo2, Redo2, Square, CalendarPlus, Wand2, ListChecks, LayoutTemplate, Repeat, Users, Star, Filter, GripVertical, Columns3, List as ListIcon, Calendar as CalendarIcon, GanttChart, ClipboardCheck, PackagePlus, Megaphone, ShoppingCart, Box, FileText, Eye, EyeOff, History, Search, CalendarCheck, Camera, LogOut, User,
@@ -9473,6 +9473,24 @@ const TASK_SIZES_MEM = {}; // размер окна запоминается о�
 const taskSizeGet = (id) => { if (!id) return 0; const m = TASK_SIZES_MEM[id]; if (m === 1 || m === 2) return m; const o = lsGet("rnp.taskSizes", {}); const v = o && o[id]; return v === 1 || v === 2 ? v : 0; };
 const taskSizeSet = (id, v) => { if (!id) return; TASK_SIZES_MEM[id] = v; const o = { ...(lsGet("rnp.taskSizes", {}) || {}) }; if (v) o[id] = v; else delete o[id]; const k = Object.keys(o); if (k.length > 300) k.slice(0, k.length - 300).forEach((x) => delete o[x]); lsSet("rnp.taskSizes", o); };
 const WS_BLOCKS = [["agents", "ИИ-агенты"], ["duties", "Функционал"], ["strategy", "Карты"]]; // блоки сервиса, доступные в «Рабочей среде» задачи
+const EDITOR_STAGES = { wait: Clock, progress: Loader, done: CheckCircle2 };
+const EDITOR_PRIORITY_COLORS = { high: "var(--task-overdue)", med: "var(--task-today)", low: PRIORITIES.low.color };
+const EDITOR_MARKS = [
+  { key: "urgent", label: "Срочно", Icon: Zap },
+  { key: "edu", label: "Обучение", Icon: GraduationCap },
+  { key: "long", label: "Долго", Icon: Hammer },
+  { key: null, label: "Нет", Icon: Minus },
+];
+
+function JobEditorChoice({ active, label, Icon, color, onClick }) {
+  return (
+    <button type="button" aria-label={label} title={label} aria-pressed={active} onClick={onClick}>
+      {Icon ? <Icon size={16} aria-hidden="true" /> : <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: color }} />}
+      {active && label}
+    </button>
+  );
+}
+
 function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], taskLabels, taskTags = [], people = [], products, opTypes, batches = [], onChange, onDelete, onDuplicate, onOpenProduct, onClose, pinned, onPin }) {
   const [j, setJ] = useState(job);
   const [size, setSize] = useState(() => taskSizeGet(job && job.id)); // размер окна задачи: 0 обычный · 1 широкий · 2 на весь экран
@@ -9516,6 +9534,7 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
   const tables = Array.isArray(j.tables) ? j.tables : [];
   const openTable = tables.find((x) => x.id === tblOpen) || null;
   const fieldL = "job-editor-heading text-xs font-semibold uppercase text-[#636877]";
+  const sectionLabel = "flex items-center gap-2 text-sm font-semibold text-[#636877]";
   const addTable = () => { const nt = ttNewTable(); set("tables", [...tables, nt]); setTblOpen(nt.id); };
   const work = Array.isArray(j.work) ? j.work : [];
   const addWork = (it) => { set("work", [...work, { id: uid(), ...it }]); setWsMenu(false); setWsPick(null); };
@@ -9569,7 +9588,7 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
   const matBlock = (
     <div className="min-w-0">
       <div className="mb-3 flex items-center gap-2">
-        <div className={fieldL + " flex-1"}>Рабочая среда</div>
+        <div className={sectionLabel + " flex-1"}><PanelsTopLeft size={17} aria-hidden="true" />Рабочая среда</div>
         {addMenu}
       </div>
       {workChips}
@@ -9688,43 +9707,37 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-neutral-900/40 p-4" onClick={onClose}>
       {openTable && <TaskTableEditor table={openTable} people={people} onChange={updateTable} onClose={() => setTblOpen(null)} onDelete={() => { set("tables", tables.filter((x) => x.id !== openTable.id)); setTblOpen(null); }} />}
       <div className={"job-editor-window flex w-full flex-col overflow-hidden bg-white shadow-xl " + (big ? "h-full max-h-full max-w-none" : expanded ? "max-w-5xl max-h-[94vh]" : "max-w-3xl max-h-[88vh]")} onClick={(e) => e.stopPropagation()}>
-        {/* Шапка: компактный переключатель типа + создано + действия */}
-        <div className="job-editor-header flex flex-wrap items-center gap-2 border-b border-[#E0E3EA] px-4 py-3">
-          {/* тип выбирается только при создании; у созданной задачи — справочный бейдж без смены */}
-          {!job._new ? (() => { const m = TASK_TYPE_META.find((x) => x.key === curType) || TASK_TYPE_META[0]; return (
-            <span title="Тип задачи (после создания не меняется)" className="inline-flex items-center gap-1.5 rounded-[10px] px-3 py-2 text-[13px] font-semibold" style={{ background: curType === "project" ? "#F2DFFA" : m.bg, color: curType === "project" ? "#74477F" : m.tint }}>{m.label}</span>
-          ); })() : (
-          <div className="inline-flex rounded-xl bg-neutral-100 p-0.5">
-            {TASK_TYPE_META.map(({ key, label, short, Icon, tint, bg }) => { const on = curType === key; return (
-              <button key={key} onClick={() => setType(key)} title={label}
-                className={"inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition " + (on ? "shadow-sm" : "text-neutral-500 hover:text-neutral-700")}
-                style={on ? { background: bg, color: tint } : undefined}>
-                <Icon size={13} />{short}
-              </button>
-            ); })}
-          </div>
-          )}
-          <span className="ml-auto flex items-center gap-1">
+        <div className="job-editor-header flex flex-wrap items-center gap-2 px-4 pt-3">
+          {job._new ? (
+            <div className="job-editor-segments" role="group" aria-label="Тип задачи">
+              {TASK_TYPE_META.map(({ key, label, Icon }) => (
+                <JobEditorChoice key={key} active={curType === key} label={label} Icon={Icon} onClick={() => setType(key)} />
+              ))}
+            </div>
+          ) : (() => {
+            const { label, Icon } = TASK_TYPE_META.find((type) => type.key === curType) || TASK_TYPE_META[0];
+            return <span className="job-editor-type" title="Тип задачи (после создания не меняется)"><Icon size={16} aria-hidden="true" />{label}</span>;
+          })()}
+          <div className="job-editor-tools ml-auto flex items-center">
             {curType !== "op" && <>
-              <button onClick={() => setShowLog((v) => !v)} title={showLog ? "К деталям" : "История"} className={"rounded-md p-1 transition " + (showLog ? "bg-sky-50 text-sky-600" : "text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700")}><History size={17} /></button>
-              <span className="mx-0.5 h-4 w-px self-center bg-neutral-200" />
+              <button type="button" onClick={() => setShowLog((v) => !v)} title={showLog ? "К деталям" : "История"} aria-pressed={showLog}><History size={17} /></button>
+              <span className="mx-1.5 h-4 w-px bg-[#E0E3EA]" />
             </>}
             {onPin && (
-              <button type="button" onClick={() => onPin(j)} aria-label="Закрепить задачу" aria-pressed={pinned}
-                title={pinned ? "Открепить задачу" : "Закрепить в правом нижнем углу"}
-                className={"rounded-md p-1 transition " + (pinned ? "bg-[#ECE9FC] text-[#5E43A0]" : "text-neutral-400 hover:bg-[#EDF0F4] hover:text-[#1E2023]")}>
+              <button type="button" onClick={() => onPin(j)} aria-label={pinned ? "Открепить задачу" : "Закрепить задачу"} aria-pressed={pinned}
+                title={pinned ? "Открепить задачу" : "Закрепить в правом нижнем углу"}>
                 <Paperclip size={17} aria-hidden="true" />
               </button>
             )}
-            <button onClick={() => setSize((v) => (v + 1) % 3)} title={big ? "Обычный размер" : size === 1 ? "На весь экран" : "Шире"} className="rounded-md p-1 text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-700">{big ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button>
-            {!job._new && <button onClick={() => onDelete(j.id)} title="Удалить задачу" className="rounded-md p-1 text-neutral-400 transition hover:bg-red-50 hover:text-red-600"><Trash2 size={18} /></button>}
-            <button onClick={onClose} title="Закрыть" className="rounded-md p-1 text-neutral-400 hover:bg-neutral-100"><X size={18} /></button>
-          </span>
+            <button type="button" onClick={() => setSize((v) => (v + 1) % 3)} title={big ? "Обычный размер" : size === 1 ? "На весь экран" : "Шире"}>{big ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button>
+            {!job._new && <button type="button" onClick={() => onDelete(j.id)} title="Удалить задачу" className="hover:text-red-600"><Trash2 size={18} /></button>}
+            <button type="button" onClick={onClose} title="Закрыть"><X size={18} /></button>
+          </div>
         </div>
 
         {showLog ? renderLog() : curType === "op" ? (
           <div className="job-editor-layout grid min-h-0 flex-1 grid-cols-1 overflow-y-auto sm:grid-cols-[minmax(0,1fr)_250px]">
-            <div className="job-editor-main flex min-w-0 flex-col gap-6 border-b border-[#E0E3EA] p-6 sm:border-b-0 sm:border-r">
+            <div className="job-editor-main flex min-w-0 flex-col gap-5">
               <textarea aria-label="Название операционной задачи" value={j.title} rows={2} onChange={(event) => set("title", event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} placeholder="Название операционной задачи…" autoFocus
                 className="job-editor-title w-full resize-none break-words border-none bg-transparent text-[22px] font-semibold leading-snug text-[#1E2023] placeholder:text-neutral-300 focus:outline-none" />
               <label className={fieldL}>Заметка
@@ -9732,7 +9745,7 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
                   className="job-editor-note mt-1.5 w-full resize-y rounded-[20px] border border-[#E0E3EA] px-4 py-3 text-sm font-normal normal-case leading-relaxed tracking-normal text-[#1E2023] placeholder:text-neutral-300 focus:border-[#A4A9B5] focus:outline-none focus:ring-2 focus:ring-[#EDF0F4]" />
               </label>
             </div>
-            <aside className="job-editor-aside flex min-w-0 flex-col gap-6 p-5">
+            <aside className="job-editor-aside flex min-w-0 flex-col gap-4 p-4">
               <RecurEditor compact recur={normRecur(j.recur)} onChange={(recur) => set("recur", recur)} />
               <div className="job-editor-people flex flex-col gap-3">
                 <span className={fieldL}>Исполнитель</span>
@@ -9743,21 +9756,21 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
             </aside>
           </div>
         ) : (
-        <div className={"job-editor-layout grid min-h-0 flex-1 grid-cols-1 overflow-y-auto " + (big ? "sm:grid-cols-[442px_minmax(0,1fr)_300px]" : expanded ? "sm:grid-cols-[minmax(0,1fr)_280px]" : "sm:grid-cols-[minmax(0,1fr)_250px]")}>
+        <div className={"job-editor-layout grid min-h-0 flex-1 grid-cols-1 overflow-y-auto " + (big ? "sm:grid-cols-[minmax(0,1fr)_260px] lg:grid-cols-[minmax(0,442px)_minmax(0,1fr)_280px]" : expanded ? "sm:grid-cols-[minmax(0,1fr)_280px]" : "sm:grid-cols-[minmax(0,1fr)_250px]")}>
           {/* ЛЕВО: название · заметка · подзадачи */}
-          <div className="job-editor-main flex min-w-0 flex-col gap-6 border-b border-[#E0E3EA] p-6 sm:border-b-0 sm:border-r">
-            <textarea value={j.title} rows={1} onChange={(e) => set("title", e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} placeholder="Название задачи…" autoFocus
+          <div className="job-editor-main flex min-w-0 flex-col gap-5">
+            <textarea aria-label="Название задачи" value={j.title} rows={1} onChange={(e) => set("title", e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} placeholder="Название задачи…" autoFocus
               ref={(el) => { if (el) { el.style.height = "auto"; const lh = parseFloat(getComputedStyle(el).lineHeight) || 24; const max = lh * 3; el.style.height = Math.min(el.scrollHeight, max) + "px"; el.style.overflowY = el.scrollHeight > max + 1 ? "auto" : "hidden"; } }}
               onInput={(e) => { const el = e.target; el.style.height = "auto"; const lh = parseFloat(getComputedStyle(el).lineHeight) || 24; const max = lh * 3; el.style.height = Math.min(el.scrollHeight, max) + "px"; el.style.overflowY = el.scrollHeight > max + 1 ? "auto" : "hidden"; }}
               className="job-editor-title w-full resize-none break-words border-none bg-transparent text-[22px] font-semibold leading-snug text-[#1E2023] placeholder:text-neutral-300 focus:outline-none" />
             <div>
               <div className={fieldL + " mb-1.5"}>Заметка</div>
-              <textarea value={j.note || ""} onChange={(e) => set("note", e.target.value)} placeholder="Добавьте описание, контекст, ссылки…" rows={1}
+              <textarea aria-label="Заметка" value={j.note || ""} onChange={(e) => set("note", e.target.value)} placeholder="Добавьте описание, контекст, ссылки…" rows={1}
                 ref={noteRef} onInput={sizeNote}
                 className="job-editor-note w-full resize-none rounded-[20px] border border-[#E0E3EA] px-4 py-3 text-sm leading-relaxed text-[#1E2023] placeholder:text-neutral-300 focus:border-[#A4A9B5] focus:outline-none focus:ring-2 focus:ring-[#EDF0F4]" />
             </div>
             <div>
-              <div className="mb-2 flex items-center gap-2"><div className={fieldL}>Подзадачи</div>{checklist.length > 0 && <span className={"rounded-full px-2 py-0.5 text-[12px] font-extrabold " + (cdone === checklist.length ? "bg-green-100 text-green-700" : "bg-neutral-100 text-neutral-500")}>{cdone}/{checklist.length}</span>}<span className="flex-1" /><button onClick={addCheck} className="job-editor-add" aria-label="Добавить подзадачу" title="Добавить подзадачу"><Plus size={18} /></button></div>
+              <div className="mb-2 flex items-center gap-2"><div className={sectionLabel}><ListChecks size={17} aria-hidden="true" />Подзадачи</div>{checklist.length > 0 && <span className={"rounded-full px-2 py-0.5 text-[12px] font-extrabold " + (cdone === checklist.length ? "bg-green-100 text-green-700" : "bg-neutral-100 text-neutral-500")}>{cdone}/{checklist.length}</span>}<span className="flex-1" /><button onClick={addCheck} className="job-editor-add" aria-label="Добавить подзадачу" title="Добавить подзадачу"><Plus size={18} /></button></div>
               <div className="flex flex-col">
                 {checklist.filter((c) => !c.done).map((c) => renderSubRow(c))}
               </div>
@@ -9775,7 +9788,7 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
 
             {/* Вложения */}
             <div onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)} onDrop={(e) => { e.preventDefault(); setDragOver(false); addFiles(e.dataTransfer.files); }}>
-              <div className="mb-2 flex items-center gap-2"><div className={fieldL + " flex-1"}>Вложения</div><button onClick={() => fileInputRef.current?.click()} className="job-editor-add" aria-label="Прикрепить файл" title="Прикрепить файл"><Plus size={18} /></button></div>
+              <div className="mb-2 flex items-center gap-2"><div className={sectionLabel + " flex-1"}><Paperclip size={17} aria-hidden="true" />Вложения</div><button onClick={() => fileInputRef.current?.click()} className="job-editor-add" aria-label="Прикрепить файл" title="Прикрепить файл"><Plus size={18} /></button></div>
               <input ref={fileInputRef} type="file" multiple className="hidden" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
               <div className="flex flex-wrap items-center gap-2.5">
                 {files.map((f) => (f.isImage ? (
@@ -9801,53 +9814,52 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
             </div>
           </div>
 
-          {big && <div className="flex flex-col gap-5 border-b border-neutral-100 bg-neutral-50/50 p-5 sm:border-b-0 sm:border-r">{matBlock}</div>}
+          {big && <div className="flex min-w-0 flex-col gap-5 sm:col-span-2 lg:col-span-1">{matBlock}</div>}
           {/* ПРАВО: настройки */}
-          <div className="job-editor-aside flex min-w-0 flex-col gap-6 p-5">
+          <div className="job-editor-aside flex min-w-0 flex-col gap-4 p-4 sm:col-start-2 sm:row-start-1 lg:col-start-auto lg:row-start-auto">
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
                 <span className={fieldL}>Даты</span>
-                <button onClick={() => { if (datesOn) setJ((o) => ({ ...o, start: null, date: null })); else set("start", isoYMD(new Date())); }} title={datesOn ? "Убрать даты" : "Задать даты"} className="relative h-[22px] w-[38px] shrink-0 rounded-full transition" style={{ background: datesOn ? "#1E2023" : "#A4A9B5" }}>
+                <button onClick={() => { if (datesOn) setJ((o) => ({ ...o, start: null, date: null })); else set("start", isoYMD(new Date())); }} role="switch" aria-label="Даты" aria-checked={datesOn} title={datesOn ? "Убрать даты" : "Задать даты"} className="relative h-[22px] w-[38px] shrink-0 rounded-full transition" style={{ background: datesOn ? "#1E2023" : "#A4A9B5" }}>
                   <span className="absolute top-0.5 h-[18px] w-[18px] rounded-full bg-white shadow transition-all" style={{ left: datesOn ? 18 : 2 }} />
                 </button>
               </div>
               {datesOn ? (
                 <>
                   <label className="flex items-center justify-between gap-3">
-                    <span className="text-sm text-neutral-600">Начало</span>
-                    <input type="date" value={j.start || ""} onChange={(e) => set("start", e.target.value || null)} max={j.date || undefined} className="rounded-lg border border-neutral-200 px-2 py-1 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
+                    <span className="text-[13px] text-[#636877]">Начало</span>
+                    <input type="date" value={j.start || ""} onChange={(e) => set("start", e.target.value || null)} max={j.date || undefined} className="min-w-0 rounded-[10px] bg-white px-2 py-1.5 text-[13px] font-semibold" />
                   </label>
                   <label className="flex items-center justify-between gap-3">
-                    <span className="text-sm text-neutral-600">Дедлайн</span>
-                    <input type="date" value={j.date || ""} onChange={(e) => set("date", e.target.value || null)} className="rounded-lg border border-neutral-200 px-2 py-1 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none" />
+                    <span className="text-[13px] text-[#636877]">Дедлайн</span>
+                    <input type="date" value={j.date || ""} onChange={(e) => set("date", e.target.value || null)} className="min-w-0 rounded-[10px] bg-white px-2 py-1.5 text-[13px] font-semibold" />
                   </label>
                 </>
               ) : null}
             </div>
             <div className="flex flex-col gap-1.5">
               <span className={fieldL}>Статус</span>
-              <div className="job-editor-segments inline-flex rounded-xl bg-[#EBEFF3] p-[3px]">
-                {STAGE_ORDER.map((k) => { const on = stageOf(j) === k; return (
-                  <button key={k} onClick={() => setJ((o) => applyStage(o, k))} aria-pressed={on} className="flex-1 whitespace-nowrap rounded-[9px] px-1 py-2 text-[11px] font-semibold" style={{ background: on ? "#fff" : "transparent", color: on ? "#636877" : "#9DA4B2" }}>{STAGES[k].label}</button>
-                ); })}
+              <div className="job-editor-segments" role="group" aria-label="Статус">
+                {STAGE_ORDER.map((k) => (
+                  <JobEditorChoice key={k} label={STAGES[k].label} Icon={EDITOR_STAGES[k]} active={stageOf(j) === k} onClick={() => setJ((o) => applyStage(o, k))} />
+                ))}
               </div>
             </div>
             <div className="flex flex-col gap-1.5">
               <span className={fieldL}>Приоритет</span>
-              <div className="job-editor-segments inline-flex rounded-xl bg-[#EBEFF3] p-[3px]">
+              <div className="job-editor-segments" role="group" aria-label="Приоритет">
                 {Object.keys(PRIORITIES).map((k) => (
-                  <button key={k} onClick={() => set("priority", k)} aria-pressed={j.priority === k} className="flex-1 rounded-[9px] px-1 py-2 text-[11px] font-semibold" style={{ background: j.priority === k ? "#fff" : "transparent", color: j.priority === k ? "#636877" : "#9DA4B2" }}>{PRIORITIES[k].label}</button>
+                  <JobEditorChoice key={k} label={PRIORITIES[k].label} color={EDITOR_PRIORITY_COLORS[k]} active={j.priority === k} onClick={() => set("priority", k)} />
                 ))}
               </div>
             </div>
             {curType === "project" && (
               <div className="flex flex-col gap-1.5">
                 <span className={fieldL}>Метка</span>
-                <div className="job-editor-segments job-editor-marks inline-flex w-full rounded-xl bg-[#EBEFF3] p-[3px]">
-                  {JOB_MARKS.map(([id, ic]) => (
-                    <button key={id} onClick={() => set("mark", j.mark === id ? null : id)} aria-pressed={j.mark === id} className={"flex flex-1 items-center justify-center rounded-[9px] px-2 py-2 text-[17px] leading-none transition " + (j.mark === id ? "bg-white" : "")}>{ic}</button>
+                <div className="job-editor-segments" role="group" aria-label="Метка">
+                  {EDITOR_MARKS.map(({ key, label, Icon }) => (
+                    <JobEditorChoice key={key ?? "none"} label={label} Icon={Icon} active={(j.mark || null) === key} onClick={() => set("mark", j.mark === key ? null : key)} />
                   ))}
-                  <button onClick={() => set("mark", null)} aria-pressed={!j.mark} className={"flex flex-1 items-center justify-center rounded-[9px] px-2 py-2 text-xs font-semibold transition " + (!j.mark ? "bg-white text-[#636877]" : "text-[#9DA4B2]")}>нет</button>
                 </div>
               </div>
             )}

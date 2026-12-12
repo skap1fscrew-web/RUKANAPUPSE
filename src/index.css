@@ -181,30 +181,59 @@ body { margin: 0; }
 
 /* Оформление окна задачи; общие компоненты вне окна не затрагиваются. */
 .job-editor-window {
-  border: 1px solid #D6DAE2;
-  border-radius: 22px;
+  border-radius: 20px;
   color: #1E2023;
 }
-/* Шапка существующей задачи: 60,5 → 48,4 px (−20%), без уменьшения текста. */
-.job-editor-window .job-editor-header {
-  padding-block: 5.95px;
-  flex-shrink: 0;
+.job-editor-header { flex-shrink: 0; }
+.job-editor-layout {
+  gap: 20px;
+  padding: 18px 16px 16px 22px;
 }
-/* Статус/приоритет: 38,5 → 32,725 px; метка: 39 → 33,15 px (−15%). */
-.job-editor-window .job-editor-segments {
-  height: calc(38.5px * .85);
-  padding-block: calc(3px * .85);
-  align-items: stretch;
+.job-editor-main { padding-top: 4px; }
+.job-editor-tools > button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  color: #636877;
 }
-.job-editor-window .job-editor-segments.job-editor-marks {
-  height: calc(39px * .85);
-}
-.job-editor-window .job-editor-segments > button {
+.job-editor-tools > button:hover { background: #EDF0F4; }
+.job-editor-segments {
   display: flex;
+  background: #E9EDF2;
+  border-radius: 10px;
+}
+.job-editor-header .job-editor-segments { background: #F6F7F9; }
+.job-editor-segments > button,
+.job-editor-type {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding-block: 0;
-  min-height: 0;
+  flex: 1 0 auto;
+  gap: 6px;
+  min-width: 32px;
+  height: 34px;
+  padding: 0 7px;
+  border-radius: 10px;
+  color: #636877;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.job-editor-type { flex: none; padding-inline: 13px; }
+.job-editor-segments > button:hover { background: #E0E3EA; }
+.job-editor-segments > button[aria-pressed="true"] { padding-inline: 12px; }
+.job-editor-segments > button[aria-pressed="true"],
+.job-editor-tools > button[aria-pressed="true"],
+.job-editor-type {
+  background: #1E2023;
+  color: white;
+}
+@media (max-width: 639px) {
+  .job-editor-layout { padding: 12px; }
+  .job-editor-header { padding-inline: 12px; }
+  .job-editor-segments > button { padding-inline: 5px; }
 }
 .job-editor-window .job-editor-heading {
   letter-spacing: 0;
@@ -212,8 +241,12 @@ body { margin: 0; }
 }
 .job-editor-window .job-editor-aside {
   background: #F5F6F8;
+  border-radius: 16px;
+  align-self: start;
 }
 .job-editor-window .job-editor-note {
+  display: block;
+  background: white;
   min-height: 120px;
 }
 .job-editor-window .job-editor-add {
@@ -238,8 +271,11 @@ body { margin: 0; }
 }
 .job-editor-window .job-editor-people button {
   max-width: 100%;
-  border-color: transparent;
-  background: #EBEFF3;
+  border: 0;
+  border-radius: 10px;
+  background: white;
+  padding: 4px 9px 4px 5px;
+  font-size: 12px;
   color: #636877;
   overflow-wrap: anywhere;
 }
@@ -353,10 +389,12 @@ body { margin: 0; }
   height: 20px;
   background: #E2E5EB;
 }
-.tasks-column {
+.tasks-column, .job-editor-window {
   --task-high: #ffe5ed;
   --task-today: #ff6c36;
   --task-overdue: #ff005a;
+}
+.tasks-column {
   --column-bg: #f6f7f9;
   --column-edge: transparent;
   --column-radius: 1rem;
@@ -364,7 +402,7 @@ body { margin: 0; }
 /* Исходные цвета образцов в Display P3 без потери насыщенности при переводе в sRGB. */
 @media (color-gamut: p3) {
   @supports (color: color(display-p3 1 0 0)) {
-    .tasks-column {
+    .tasks-column, .job-editor-window {
       --task-high: color(display-p3 1 0.901961 0.929412);
       --task-today: color(display-p3 1 0.466667 0.282353);
       --task-overdue: color(display-p3 0.917647 0.164706 0.364706);
