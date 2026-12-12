@@ -510,7 +510,7 @@ export default function OzonFinanceJournal({project,accountId,products,userId}) 
   return <div className="rounded-2xl bg-white text-sm text-[#1E2024]">
     <header className="relative flex flex-wrap items-center gap-x-6 gap-y-2 px-3 py-3 sm:px-4 lg:flex-nowrap lg:py-3.5">
       <div className="flex items-center gap-3 whitespace-nowrap">
-        <h2 aria-label="Сводка начислений" className="text-sm font-bold tracking-[-0.03em]">СВОДКА</h2>
+        <h2 aria-label="Сводка начислений" className="text-sm font-semibold tracking-[-0.03em]">СВОДКА</h2>
         <p className="text-xs font-semibold text-[#626879]">{project==="droprise"?"Дропрайс":"Мелори"} · Ozon</p>
       </div>
       <div className="order-last flex w-full min-w-0 flex-wrap items-center gap-2 text-[12.5px] font-semibold text-[#626879] lg:order-none lg:w-auto lg:flex-nowrap">
