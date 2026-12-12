@@ -8,7 +8,7 @@ import { isRnpDayEntry, RnpDayEntries, RnpDayEntryCell } from './RnpDayEntries';
 import {RNP_AUTOMATIC_ROWS,RNP_COMMENT_ROW,RNP_FINANCE_ROWS,RNP_STOCK_METRICS,RNP_OZON_ACCRUALS,RNP_OZON_SALES_PRICE,RNP_OZON_TAX,RNP_OZON_PROFIT,RNP_OZON_ROI,getRnpMetricGroups,getVisibleRnpGroups,normalizeRnpRowSettings} from './lib/rnpRowSettings';
 import {RnpOzonAccrualCell,RnpOzonAccrualPopover,RnpOzonProfit,RnpOzonSalesPrice,RnpOzonTaxCell,rnpOzonAccrualItem,useRnpAccruals} from './RnpOzonAccruals';
 import TaxSettings from './TaxSettings';
-import {groupMetrics, makeRnpGroups, RNP_ABC_PREFIX, rnpAbcKey, shiftRnpDay, unchangedPriceDays, validCustomGroup} from './lib/rnpGroups';
+import {groupMetrics, makeRnpGroups, RNP_ABC_PREFIX, rnpAbcKey, shiftRnpDay, sortRnpProducts, totalStockValue, unchangedPriceDays, validCustomGroup} from './lib/rnpGroups';
 import {OWN_WAREHOUSES, scopedMsStock, cardStockSources} from './lib/projectStock';
 import {ProductStockDetails, ProductStockPreview} from './ProductStock';
 import {ProductSalesDynamicsDetails, ProductSalesDynamicsPreview, useProductSalesHistory} from './ProductSalesDynamics';
@@ -10164,8 +10164,10 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const [saleFilters,setSaleFilters]=useState({});
   const [groupsOpen, setGroupsOpen] = useState(() => !singleProduct && lsGet("rnp.groupsOpen", !window.matchMedia("(max-width: 900px)").matches));
   const [groupSelections, setGroupSelections] = useState({});
+  const [sortSelections, setSortSelections] = useState({});
   const [customGroups, setCustomGroups] = useState({});
   const groupScope = `${project}:${marketplace}`;
+  const sort = sortSelections[groupScope] ?? null;
   const commentScope = `${groupScope}:${endOff}:${todayISO}`;
   const customSetting = `${project}:rnp.customGroup`;
   const customRule = customGroups[project] ?? lsGet(customSetting, null);
@@ -10174,12 +10176,19 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
     setGroupsOpen(!groupsOpen);
     lsSet("rnp.groupsOpen", !groupsOpen);
   };
-  const chooseGroup = id => {
-    setGroupSelections(previous => ({...previous, [groupScope]: id}));
+  const resetGroupView = () => {
     setFocusId(null);
     setFundPop(null);
     if (window.matchMedia("(max-width: 900px)").matches) setGroupsOpen(false);
     if (tableScrollRef.current) tableScrollRef.current.scrollTop = 0;
+  };
+  const chooseGroup = id => {
+    setGroupSelections(previous => ({...previous, [groupScope]: id}));
+    resetGroupView();
+  };
+  const chooseSort = id => {
+    setSortSelections(previous => ({...previous, [groupScope]: id}));
+    resetGroupView();
   };
   const saveGroup = rule => {
     setCustomGroups(previous => ({...previous, [project]: rule}));
@@ -10402,13 +10411,13 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
     .filter((p) => { if (!pur) return true; const bt = (purchaseBatches || []).find((x) => x.id === pur); return !!bt && (bt.items || []).some((it) => it.productId === p.id); })
     .filter((p) => !q.trim() || ((p.name || "") + " " + (p.code || "") + " " + (p.wb || "")).toLowerCase().includes(q.trim().toLowerCase()));
   const analyses = new Map();
+  const roiItems = marketplace === "ym" ? ymDay(groupDay)?.roi : marketplace === "wb"
+    ? wbDay(groupDay)?.roi?.items : roiHistory.scope === stockScope ? roiHistory.days?.[groupDay]?.items : null;
   if (!singleProduct) {
     const priceDays = stockHistory.scope === stockScope ? stockHistory.priceDays : {};
     const historicalStock = inventoryHistory.scope === inventoryScope ? inventoryHistory.days?.[groupDay] : null;
     const marketStock = stockHistory.scope === stockScope ? stockHistory.days?.[groupDay] : null;
     const ymStock = ymDay(groupDay)?.stock;
-    const roiItems = marketplace === "ym" ? ymDay(groupDay)?.roi : marketplace === "wb"
-      ? wbDay(groupDay)?.roi?.items : roiHistory.scope === stockScope ? roiHistory.days?.[groupDay]?.items : null;
     for (const product of filteredProducts) {
       const code = String(product.code || "");
       const wbId = String(product.wb || "").trim();
@@ -10450,8 +10459,14 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
   const activeGroup = groups.find(group => group.id === groupSelections[groupScope]) || groups[0];
   const grouping = activeGroup && activeGroup.id !== "all";
   const productsById = grouping ? new Map(filteredProducts.map(product => [product.id, product])) : null;
-  const list = grouping ? activeGroup.ids.map(id => productsById.get(id)) : filteredProducts;
-  const batchScope = JSON.stringify([project, activeGroup?.id, st, pur, saleFilter, q.trim().toLowerCase()]);
+  const groupProducts = grouping ? activeGroup.ids.map(id => productsById.get(id)) : filteredProducts;
+  const list = sortRnpProducts(groupProducts, sort, product => {
+    if (sort === "roi") return roiItems?.[product.code]?.roi;
+    const own = stockDay(product, groupDay, true);
+    const market = marketplace === "ym" ? yandexStockDay(product, groupDay) : stockDay(product, groupDay);
+    return totalStockValue(own.value, market.value);
+  });
+  const batchScope = JSON.stringify([groupScope, activeGroup?.id, sort, st, pur, saleFilter, q.trim().toLowerCase()]);
   const productLimit = productBatch?.scope === batchScope ? productBatch.limit : RNP_PRODUCT_BATCH_SIZE;
   const hasMoreProducts = list.length > productLimit;
   useEffect(() => {
@@ -10776,7 +10791,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
                         const market = marketplace === "ym" ? yandexStockDay(p, d.key) : stockDay(p, d.key);
                         const hasOwn = own.value != null && Number.isFinite(Number(own.value));
                         const hasMarket = market.value != null && Number.isFinite(Number(market.value));
-                        const value = hasOwn && hasMarket ? Number(own.value) + Number(market.value) : null;
+                        const value = totalStockValue(own.value, market.value);
                         const uncertain = value != null && (own.uncertain || market.uncertain);
                         const ownText = hasOwn ? `${Number(own.value).toLocaleString("ru-RU")} шт.` : "нет данных";
                         const marketText = hasMarket ? `${Number(market.value).toLocaleString("ru-RU")} шт.` : "нет данных";
@@ -10941,7 +10956,7 @@ function RnpOverview({ singleProduct = false, ozAd, ozData, ozLoading, ozMsg, on
         </RnpTableScroll>
       )}
     </div>
-    {!singleProduct && groupsOpen && <RnpProductGroups key={project} groups={groups} filters={groupFilters} selected={activeGroup.id} marketplace={marketplaceLabel} date={groupDateLabel} custom={customGroup} onSelect={chooseGroup} onClose={toggleGroups} onSave={saveGroup}/>}
+    {!singleProduct && groupsOpen && <RnpProductGroups key={project} groups={groups} filters={groupFilters} selected={activeGroup.id} sort={sort} onSort={chooseSort} marketplace={marketplaceLabel} date={groupDateLabel} custom={customGroup} onSelect={chooseGroup} onClose={toggleGroups} onSave={saveGroup}/>}
     {abcMenuProduct && onSetAbc && <RnpProductAbcMenu anchor={abcMenu.anchor} category={abcCategory(abcSettings[rnpAbcKey(marketplace, abcMenuProduct.id)])}
       onClose={closeAbcMenu} onSelect={option => onSetAbc(marketplace, abcMenuProduct.id, option)} />}
     {selectedAccrualDay && !selectedAccrualDay.unavailable && <RnpOzonAccrualPopover id={accrualPopupId} anchor={accrualSelection.anchor}

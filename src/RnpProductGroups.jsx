@@ -1,13 +1,17 @@
 import {useState} from 'react';
-import {ChevronDown, CircleHelp, Layers, ListFilter, Megaphone, Package, PanelRightClose, Plus, ShoppingBag, Star, Tag, TrendingDown, Warehouse} from 'lucide-react';
+import {ArrowDown, ArrowUp, ChevronDown, CircleHelp, Layers, ListFilter, Megaphone, PanelRightClose, Plus, ShoppingBag, Star, Tag, Warehouse} from 'lucide-react';
 import {RNP_GROUP_METRICS, validCustomGroup} from './lib/rnpGroups';
 
-const icons = {all: Layers, abc: Star, stock: Package, roi: TrendingDown, cover: Warehouse,
+const icons = {all: Layers, abc: Star, cover: Warehouse,
   price: Tag, ads: Megaphone, orders: ShoppingBag, missing: CircleHelp, custom: ListFilter};
 const defaultRule = {name: '', metric: 'roi', operator: 'lt', limit: 25};
+const sorts = [
+  {id: 'stock', label: 'Общий остаток', hint: 'Общий остаток по убыванию', Icon: ArrowDown},
+  {id: 'roi', label: 'ROI прогноз', hint: 'Прогноз ROI по возрастанию', Icon: ArrowUp},
+];
 const field = 'mt-1 h-8 w-full min-w-0 rounded-lg border border-neutral-200 bg-white px-2 text-xs text-[#1E2023]';
 
-export default function RnpProductGroups({groups, filters, selected, marketplace, date, custom, onSelect, onClose, onSave}) {
+export default function RnpProductGroups({groups, filters, selected, sort, onSort, marketplace, date, custom, onSelect, onClose, onSave}) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(defaultRule);
   const patch = (key, value) => setDraft(previous => ({...previous, [key]: value}));
@@ -40,6 +44,19 @@ export default function RnpProductGroups({groups, filters, selected, marketplace
             </span>
           </label>
         ))}
+      </div>
+      <div role="group" aria-label="Быстрая сортировка" className="mb-2.5">
+        <h3 className="px-2 pb-1.5 pt-1 text-[11px] font-semibold uppercase tracking-wide text-[#636877]">Сортировка</h3>
+        <div className="flex rounded-[10px] bg-[#F6F7F9]">
+          {sorts.map(({id, label, hint, Icon}) => (
+            <button type="button" key={id} onClick={() => onSort(sort === id ? null : id)}
+              aria-pressed={sort === id} aria-label={hint} title={sort === id ? 'Сбросить сортировку' : hint}
+              className={'flex min-h-[34px] flex-auto items-center justify-center gap-1 rounded-[10px] px-1 text-xs font-semibold ' +
+                (sort === id ? 'bg-[#1E2023] text-white' : 'text-[#636877] hover:bg-[#E9EDF2]')}>
+              <Icon size={15} aria-hidden="true" className="shrink-0"/>{label}
+            </button>
+          ))}
+        </div>
       </div>
       {groups.map(group => {
         const Icon = icons[group.icon];

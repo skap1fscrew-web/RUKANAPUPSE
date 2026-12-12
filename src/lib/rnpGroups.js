@@ -5,6 +5,22 @@ export function shiftRnpDay(day, offset) {
 export const groupNumber = (value, digits = 0) => value.toLocaleString('ru-RU', {maximumFractionDigits: digits});
 const known = Number.isFinite;
 
+export function totalStockValue(own, market) {
+  if (own == null || market == null || !known(Number(own)) || !known(Number(market))) return null;
+  return Number(own) + Number(market);
+}
+
+export function sortRnpProducts(products, sort, valueFor) {
+  if (!sort) return products;
+  const direction = sort === 'stock' ? -1 : 1;
+  return products.map(product => ({product, value: valueFor(product)}))
+    .sort((a, b) => {
+      if (!known(a.value) || !known(b.value)) return Number(known(b.value)) - Number(known(a.value));
+      return direction * (a.value - b.value);
+    })
+    .map(entry => entry.product);
+}
+
 // A gap or a range of variant prices cannot prove that the price stayed the same.
 export function unchangedPriceDays(snapshots, key, day, firstDay) {
   if (!key) return null;
@@ -52,8 +68,6 @@ export function makeRnpGroups(products, metrics, marketplace, custom, abcSetting
   const linked = products.filter(p => metrics.get(p.id)?.linked);
   const definitions = [
     {id: 'abc', label: 'Категория A', section: 'Приоритет', icon: 'abc', rule: 'Категория A на выбранной площадке', value: p => abcSettings[rnpAbcKey(marketplace, p.id)] || null, match: value => value === 'A', reason: () => 'ABC · категория A'},
-    {id: 'stock', label: 'Большой остаток', icon: 'stock', rule: 'Топ-10 · наш склад + склад площадки', metric: 'stock', match: n => n > 0, order: -1, max: 10},
-    {id: 'roi', label: 'Низкий ROI', icon: 'roi', rule: 'Прогноз ниже 20%', metric: 'roi', match: n => n < 20, order: 1},
     {id: 'overstock', label: 'Долгий запас', icon: 'cover', rule: 'Больше 60 дней по заказам за 7 дней', metric: 'cover', value: (_, m) => m.units === 0 ? 0 : m.cover, match: n => n > 60, order: -1},
     {id: 'price', label: 'Давно не меняли цену', section: 'Цена и продвижение', icon: 'price', rule: 'Цена продавца без изменений 21+ день', metric: 'age', value: (_, m) => m.ageExact || m.age >= 21 ? m.age : null, match: n => n >= 21, order: -1, unavailable: marketplace === 'ym' ? 'Нет истории снимков цен ЯМ' : undefined},
     {id: 'ads', label: 'Высокий ДРР', icon: 'ads', rule: 'ДРРвз выше 10% за 7 дней', metric: 'drr', match: n => n > 10, order: -1, unavailable: marketplace === 'ym' ? 'Реклама ЯМ не разделена по ИП' : undefined},
@@ -73,18 +87,17 @@ export function makeRnpGroups(products, metrics, marketplace, custom, abcSetting
       unavailable: marketplace === 'ym' && ['age', 'drr'].includes(metric) ? 'На ЯМ нет данных для этого условия' : undefined});
   }
   return [all, ...definitions.map(definition => {
-    const {metric, order, max, unavailable} = definition;
+    const {metric, order, unavailable} = definition;
     const values = linked.map(p => ({id: p.id, value: definition.value ? definition.value(p, metrics.get(p.id)) : metrics.get(p.id)[metric]}));
     const matches = unavailable ? [] : values.filter(({value}) => value != null && definition.match(value));
     if (order) matches.sort((a, b) => order * (a.value - b.value));
-    const ranked = max ? matches.slice(0, max) : matches;
-    const reasons = new Map(ranked.map(({id, value}) => {
+    const reasons = new Map(matches.map(({id, value}) => {
       if (definition.reason) return [id, definition.reason(value)];
       const spec = RNP_GROUP_METRICS[metric];
       const prefix = {roi: 'ROI ', stock: 'Остаток ', age: 'Без смены цены ≥ ', cover: 'Запас ', drr: 'ДРРвз '}[metric];
       return [id, `${prefix}${groupNumber(value, spec.digits)}${spec.suffix}`];
     }));
     const unknown = unavailable ? linked.length : values.filter(({value}) => value == null).length;
-    return {...definition, ids: ranked.map(({id}) => id), unknown, reasons};
+    return {...definition, ids: matches.map(({id}) => id), unknown, reasons};
   })];
 }
