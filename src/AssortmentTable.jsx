@@ -8644,11 +8644,10 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, selected
     <div className="flex min-h-full gap-3 pb-1">
       {columns.map((col) => { const isStatusGroup = groupBy === "status"; const canCollapse = isStatusGroup || groupBy === "priority"; const collapsed = canCollapse && !!colsCollapsed[col.key]; const wideCol = wide && isStatusGroup && !collapsed; const columnId = `${boardId}-${col.key}`; return (
         <section key={col.key} aria-labelledby={columnId}
-          {...dropHandlers(col)}
           data-group={groupBy}
-          className={"tasks-column flex shrink-0 flex-col rounded-2xl p-2.5 transition " + (collapsed ? "w-auto self-start" : widePriority ? "w-[calc((100%-1.5rem)/3)] min-w-[19rem] self-start" : wideCol ? "w-[30rem]" : "w-72")}
+          className={"tasks-column flex shrink-0 flex-col " + (collapsed ? "w-auto" : widePriority ? "w-[calc((100%-1.5rem)/3)] min-w-[19rem]" : wideCol ? "w-[30rem]" : "w-72")}
           data-drag-over={overCol === col.key || undefined}>
-          <div className={"flex items-center gap-2 px-1 " + (collapsed ? "" : "mb-2")}>
+          <div {...dropHandlers(col)} className="tasks-column-header flex shrink-0 items-center gap-2">
             {canCollapse && <button type="button" aria-expanded={!collapsed} onClick={() => setColsCollapsed((o) => ({ ...o, [col.key]: !o[col.key] }))} title={collapsed ? "Раскрыть" : "Свернуть"} className="-ml-0.5 shrink-0 text-neutral-400 transition hover:text-neutral-700"><ChevronRight size={15} className={"transition " + (collapsed ? "" : "rotate-90")} /></button>}
             <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: col.color }} />
             <span id={columnId} className="truncate text-xs font-bold uppercase tracking-wide text-neutral-600">{col.name}</span>
@@ -8657,38 +8656,42 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, selected
             </span>
             {!collapsed && <button onClick={() => onAddJob({ ...col.preset })} title="Добавить задачу" className="ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-neutral-400 transition hover:bg-neutral-200/70 hover:text-neutral-700"><Plus size={15} /></button>}
           </div>
-          {!collapsed && (widePriority ? (
-            activeStages.length > 0 && (
-              <div className="flex min-h-[40px] gap-2">
-                {activeStages.map((stage) => (
-                  <section key={stage} aria-label={STAGES[stage].label} {...dropHandlers(col, stage)}
-                    className={"flex min-w-0 flex-1 flex-col gap-2 rounded-md " + (overCol === `${col.key}:${stage}` ? "bg-orange-50" : "")}>
-                    {byCol[col.key].filter((job) => stageOf(job) === stage).map(jobCard)}
-                  </section>
-                ))}
-              </div>
-            )
-          ) : wideCol ? (
-            <div className="flex min-h-[40px] gap-2">
-              <div className="flex min-w-0 flex-1 flex-col gap-2">{byCol[col.key].filter((j) => j.priority !== "high").map((j) => jobCard(j))}</div>
-              <div className="flex min-w-0 flex-1 flex-col gap-2">{byCol[col.key].filter((j) => j.priority === "high").map((j) => jobCard(j))}</div>
+          {!collapsed && (
+            <div {...dropHandlers(col)} className={"tasks-column-body shrink-0" + (widePriority ? "" : " grow")}>
+              {widePriority ? (
+                activeStages.length > 0 && (
+                  <div className="flex min-h-[40px] gap-2">
+                    {activeStages.map((stage) => (
+                      <section key={stage} aria-label={STAGES[stage].label} {...dropHandlers(col, stage)}
+                        className={"flex min-w-0 flex-1 flex-col gap-2 rounded-md " + (overCol === `${col.key}:${stage}` ? "bg-orange-50" : "")}>
+                        {byCol[col.key].filter((job) => stageOf(job) === stage).map(jobCard)}
+                      </section>
+                    ))}
+                  </div>
+                )
+              ) : wideCol ? (
+                <div className="flex min-h-[40px] gap-2">
+                  <div className="flex min-w-0 flex-1 flex-col gap-2">{byCol[col.key].filter((j) => j.priority !== "high").map((j) => jobCard(j))}</div>
+                  <div className="flex min-w-0 flex-1 flex-col gap-2">{byCol[col.key].filter((j) => j.priority === "high").map((j) => jobCard(j))}</div>
+                </div>
+              ) : (
+                <div className="flex min-h-[40px] flex-col gap-2">
+                  {(groupBy === "status" ? byCol[col.key] : byCol[col.key].filter((j) => stageOf(j) !== "done")).map((j) => jobCard(j))}
+                </div>
+              )}
+              {!isStatusGroup && (!widePriority || visibleStages.includes("done")) && (() => { const doneJobs = byCol[col.key].filter((j) => stageOf(j) === "done"); if (!widePriority && !doneJobs.length) return null; const open = !!doneOpen[col.key]; return (
+                <div {...(widePriority ? dropHandlers(col, "done") : {})} className={"tasks-done mt-2 pt-2 " + (overCol === `${col.key}:done` ? "bg-orange-50" : "")}>
+                  <button type="button" aria-expanded={open} onClick={() => setDoneOpen((o) => ({ ...o, [col.key]: !o[col.key] }))} className="flex w-full items-center gap-1.5 rounded-lg px-1.5 py-1 text-[11px] font-bold uppercase tracking-wide text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-600">
+                    <ChevronRight size={13} className={"transition " + (open ? "rotate-90" : "")} />
+                    {widePriority && <span className="h-1.5 w-1.5 shrink-0 rounded-sm" style={{ background: STAGES.done.color }} />}
+                    {widePriority ? STAGES.done.label : "Выполненные"}
+                    <span className="rounded-full bg-neutral-200/70 px-1.5 text-[11px] font-bold text-neutral-500">{doneJobs.length}</span>
+                  </button>
+                  {open && <div className="mt-2 flex flex-col gap-2">{doneJobs.map((j) => jobCard(j))}</div>}
+                </div>
+              ); })()}
             </div>
-          ) : (
-            <div className="flex min-h-[40px] flex-col gap-2">
-              {(groupBy === "status" ? byCol[col.key] : byCol[col.key].filter((j) => stageOf(j) !== "done")).map((j) => jobCard(j))}
-            </div>
-          ))}
-          {!collapsed && !isStatusGroup && (!widePriority || visibleStages.includes("done")) && (() => { const doneJobs = byCol[col.key].filter((j) => stageOf(j) === "done"); if (!widePriority && !doneJobs.length) return null; const open = !!doneOpen[col.key]; return (
-            <div {...(widePriority ? dropHandlers(col, "done") : {})} className={"tasks-done mt-2 pt-2 " + (overCol === `${col.key}:done` ? "bg-orange-50" : "")}>
-              <button type="button" aria-expanded={open} onClick={() => setDoneOpen((o) => ({ ...o, [col.key]: !o[col.key] }))} className="flex w-full items-center gap-1.5 rounded-lg px-1.5 py-1 text-[11px] font-bold uppercase tracking-wide text-neutral-400 transition hover:bg-neutral-100 hover:text-neutral-600">
-                <ChevronRight size={13} className={"transition " + (open ? "rotate-90" : "")} />
-                {widePriority && <span className="h-1.5 w-1.5 shrink-0 rounded-sm" style={{ background: STAGES.done.color }} />}
-                {widePriority ? STAGES.done.label : "Выполненные"}
-                <span className="rounded-full bg-neutral-200/70 px-1.5 text-[11px] font-bold text-neutral-500">{doneJobs.length}</span>
-              </button>
-              {open && <div className="mt-2 flex flex-col gap-2">{doneJobs.map((j) => jobCard(j))}</div>}
-            </div>
-          ); })()}
+          )}
         </section>
       ); })}
     </div>
