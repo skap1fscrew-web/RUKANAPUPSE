@@ -31,7 +31,12 @@ const categoryOf = row => row.category??categoryByKind[row.kind]??"other";
 const filterKey = (category,title=null) => JSON.stringify([category,title]);
 const costTitle = "Себестоимость", taxTitle = "Налог";
 const rubles = new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB",maximumFractionDigits:2});
-const percent = new Intl.NumberFormat("ru-RU",{maximumFractionDigits:1,minimumFractionDigits:1});
+const tenths = new Intl.NumberFormat("ru-RU",{maximumFractionDigits:1,minimumFractionDigits:1});
+function tileMoney(cents,signed=false) {
+  if(cents==null)return "—";
+  const value=Math.abs(cents)<5?0:cents/100;
+  return (signed&&value>0?"+":"")+tenths.format(value)+" ₽";
+}
 const dates = new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"});
 const shortDates = new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short",timeZone:"UTC"});
 const lastClosedDay = () => shiftDay(historyDay(),-1);
@@ -133,20 +138,20 @@ function readHidden(key) {
 
 function Efficiency({metric,scope,missingDays,coverage,visible}) {
   const stats={
-    profit:{value:money(metric.profitCents,true),amount:metric.profitCents,
+    profit:{value:tileMoney(metric.profitCents,true),amount:metric.profitCents,
       tip:"Начисления за вычетом себестоимости и налога",caption:metric.partial?"По учтённым операциям":null},
-    roi:{value:metric.roi==null?"—":percent.format(metric.roi)+" %",amount:metric.roi,
+    roi:{value:metric.roi==null?"—":tenths.format(metric.roi)+" %",amount:metric.roi,
       tip:"Чистая прибыль / себестоимость с учётом возвратов"},
-    margin:{value:metric.margin==null?"—":percent.format(metric.margin)+" %",amount:metric.margin,
+    margin:{value:metric.margin==null?"—":tenths.format(metric.margin)+" %",amount:metric.margin,
       tip:metric.missingBeforeSpp?"Для части учтённых операций Ozon не передал цену до СПП":
         `Чистая прибыль / продажи и выкупы по цене до СПП за вычетом возвратов${metric.beforeSppCents>0?` (${money(metric.beforeSppCents)})`:""}`,
       caption:"От цены до СПП"},
-    realization:{value:money(metric.realizationCents),
+    realization:{value:tileMoney(metric.realizationCents),
       quantity:metric.realizationUnits==null?"—":metric.realizationUnits.toLocaleString("ru-RU"),
       tip:"Продажи минус возвраты, без выкупов маркетплейсом и баллов за скидки",caption:"За вычетом возвратов"},
-    logistics:{value:money(metric.averageLogisticsCents),
+    logistics:{value:tileMoney(metric.averageLogisticsCents),
       tip:"Расходы на логистику за период / количество проданных единиц за вычетом возвратов",caption:"На чистую продажу"},
-    penalties:{value:money(metric.penaltyCents,true),amount:metric.penaltyCents,tip:"Штрафы с учётом корректировок Ozon"},
+    penalties:{value:tileMoney(metric.penaltyCents,true),amount:metric.penaltyCents,tip:"Штрафы с учётом корректировок Ozon"},
   };
   const notices=[
     missingDays.length>0&&`В сводке отсутствуют начисления за ${missingDays.map(shortDay).join(", ")}.`,
