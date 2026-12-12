@@ -1,5 +1,5 @@
-import React, {useEffect,useMemo,useState} from "react";
-import {ChevronDown,ChevronRight,Image as ImageIcon} from "lucide-react";
+import React, {useEffect,useId,useMemo,useState} from "react";
+import {ChevronDown,ChevronRight,Image as ImageIcon,Wallet,TrendingUp,Percent,ShoppingBag,Truck,TriangleAlert} from "lucide-react";
 import {historyDay} from "./lib/historyPolicy";
 import DashboardMenu from "./DashboardMenu";
 import OzonJournalPeriod,{shiftDay} from "./OzonJournalPeriod";
@@ -71,6 +71,58 @@ const dashboards = [
   ["realization","Реализация"],["logistics","Средняя логистика"],["penalties","Штрафы"],
 ];
 
+const tileStyles = {
+  profit: [Wallet,"bg-[#FEE8EE] text-[#AA354C]"],
+  roi: [TrendingUp,"bg-[#FEEEF0] text-[#AA354C]"],
+  margin: [Percent,"bg-[#FDEFF4] text-[#AA354C]"],
+  realization: [ShoppingBag,"bg-[#E8F1FC] text-[#3263AE]"],
+  logistics: [Truck,"bg-[#F1EDFC] text-[#714BB1]"],
+  penalties: [TriangleAlert,"bg-[#FFF1E4] text-[#A65015]"],
+};
+
+function DashboardTile({id,label,stat,substitutions}) {
+  const {value,amount,quantity,caption,tip}=stat;
+  const [Icon,base]=tileStyles[id];
+  const palette=amount>0?"bg-[#E4F6EE] text-[#08745D]":
+    amount===0||amount===null?"bg-[#F4F5F7] text-[#626879]":base;
+  const [open,setOpen]=useState(false);
+  const hintId=useId();
+  useEffect(()=>{
+    if(!open)return;
+    const dismiss=event=>{if(event.key==="Escape")setOpen(false);};
+    document.addEventListener("keydown",dismiss);
+    return ()=>document.removeEventListener("keydown",dismiss);
+  },[open]);
+  return <div className={`relative min-w-0 rounded-[17px] px-3 py-2.5 sm:px-4 sm:py-3 ${palette}`}
+    onPointerEnter={event=>{if(event.pointerType==="mouse")setOpen(true);}}
+    onPointerLeave={event=>{if(event.pointerType==="mouse")setOpen(false);}}>
+    <dt>
+      <button type="button" aria-describedby={hintId}
+        className="flex w-full items-center gap-1.5 text-left text-sm font-medium text-[#1E2024] after:absolute after:inset-0 after:rounded-[17px] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-[#477AB1]"
+        onFocus={event=>{if(event.currentTarget.matches(":focus-visible"))setOpen(true);}}
+        onBlur={()=>setOpen(false)}
+        onClick={event=>{event.currentTarget.focus({preventScroll:true});setOpen(true);}}>
+        <span className="mr-auto">{label}</span>
+        {substitutions>0&&<span className="inline-flex items-center gap-1 rounded-full bg-[#FFF2D6] px-1.5 py-0.5 text-xs font-semibold text-[#825516]">
+          <TriangleAlert size={13} aria-hidden="true"/><span className="sr-only">Подстановок себестоимости — </span>{substitutions}
+        </span>}
+        <span className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/70 sm:inline-flex">
+          <Icon size={16} aria-hidden="true"/>
+        </span>
+      </button>
+    </dt>
+    <dd className="mt-1 flex flex-wrap items-baseline gap-x-2 font-semibold tabular-nums sm:text-[22px] sm:leading-tight">
+      <span className="min-w-0 break-words">{value}</span>
+      {quantity!=null&&<span className="whitespace-nowrap text-sm font-medium text-[#626879]">{quantity} шт.</span>}
+    </dd>
+    <dd id={hintId} role="tooltip" hidden={!open}
+      className="pointer-events-none absolute left-0 top-full z-10 mt-1 w-full max-w-sm rounded-xl bg-[#1E2024] px-3 py-2 text-left text-xs font-normal text-white shadow-lg">
+      {caption&&<span className="mb-1 block font-semibold">{caption}</span>}
+      {tip}
+    </dd>
+  </div>;
+}
+
 function readHidden(key) {
   try {
     const saved=key && JSON.parse(localStorage.getItem(key));
@@ -110,21 +162,11 @@ function Efficiency({metric,scope,missingDays,coverage,visible}) {
   ].filter(Boolean);
   if(!visible.length&&!notices.length)return null;
   const columns=visible.length===1?"grid-cols-1":visible.length===2||visible.length===4?"grid-cols-2":"grid-cols-2 sm:grid-cols-3";
-  return <section className="space-y-2 border-b border-[#E1E4EA] px-3 py-2.5 sm:px-4"
+  return <section className="space-y-1.5 px-3 pt-1 sm:px-4"
     aria-label={"Эффективность "+scope+" за период"}>
-    {!!visible.length&&<dl className={`grid gap-1.5 sm:gap-2 ${columns}`}>
-      {visible.map(([id,label])=>{
-        const {value,amount,tip,caption,quantity}=stats[id];
-        return <div key={id}
-          className="min-w-0 rounded-xl border border-[#E1E4EA] bg-[#F4F5F7] px-1.5 py-2 sm:px-3" title={tip}>
-          <dt className={subtle}>{label}</dt>
-          <dd className={`mt-0.5 flex flex-wrap items-baseline gap-x-2 font-semibold tabular-nums sm:text-xl ${tone(amount)}`}>
-            <span className="min-w-0 break-words">{value}</span>
-            {quantity!=null&&<span className="whitespace-nowrap text-sm font-medium text-[#626879]">{quantity} шт.</span>}
-          </dd>
-          {caption&&<dd className={subtle}>{caption}</dd>}
-        </div>;
-      })}
+    {!!visible.length&&<dl className={`grid gap-2 sm:gap-[9px] ${columns}`}>
+      {visible.map(([id,label])=><DashboardTile key={id} id={id} label={label} stat={stats[id]}
+        substitutions={id==="profit"?metric.substitutedCount:0}/>)}
     </dl>}
     {!!notices.length&&<details className="min-w-0 text-xs open:basis-full">
       <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[#825516]">
@@ -273,7 +315,7 @@ function OperationBreakdown({rows,byCode,showScope}) {
 
 function Disclosure({title,amount,group=false,amountHint,children}) {
   const [open,setOpen]=useState(false);
-  return <div className={group?"rounded-lg border border-[#E1E4EA]":"border-t border-[#E1E4EA]"}>
+  return <div className={group?"rounded-lg":"border-t border-[#E1E4EA]"}>
     <button type="button" onClick={()=>setOpen(value=>!value)} aria-expanded={open}
       className={`${button} flex w-full items-center gap-2 text-left ${group?"bg-[#F4F5F7] font-semibold hover:bg-[#EDF0F4]":"pl-5 hover:bg-[#F4F5F7]"}`}>
       <ChevronRight className={`shrink-0 text-[#626879] ${open?"rotate-90":""}`} size={14} aria-hidden="true"/>
@@ -401,8 +443,8 @@ export default function OzonFinanceJournal({project,accountId,products,userId}) 
       tax:taxes.length?{parts:taxes,amount:taxes.reduce((sum,row)=>sum+row.cents,0)}:null,
     };
   },[report,metric,scope,product,selectedCategory,selectedArticle]);
-  return <div className="rounded-2xl border border-[#D9DDE6] bg-white text-sm text-[#1E2024]">
-    <header className="relative flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-[#E1E4EA] px-3 py-2.5 sm:px-4">
+  return <div className="rounded-2xl bg-white text-sm text-[#1E2024]">
+    <header className="relative flex flex-wrap items-center justify-between gap-x-5 gap-y-2 px-3 py-2.5 sm:px-4">
       <div>
         <h2 className="text-lg font-semibold">Сводка начислений</h2>
         <p className={subtle}>{project==="droprise"?"Дропрайс":"Мелори"} · Ozon</p>
@@ -413,7 +455,7 @@ export default function OzonFinanceJournal({project,accountId,products,userId}) 
             className={`${button} ${scope===id?"bg-white font-semibold shadow-sm":"text-[#626879]"}`}>{label}</button>)}
         </div>
         <OzonJournalPeriod period={period} today={historyDay()} first={history?.first} latest={history?.latest} onChange={setPeriod}/>
-        <select aria-label="Тип операции" className={`${input} min-h-9 w-[164px] max-w-full`} value={type} onChange={event=>setType(event.target.value)}>
+        <select aria-label="Тип операции" className="min-h-9 w-[164px] max-w-full rounded-lg bg-[#EDF0F4] px-2.5 py-1.5 text-sm" value={type} onChange={event=>setType(event.target.value)}>
           <option value="">Все операции</option>
           {categories.map(([id,label])=><optgroup key={id} label={label}>
             <option value={filterKey(id)}>{label} · все статьи</option>

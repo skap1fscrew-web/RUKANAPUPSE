@@ -10003,7 +10003,7 @@ function SummaryTab({ userId, project, ozAccount, products, loaded }) {
   if (loaded && ozAccount && isTimeweb) {
     return <OzonFinanceJournal key={`${project}:${ozAccount}:${userId}`} userId={userId} project={project} accountId={ozAccount} products={products} />;
   }
-  return <section className="rounded-2xl border border-[#D9DDE6] bg-white px-4 py-3 text-[#1E2024]">
+  return <section className="rounded-2xl bg-white px-4 py-3 text-[#1E2024]">
     <h2 className="text-lg font-semibold">Сводка начислений</h2>
     <p className="mt-1 text-sm text-[#626879]" role="status">{!loaded ? "Загружаем настройки Ozon…" :
       !ozAccount ? "Подключите Ozon в настройках проекта." : "Сводка Ozon доступна в версии Timeweb."}</p>

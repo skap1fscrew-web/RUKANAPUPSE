@@ -87,7 +87,7 @@ export default function OzonJournalPeriod({period,today,first,latest,onChange}) 
     if(event.key==="Escape"&&open){event.stopPropagation();close();}
   }}>
     <button ref={trigger} type="button" onClick={toggle} aria-expanded={open} aria-label={"Выбрать период, "+label}
-      className={`${focus} inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#C7CDD9] bg-white px-2.5 py-1.5 text-sm tabular-nums hover:bg-[#F4F5F7]`}>
+      className={`${focus} inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#EDF0F4] px-2.5 py-1.5 text-sm tabular-nums hover:bg-[#E0E3EA]`}>
       <CalendarDays size={15} className="shrink-0 text-[#626879]" aria-hidden="true"/>
       <span>{label}</span><ChevronDown size={14} className="shrink-0 text-[#626879]" aria-hidden="true"/>
     </button>
