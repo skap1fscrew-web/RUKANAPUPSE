@@ -35,7 +35,7 @@ import ProjectSwitch from "./ProjectSwitch";
 import "./PurchasesBoard.css";
 import allplugsLogo from "./logo.png";
 import {
-  Bot, SlidersHorizontal, UserCheck, Clock, Loader, CheckCircle2, Zap, GraduationCap, Hammer, PanelsTopLeft,
+  Bot, SlidersHorizontal, UserCheck, Clock, Loader, CheckCircle2, Zap, GraduationCap, Hammer,
   Plus, Trash2, Archive, ImagePlus, Settings2, X, Check, Download,
   ChevronRight, ChevronDown, ChevronUp, Minus, ArrowRight, ArrowLeftRight, Copy, ExternalLink, Paperclip, Pencil,
   PanelRightOpen, Target, Focus, Calculator, ChevronLeft, Flag, AlertTriangle, GitBranch, ArrowUpRight, ZoomIn, ZoomOut, Maximize2, Minimize2, Undo2, Redo2, Square, CalendarPlus, Wand2, ListChecks, LayoutTemplate, Repeat, Users, Star, Filter, GripVertical, Columns3, List as ListIcon, Calendar as CalendarIcon, GanttChart, ClipboardCheck, PackagePlus, Megaphone, ShoppingCart, Box, FileText, Eye, EyeOff, History, Search, CalendarCheck, Camera, LogOut, User,
@@ -8235,9 +8235,9 @@ function FocusView({ jobs = [], opTypes = [], opDone = {}, onToggleDone, onEditO
     const manual = isMain(j); const t = tierOf(j, "project"); const isToday = t !== 0 && j.date === todayStr; const chip = null; const dueTxt = (t === 0 || isToday || !j.date || stageOf(j) === "done") ? null : j.date.slice(8, 10) + "." + j.date.slice(5, 7); const st = STAGES[stageOf(j)]; const overDays = t === 0 ? Math.round((new Date(todayStr) - new Date(j.date)) / 86400000) : 0;
     return (
       <div onClick={() => onOpen(j)} className={"group relative flex min-h-[101px] cursor-pointer flex-col rounded-xl border p-2.5 transition hover:shadow-sm " + (t === 0 ? "border-[#EA2A5D] bg-[#EA2A5D]" : isToday ? "border-[#FF6633] bg-[#FF6633]" : j.priority === "high" ? "border-red-300 bg-red-50" : j.priority === "med" ? "border-amber-300 bg-amber-50" : "border-[#d4d4d8] bg-white")}>
-        {t === 0 && <span className="absolute bottom-2 right-2 rounded-[7px] bg-white inline-flex items-center justify-center px-[10px] py-[5px] text-[11px] font-black leading-none text-[#EA2A5D]">−{overDays} д</span>}
-        {dueTxt && <span className="absolute bottom-2 right-2 rounded-[7px] bg-white inline-flex items-center justify-center px-[10px] py-[5px] text-[11px] font-black leading-none text-neutral-700">{dueTxt}</span>}
-        {isToday && <span className="absolute bottom-2 right-2 rounded-[7px] bg-white inline-flex items-center justify-center px-[10px] py-[5px] text-[11px] font-black leading-none text-amber-700">сегодня</span>}
+        {t === 0 && <span className="absolute bottom-2 right-2 rounded-[7px] bg-white inline-flex items-center justify-center px-[10px] py-[5px] text-[11px] font-semibold leading-none text-[#EA2A5D]">−{overDays} д</span>}
+        {dueTxt && <span className="absolute bottom-2 right-2 rounded-[7px] bg-white inline-flex items-center justify-center px-[10px] py-[5px] text-[11px] font-semibold leading-none text-neutral-700">{dueTxt}</span>}
+        {isToday && <span className="absolute bottom-2 right-2 rounded-[7px] bg-white inline-flex items-center justify-center px-[10px] py-[5px] text-[11px] font-semibold leading-none text-amber-700">сегодня</span>}
         <span className={"line-clamp-3 text-[13.5px] font-bold leading-snug " + ((t === 0 || isToday) ? "text-white" : "text-neutral-800")}>{(markIcon(j.mark) ? markIcon(j.mark) + " " : "") + j.title}</span>
         <div className={"mt-auto flex items-center gap-1.5 pt-2 text-[10.5px] font-extrabold " + ((t === 0 || isToday || dueTxt) ? "pr-16" : "pr-5") + ((t === 0 || isToday) ? " [&_svg]:stroke-white [&_svg]:opacity-80" : "")}>
           <StIcon st={stageOf(j)} />
@@ -8647,8 +8647,8 @@ function KanbanBoard({ jobs, groupBy, sortBy = "created", wide = false, selected
           {prod && <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] font-semibold text-neutral-500">{prod.code || "товар"}</span>}
         </div>
         <div className="flex items-center justify-self-center">
-          {bright ? <span className={"inline-flex items-center justify-center rounded-[7px] bg-white px-[10px] py-[5px] text-[11px] font-black leading-none " + (over ? "text-[#EA2A5D]" : "text-amber-700")}>{over ? "−" + overDays + " д" : "сегодня"}</span>
-            : j.date ? <span className="inline-flex items-center justify-center rounded-[7px] bg-white px-[10px] py-[5px] text-[11px] font-black leading-none text-neutral-700">{fmtD(j.date)}</span> : null}
+          {bright ? <span className={"inline-flex items-center justify-center rounded-[7px] bg-white px-[10px] py-[5px] text-[11px] font-semibold leading-none " + (over ? "text-[#EA2A5D]" : "text-amber-700")}>{over ? "−" + overDays + " д" : "сегодня"}</span>
+            : j.date ? <span className="inline-flex items-center justify-center rounded-[7px] bg-white px-[10px] py-[5px] text-[11px] font-semibold leading-none text-neutral-700">{fmtD(j.date)}</span> : null}
         </div>
         <div className="flex items-center justify-self-end"><AssigneeAvatars j={j} personById={personById} size={22} /></div>
       </div>
@@ -9534,7 +9534,6 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
   const tables = Array.isArray(j.tables) ? j.tables : [];
   const openTable = tables.find((x) => x.id === tblOpen) || null;
   const fieldL = "job-editor-heading text-xs font-semibold uppercase text-[#636877]";
-  const sectionLabel = "flex items-center gap-2 text-sm font-semibold text-[#636877]";
   const addTable = () => { const nt = ttNewTable(); set("tables", [...tables, nt]); setTblOpen(nt.id); };
   const work = Array.isArray(j.work) ? j.work : [];
   const addWork = (it) => { set("work", [...work, { id: uid(), ...it }]); setWsMenu(false); setWsPick(null); };
@@ -9588,7 +9587,7 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
   const matBlock = (
     <div className="min-w-0">
       <div className="mb-3 flex items-center gap-2">
-        <div className={sectionLabel + " flex-1"}><PanelsTopLeft size={17} aria-hidden="true" />Рабочая среда</div>
+        <div className={fieldL + " flex-1"}>Рабочая среда</div>
         {addMenu}
       </div>
       {workChips}
@@ -9770,7 +9769,7 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
                 className="job-editor-note w-full resize-none rounded-[20px] border border-[#E0E3EA] px-4 py-3 text-sm leading-relaxed text-[#1E2023] placeholder:text-neutral-300 focus:border-[#A4A9B5] focus:outline-none focus:ring-2 focus:ring-[#EDF0F4]" />
             </div>
             <div>
-              <div className="mb-2 flex items-center gap-2"><div className={sectionLabel}><ListChecks size={17} aria-hidden="true" />Подзадачи</div>{checklist.length > 0 && <span className={"rounded-full px-2 py-0.5 text-[12px] font-extrabold " + (cdone === checklist.length ? "bg-green-100 text-green-700" : "bg-neutral-100 text-neutral-500")}>{cdone}/{checklist.length}</span>}<span className="flex-1" /><button onClick={addCheck} className="job-editor-add" aria-label="Добавить подзадачу" title="Добавить подзадачу"><Plus size={18} /></button></div>
+              <div className="mb-2 flex items-center gap-2"><div className={fieldL}>Подзадачи</div>{checklist.length > 0 && <span className={"rounded-full px-2 py-0.5 text-[12px] font-extrabold " + (cdone === checklist.length ? "bg-green-100 text-green-700" : "bg-neutral-100 text-neutral-500")}>{cdone}/{checklist.length}</span>}<span className="flex-1" /><button onClick={addCheck} className="job-editor-add" aria-label="Добавить подзадачу" title="Добавить подзадачу"><Plus size={18} /></button></div>
               <div className="flex flex-col">
                 {checklist.filter((c) => !c.done).map((c) => renderSubRow(c))}
               </div>
@@ -9788,7 +9787,7 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
 
             {/* Вложения */}
             <div onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)} onDrop={(e) => { e.preventDefault(); setDragOver(false); addFiles(e.dataTransfer.files); }}>
-              <div className="mb-2 flex items-center gap-2"><div className={sectionLabel + " flex-1"}><Paperclip size={17} aria-hidden="true" />Вложения</div><button onClick={() => fileInputRef.current?.click()} className="job-editor-add" aria-label="Прикрепить файл" title="Прикрепить файл"><Plus size={18} /></button></div>
+              <div className="mb-2 flex items-center gap-2"><div className={fieldL + " flex-1"}>Вложения</div><button onClick={() => fileInputRef.current?.click()} className="job-editor-add" aria-label="Прикрепить файл" title="Прикрепить файл"><Plus size={18} /></button></div>
               <input ref={fileInputRef} type="file" multiple className="hidden" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
               <div className="flex flex-wrap items-center gap-2.5">
                 {files.map((f) => (f.isImage ? (
@@ -9828,11 +9827,11 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
                 <>
                   <label className="flex items-center justify-between gap-3">
                     <span className="text-[13px] text-[#636877]">Начало</span>
-                    <input type="date" value={j.start || ""} onChange={(e) => set("start", e.target.value || null)} max={j.date || undefined} className="min-w-0 rounded-[10px] bg-white px-2 py-1.5 text-[13px] font-semibold" />
+                    <input type="date" value={j.start || ""} onChange={(e) => set("start", e.target.value || null)} max={j.date || undefined} className="w-[136px] min-w-0 rounded-[10px] bg-white px-2 py-1.5 text-[13px] font-semibold" />
                   </label>
                   <label className="flex items-center justify-between gap-3">
                     <span className="text-[13px] text-[#636877]">Дедлайн</span>
-                    <input type="date" value={j.date || ""} onChange={(e) => set("date", e.target.value || null)} className="min-w-0 rounded-[10px] bg-white px-2 py-1.5 text-[13px] font-semibold" />
+                    <input type="date" value={j.date || ""} onChange={(e) => set("date", e.target.value || null)} className="w-[136px] min-w-0 rounded-[10px] bg-white px-2 py-1.5 text-[13px] font-semibold" />
                   </label>
                 </>
               ) : null}
