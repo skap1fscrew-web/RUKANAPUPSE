@@ -82,6 +82,7 @@ const tileStyles = {
 
 function DashboardTile({id,label,stat,substitutions}) {
   const {value,amount,quantity,caption,tip}=stat;
+  const decimal=value.indexOf(",");
   const [Icon,base]=tileStyles[id];
   const palette=amount>0?"bg-[#E4F6EE] text-[#08745D]":
     amount===0||amount===null?"bg-[#F4F5F7] text-[#626879]":base;
@@ -93,27 +94,27 @@ function DashboardTile({id,label,stat,substitutions}) {
     document.addEventListener("keydown",dismiss);
     return ()=>document.removeEventListener("keydown",dismiss);
   },[open]);
-  return <div className={`relative min-w-0 rounded-[17px] px-3 py-2.5 sm:px-4 sm:py-3 ${palette}`}
+  return <div className={`relative flex min-w-0 flex-col justify-center rounded-[17px] px-3 py-2.5 sm:min-h-[100px] sm:px-4 sm:py-3 ${palette}`}
     onPointerEnter={event=>{if(event.pointerType==="mouse")setOpen(true);}}
     onPointerLeave={event=>{if(event.pointerType==="mouse")setOpen(false);}}>
     <dt>
       <button type="button" aria-describedby={hintId}
-        className="flex w-full items-center gap-1.5 text-left text-sm font-medium text-[#1E2024] after:absolute after:inset-0 after:rounded-[17px] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-[#477AB1]"
+        className="flex w-full items-center gap-[7px] text-left text-sm font-semibold tracking-[-0.02em] after:absolute after:inset-0 after:rounded-[17px] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-[#477AB1]"
         onFocus={event=>{if(event.currentTarget.matches(":focus-visible"))setOpen(true);}}
         onBlur={()=>setOpen(false)}
         onClick={event=>{event.currentTarget.focus({preventScroll:true});setOpen(true);}}>
-        <span className="mr-auto">{label}</span>
+        <Icon size={16} className="shrink-0" aria-hidden="true"/>
+        <span className="mr-auto text-[#1E2024]">{label}</span>
         {substitutions>0&&<span className="inline-flex items-center gap-1 rounded-full bg-[#FFF2D6] px-1.5 py-0.5 text-xs font-semibold text-[#825516]">
           <TriangleAlert size={13} aria-hidden="true"/><span className="sr-only">Подстановок себестоимости — </span>{substitutions}
         </span>}
-        <span className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/70 sm:inline-flex">
-          <Icon size={16} aria-hidden="true"/>
-        </span>
       </button>
     </dt>
-    <dd className="mt-1 flex flex-wrap items-baseline gap-x-2 font-semibold tabular-nums sm:text-[22px] sm:leading-tight">
-      <span className="min-w-0 break-words">{value}</span>
-      {quantity!=null&&<span className="whitespace-nowrap text-sm font-medium text-[#626879]">{quantity} шт.</span>}
+    <dd className="mt-[7px] flex flex-wrap items-center gap-x-2.5 gap-y-1 tabular-nums [container-type:inline-size]">
+      <strong className="min-w-0 break-words text-[clamp(16px,12cqi,34px)] font-bold leading-[1.15] tracking-[-0.035em]">
+        {decimal<0?value:<>{value.slice(0,decimal)}<span className="text-[0.65em] tracking-[-0.02em]">{value.slice(decimal)}</span></>}
+      </strong>
+      {quantity!=null&&<span className="ml-auto rounded-[9px] bg-white px-[9px] py-1 text-[13px] font-semibold"><b className="font-bold">{quantity}</b> шт.</span>}
     </dd>
     <dd id={hintId} role="tooltip" hidden={!open}
       className="pointer-events-none absolute left-0 top-full z-10 mt-1 w-full max-w-sm rounded-xl bg-[#1E2024] px-3 py-2 text-left text-xs font-normal text-white shadow-lg">
