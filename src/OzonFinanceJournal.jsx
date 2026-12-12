@@ -227,7 +227,7 @@ function Efficiency({metric,scope,visible}) {
       caption:"От цены до СПП"},
     realization:{value:tileMoney(metric.realizationCents),
       quantity:metric.realizationUnits==null?"—":metric.realizationUnits.toLocaleString("ru-RU"),
-      tip:"Продажи минус возвраты, без выкупов маркетплейсом и баллов за скидки",caption:"За вычетом возвратов"},
+      tip:"Продажи и выкупы маркетплейсом по цене продавца за вычетом возвратов",caption:"За вычетом возвратов"},
     logistics:{value:tileMoney(metric.averageLogisticsCents),
       tip:"Расходы на логистику за период / количество проданных единиц за вычетом возвратов",caption:"На чистую продажу"},
     penalties:{value:tileMoney(metric.penaltyCents,true),amount:metric.penaltyCents,tip:"Штрафы с учётом корректировок Ozon"},

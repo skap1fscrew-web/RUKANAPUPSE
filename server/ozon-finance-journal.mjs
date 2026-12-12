@@ -155,8 +155,9 @@ function activityTotals(rows,hasFinanceDays) {
     expenseCents:-total(rows,'logisticsCents'),
   }) : null;
   return {
-    realizationCents:total(rows,'realizationCents'),
-    realizationUnits:deliveries?.netSoldUnits ?? null,
+    realizationCents:rows.some(row=>row.missingBuyoutPrice)?null:total(rows,'realizationCents'),
+    realizationUnits:deliveries&&!rows.some(row=>row.missingBuyoutQuantity)
+      ? deliveries.netSoldUnits+total(rows,'buyoutNetUnits') : null,
     averageLogisticsCents:deliveries?.average==null ? null : Math.round(deliveries.average*100),
     penaltyCents:total(rows,'penaltyCents'),
   };
@@ -189,7 +190,7 @@ function taxGroups(rows,sales,rates) {
     const key=code?'item:'+code:scope;
     if (!groups.has(key)) groups.set(key,{
       code,costCents:0,taxCents:0,beforeSppCents:0,accrualsCents:0,
-      realizationCents:0,soldUnits:0,returnedUnits:0,logisticsCents:0,penaltyCents:0,
+      realizationCents:0,soldUnits:0,returnedUnits:0,buyoutNetUnits:0,logisticsCents:0,penaltyCents:0,
       lines:{realization:{},compensation:{}},hasTax:false,
     });
     return groups.get(key);
@@ -211,7 +212,12 @@ function taxGroups(rows,sales,rates) {
   }
   for (const sale of sales) {
     const entry = group(sale.code,sale.code?'item':'pending');
-    if (sale.kind!=='buyout'&&sale.kind!=='buyoutReturn') {
+    if (sale.kind==='buyout'||sale.kind==='buyoutReturn') {
+      if (Number.isSafeInteger(sale.beforeSppCents)) entry.realizationCents+=sale.beforeSppCents;
+      else entry.missingBuyoutPrice=true;
+      if (Number.isSafeInteger(sale.units)&&sale.units>0) entry.buyoutNetUnits+=Math.sign(sale.cents)*sale.units;
+      else entry.missingBuyoutQuantity=true;
+    } else {
       if (sale.archive) {
         entry.soldUnits+=sale.sold;
         entry.returnedUnits+=sale.returned;

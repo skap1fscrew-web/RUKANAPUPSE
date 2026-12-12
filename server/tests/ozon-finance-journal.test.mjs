@@ -60,13 +60,15 @@ test('Показатели продаж и расходов учитывают �
   const sales=[
     {code,cents:900000,units:3},{code,cents:-250000,units:1},
     {code,cents:150000,archive:true,sold:2,returned:1},
-    {code,cents:200000,units:2,kind:'buyout'},
+    {code,cents:200000,units:2,kind:'buyout',beforeSppCents:400000},
   ].map(sale=>({...sale,day:first}));
   const report=summarizeOzonJournal([{day:first,rows,sales}],first,first,first,today,new Map(),new Map());
   const {metrics:{all,items},products:[product]}=report;
   assert.equal(items.profitCents,null);
-  assert.equal(all.realizationCents,800000);
-  assert.equal(all.realizationUnits,3);
+  assert.equal(all.realizationCents,1200000);
+  assert.equal(all.realizationUnits,5);
+  assert.equal(product.metrics.realizationCents,all.realizationCents);
+  assert.equal(product.metrics.realizationUnits,all.realizationUnits);
   assert.equal(all.averageLogisticsCents,40000);
   assert.equal(all.penaltyCents,-9000);
   assert.equal(items.penaltyCents,-5000);
@@ -190,12 +192,16 @@ test('Журнал сверяет сальдо с Ozon, сохраняет се�
     assert.equal(bought.rows.reduce((sum,row)=>sum+row.cents,0),834000);
     assert.equal(bought.rows.find(row=>row.kind==='buyout').units,2);
     assert.equal(bought.metrics.all.profitCents,198000);
+    assert.equal(bought.metrics.all.realizationCents,1400000);
+    assert.equal(bought.metrics.all.realizationUnits,4);
     assert.equal(bought.metrics.all.beforeSppCents,1550000);
     assert.equal(bought.metrics.all.margin,198000/1550000*100);
     const refunded=await loadOzonFinanceJournal(db,'droprise',second,second,{today});
     assert.equal(refunded.rows.find(row=>row.kind==='buyoutReturn').cents,-225000);
     assert.equal(refunded.costParts.find(row=>row.posting===buyoutPosting).costCents,-180000);
     assert.equal(refunded.metrics.all.beforeSppCents,-775000);
+    assert.equal(refunded.metrics.all.realizationCents,-630000);
+    assert.equal(refunded.metrics.all.realizationUnits,-1);
 
     const [legacyBuyout]=await loadBuyout(first,buyoutResponse(4500,2));
     delete legacyBuyout.beforeSppCents;
@@ -204,6 +210,7 @@ test('Журнал сверяет сальдо с Ozon, сохраняет се�
     assert.equal(legacy.metrics.all.profitCents,198000);
     assert.equal(legacy.metrics.all.margin,null);
     assert.equal(legacy.metrics.all.missingBeforeSpp,true);
+    assert.equal(legacy.metrics.all.realizationCents,null);
 
     await buyoutDay(first,await loadBuyout(first,buyoutResponse(5000,2,'111-222-1')));
     const overlap=await loadOzonFinanceJournal(db,'droprise',first,first,{today});
