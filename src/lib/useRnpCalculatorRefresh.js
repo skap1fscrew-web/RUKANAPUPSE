@@ -3,7 +3,7 @@ import { calculatorTariffPrice, loadCalculatorCommission } from "./calculatorCom
 
 const contextEndpoint = { ozon: "ozon", wb: "wb", ym: "yandex" };
 
-export function useRnpCalculatorRefresh({ marketplace, project, code, fields, calculator, enabled }) {
+export function useRnpCalculatorRefresh({ marketplace, project, code, fields, calculator, enabled, autoLoad = false }) {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const request = useRef(null);
@@ -11,16 +11,21 @@ export function useRnpCalculatorRefresh({ marketplace, project, code, fields, ca
   useEffect(() => {
     setLoading(false);
     setResult(null);
+    if (enabled && autoLoad) refresh(true);
     return () => {
       request.current?.abort();
       request.current = null;
     };
-  }, [project, marketplace, code]);
+  }, [project, marketplace, code, enabled, autoLoad]);
 
-  async function refresh() {
+  async function refresh(automatic = false) {
     if (!enabled || !code || request.current) return;
-    const controller = new AbortController();
     const before = calculator.savedValues();
+    // При открытии обновляем только незаполненные поля и значения из РНП.
+    const pending = Object.entries(fields).filter(([field]) =>
+      !automatic || !before[field]?.trim() || calculator.sources[field]);
+    if (!pending.length) return;
+    const controller = new AbortController();
     request.current = controller;
     setLoading(true);
     setResult(null);
@@ -61,7 +66,7 @@ export function useRnpCalculatorRefresh({ marketplace, project, code, fields, ca
       const current = calculator.savedValues();
       const values = {};
       const sources = {};
-      for (const [field, metric] of Object.entries(fields)) {
+      for (const [field, metric] of pending) {
         const entry = metric === "commission" ? commission : data?.[metric];
         if (!Number.isFinite(entry?.value) || before[field] !== current[field]) continue;
         if (metric === "commission" && marketplace === "ym" && entry.price !== yandexPrice(data)) continue;
@@ -70,13 +75,13 @@ export function useRnpCalculatorRefresh({ marketplace, project, code, fields, ca
       }
 
       const count = Object.keys(values).length;
-      const total = Object.keys(fields).length;
+      const total = pending.length;
       if (count) calculator.apply(values, sources);
-      const message = count === total ? "Данные РНП обновлены" :
+      const message = count === total ? (automatic ? "" : "Данные РНП обновлены") :
         count ? `Из РНП обновлено ${count} из ${total} полей` :
           context.status === "rejected" ? "Не удалось обновить данные РНП" : "Нет данных для обновления";
       const hints = Object.values(fields).map(metric => data?.[metric]?.reason).filter(Boolean);
-      const commissionHint = Number.isFinite(commission?.value) ? "" : commission?.reason || "Комиссия недоступна";
+      const commissionHint = Number.isFinite(commission?.value) || !pending.some(([, metric]) => metric === "commission") ? "" : commission?.reason || "Комиссия недоступна";
       if (commissionHint) hints.push(commissionHint);
       if (data?.price?.value == null && data?.price?.min < data?.price?.max) {
         const { min, max } = data.price;
@@ -91,5 +96,5 @@ export function useRnpCalculatorRefresh({ marketplace, project, code, fields, ca
     }
   }
 
-  return enabled ? { refresh, loading, ...result, disabled: !code } : undefined;
+  return enabled ? { refresh: () => refresh(), loading, ...result, disabled: !code } : undefined;
 }

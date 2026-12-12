@@ -1,5 +1,5 @@
 import {useRef,useState,useId} from 'react';
-import {ChevronRight} from 'lucide-react';
+import {ChevronRight,SlidersHorizontal} from 'lucide-react';
 import {ozonEconomics} from './lib/ozonEconomics';
 import {useCalculatorDraft} from './lib/useCalculatorDraft';
 import {useRnpCalculatorRefresh} from './lib/useRnpCalculatorRefresh';
@@ -15,7 +15,7 @@ export default function OzonMiniCalculator({project,product,draftKey,anchor,onCl
   : {...product,priceOz:'',cost:'',sppOz:'',drrOz:'',ozLogisticsMode:'manual'},draftKey);
  const {draft,sources,edit:editDraft}=calculator;
  const refreshState=useRnpCalculatorRefresh({
-  marketplace:'ozon',project,code:product.code,fields:rnpFields,calculator,enabled:!manualOnly,
+  marketplace:'ozon',project,code:product.code,fields:rnpFields,calculator,enabled:!manualOnly,autoLoad:!embedded,
  });
  const [details,setDetails]=useState(initialDetails);
  const detailsToggle=useRef(null);
@@ -39,7 +39,7 @@ export default function OzonMiniCalculator({project,product,draftKey,anchor,onCl
  };
  const missing=!String(draft.cost??'').trim()||!String(draft.sppOz??'').trim()||!String(draft.drrOz??'').trim()||!String(manual?draft.logisticsManualOz??'':draft.logisticsOz??'').trim();
  const valid=calc.valid&&!missing;
- return <CalculatorFrame embedded={embedded} title="Калькулятор Ozon" product={product} anchor={anchor} onClose={onClose} expanded={details} refreshState={refreshState}
+ return <CalculatorFrame embedded={embedded} compactOzon={!embedded} title="Калькулятор Ozon" product={product} anchor={anchor} onClose={onClose} expanded={details} refreshState={refreshState}
   parameters={details&&<CalculatorParameters id={detailsId} embedded={embedded}
    onClose={()=>{setDetails(false);detailsToggle.current?.focus();}}
    commission={<>
@@ -61,18 +61,20 @@ export default function OzonMiniCalculator({project,product,draftKey,anchor,onCl
    <div className="oz-mini-overview">
     <div className="oz-mini-inputs">
    <div className="oz-mini-grid">
-    {field('Цена','priceOz','₽')}{field('Себестоимость','cost','₽')}
+    {field(embedded?'Цена':'Цена до СПП','priceOz','₽')}{field('Себестоимость','cost','₽')}
     {field('СПП','sppOz')}{field('ДРР','drrOz')}
    </div>
    <div className="oz-mini-after"><span>После СПП</span><output>{String(draft.sppOz??'').trim()?rub(calc.afterSpp):'—'}</output></div>
     </div>
-    <CalculatorResults calc={calc} valid={valid} />
+    <CalculatorResults calc={calc} valid={valid} compactOzon={!embedded} />
    </div>
    <div className="oz-mini-target-section">
-   <div className="oz-mini-target-label">Цена для рентабельности</div><div className="oz-mini-targets">{(project==='droprise'?[20,35,50]:[35,50,75,100,125]).map(roi=>{
-    const value=calc.targetPrice(roi/100);return <button key={roi} disabled={!valid||!Number.isFinite(value)} onClick={()=>edit('priceOz',String(Math.ceil(value)))} title="Подставить цену в калькулятор"><span>{roi}%</span><b>{valid?rub(value):'—'}</b></button>;
+   <div className="oz-mini-target-label">{embedded?'Цена для рентабельности':'Цена для целевого ROI'}</div><div className="oz-mini-targets">{(project==='droprise'?[20,35,50]:[35,50,75,100,125]).map(roi=>{
+    const value=calc.targetPrice(roi/100);
+    const target=Math.ceil(value);
+    return <button key={roi} disabled={!valid||!Number.isFinite(target)} onClick={()=>edit('priceOz',String(target))} title="Подставить цену в калькулятор"><span>{roi}%</span><b>{valid?rub(embedded?value:target):'—'}</b></button>;
    })}</div>
    </div>
-   <button ref={detailsToggle} type="button" className="oz-mini-details-toggle" aria-expanded={details} aria-controls={detailsId} onClick={()=>setDetails(!details)}><span>Параметры расчёта</span><ChevronRight size={14} style={{transform:embedded?(details?'rotate(-90deg)':'rotate(90deg)'):details?'rotate(180deg)':undefined}}/></button>
+   <button ref={detailsToggle} type="button" className="oz-mini-details-toggle" aria-expanded={details} aria-controls={detailsId} onClick={()=>setDetails(!details)}>{!embedded&&<SlidersHorizontal size={16}/>}<span>Параметры расчёта</span><ChevronRight size={14} style={{transform:embedded?(details?'rotate(-90deg)':'rotate(90deg)'):details?'rotate(180deg)':undefined}}/></button>
  </CalculatorFrame>;
 }

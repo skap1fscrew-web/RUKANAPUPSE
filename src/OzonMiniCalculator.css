@@ -47,6 +47,81 @@
 .oz-mini-stacked{overflow:auto}
 .oz-mini-stacked .oz-mini-primary{width:100%;max-height:none;overflow:visible}
 .oz-mini-stacked .oz-mini-detail-body{position:static;border-left:0;border-top:1px solid #E0E3EA;overflow:visible}
+
+/* Всплывающий калькулятор Ozon в РНП */
+.oz-mini-ozon {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 12px;
+  border: 0;
+  border-radius: 22px;
+  overflow: auto;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  font-weight: 600;
+}
+.oz-mini-ozon:not(.oz-mini-stacked):has(.oz-mini-detail-body) { grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr); }
+.oz-mini-ozon .oz-mini-primary {
+  display: flex;
+  flex-direction: column;
+  padding: 5px 7px 3px;
+  width: 100%;
+  max-height: none;
+  overflow: visible;
+  container-type: inline-size;
+}
+.oz-mini-ozon .oz-mini-head h3 { font-size: 16px; font-weight: 700; }
+.oz-mini-ozon .oz-mini-icon { background: transparent; width: 28px; height: 28px; }
+.oz-mini-ozon .oz-mini-icon:hover { background: #e9ecf1; }
+.oz-mini-ozon .oz-mini-icon svg { width: 17px; height: 17px; }
+.oz-mini-ozon .oz-mini-sub { margin-top: 0; color: #636877; font-size: 12px; }
+.oz-mini-ozon .oz-mini-grid { row-gap: 12px; }
+.oz-mini-ozon .oz-mini-grid .oz-mini-label { display: grid; grid-template-rows: 1fr auto; font-size: 13px; }
+.oz-mini-ozon .oz-mini-input-wrap { border: 0; height: 36px; border-radius: 10px; padding: 0 11px; color: #636877; background: #f5f6f8; }
+.oz-mini-ozon input, .oz-mini-ozon .oz-mini-after output { color: #1e2023; font-size: 14px; font-weight: 700; }
+.oz-mini-ozon .oz-mini-source { color: #636877; }
+.oz-mini-ozon .oz-mini-uncertain { color: #a35306; }
+.oz-mini-ozon .oz-mini-after { color: #636877; margin: 11px 0 15px; font-size: 12px; }
+.oz-mini-ozon .oz-mini-results { padding: 0; background: transparent; gap: 6px; grid-template-columns: 1.45fr 1fr 1fr; }
+.oz-mini-ozon .oz-mini-results > div { min-width: 0; border-radius: 13px; background: #e6f7ef; padding: 11px 9px; }
+.oz-mini-ozon .oz-mini-results span { font-size: 11.5px; color: #1e2023; }
+.oz-mini-ozon .oz-mini-results strong { white-space: normal; overflow-wrap: anywhere; font-size: 19px; font-weight: 700; letter-spacing: -.03em; color: #097254; }
+.oz-mini-ozon .oz-mini-results small { font-size: .68em; }
+.oz-mini-ozon .oz-mini-results > div:has(.oz-mini-loss) { background: #fee8ee; }
+.oz-mini-ozon .oz-mini-results .oz-mini-loss { color: #b3314d; }
+.oz-mini-ozon .oz-mini-results > div:has(.oz-mini-no-result) { background: #f5f6f8; }
+.oz-mini-ozon .oz-mini-results .oz-mini-no-result { color: #636877; }
+.oz-mini-ozon .oz-mini-target-label, .oz-mini-ozon .oz-mini-head h4 { text-transform: uppercase; color: #636877; font-size: 11.5px; font-weight: 700; letter-spacing: .02em; }
+.oz-mini-ozon .oz-mini-target-section { margin: 15px 0; }
+.oz-mini-ozon .oz-mini-target-label { margin: 0 0 8px; }
+.oz-mini-ozon .oz-mini-targets button { border-radius: 11px; padding: 9px 2px; background: #f5f6f8; white-space: normal; overflow-wrap: anywhere; min-width: min(80px, 100%); }
+.oz-mini-ozon .oz-mini-targets span { display: block; font-size: 11.5px; color: #636877; margin: 0 0 3px; }
+.oz-mini-ozon .oz-mini-targets b { font-size: 14px; }
+.oz-mini-ozon .oz-mini-targets button:enabled:hover { background: #1e2023; color: white; }
+.oz-mini-ozon .oz-mini-targets button:enabled:hover span { color: inherit; }
+.oz-mini-ozon .oz-mini-details-toggle { border: 0; padding: 0; margin-top: auto; gap: 7px; min-height: 26px; font-size: 13px; }
+.oz-mini-ozon .oz-mini-details-toggle span { margin-right: auto; }
+.oz-mini-ozon .oz-mini-detail-body { position: static; overflow: visible; padding: 12px 15px 15px; background: #f5f6f8; border: 0; border-radius: 16px; }
+.oz-mini-ozon .oz-mini-detail-body .oz-mini-head { margin-bottom: 10px; }
+.oz-mini-ozon .oz-mini-detail-body .oz-mini-label { grid-template-columns: 1fr 96px; font-size: 12.5px; margin-bottom: 10px; }
+.oz-mini-ozon .oz-mini-detail-body .oz-mini-input-wrap { background: white; height: 33px; }
+.oz-mini-ozon .oz-mini-fees .oz-mini-label:last-child { margin-bottom: 0; }
+.oz-mini-ozon .oz-mini-rule { display: none; }
+.oz-mini-ozon .oz-mini-log-result { margin-bottom: 10px; font-size: 12px; }
+.oz-mini-ozon .oz-mini-modes { gap: 0; padding: 0; border-radius: 10px; margin-top: 14px; }
+.oz-mini-ozon .oz-mini-modes button { border-radius: 10px; min-height: 33px; font-size: 12px; }
+.oz-mini-ozon .oz-mini-modes button[aria-pressed=true] { background: #1e2023; color: white; box-shadow: none; }
+@container (max-width: 313px) {
+  .oz-mini-ozon .oz-mini-results { grid-template-columns: 1fr 1fr; }
+  .oz-mini-ozon .oz-mini-results [data-metric=profit] { grid-column: 1/-1; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .oz-mini-ozon .oz-mini-results [data-metric=profit] span { margin: 0; }
+}
+@media (pointer: coarse) {
+  .oz-mini-ozon .oz-mini-icon { width: 44px; height: 44px; }
+  .oz-mini-ozon .oz-mini-input-wrap, .oz-mini-ozon .oz-mini-details-toggle, .oz-mini-ozon .oz-mini-modes button { min-height: 44px; }
+  .oz-mini-ozon input { font-size: 16px; }
+}
 @media(pointer:coarse){.oz-mini-icon{width:40px;height:40px}.oz-mini-input-wrap,.oz-mini-detail-body .oz-mini-input-wrap{height:40px}.oz-mini input{font-size:16px}.oz-mini-details-toggle{padding-bottom:8px}.oz-mini-modes button{min-height:36px}}
 
 .product-card-calculator-heading {

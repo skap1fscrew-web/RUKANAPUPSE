@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { RefreshCw, X } from "lucide-react";
 import "./OzonMiniCalculator.css";
 
-export default function CalculatorFrame({ embedded, title, label = title, product, anchor, onClose, expanded, parameters, refreshState, children }) {
+export default function CalculatorFrame({ embedded, compactOzon = false, title, label = title, product, anchor, onClose, expanded, parameters, refreshState, children }) {
   const panel = useRef(null);
   const [position, setPosition] = useState({ left: 8, top: 8, maxHeight: 600, width: 360, stacked: false });
   const close = () => {
@@ -20,7 +20,9 @@ export default function CalculatorFrame({ embedded, title, label = title, produc
       const height = node.getBoundingClientRect().height / zoom;
       const viewportWidth = window.innerWidth / zoom;
       const viewportHeight = window.innerHeight / zoom;
-      const width = Math.min(expanded ? 680 : 360, viewportWidth - 16);
+      const stacked = expanded && viewportWidth < (compactOzon ? 664 : 636);
+      const preferredWidth = compactOzon ? (expanded && !stacked ? 712 : 390) : (expanded ? 680 : 360);
+      const width = Math.min(preferredWidth, viewportWidth - 16);
       let left = rect.right / zoom + 10;
       if (left + width > viewportWidth - 8) left = rect.left / zoom - width - 10;
       const next = {
@@ -28,7 +30,7 @@ export default function CalculatorFrame({ embedded, title, label = title, produc
         top: Math.max(8, Math.min(rect.top / zoom - 100, viewportHeight - height - 8)),
         maxHeight: viewportHeight - 16,
         width,
-        stacked: expanded && viewportWidth < 636,
+        stacked,
       };
       setPosition(previous => Object.keys(next).every(key => previous[key] === next[key]) ? previous : next);
     };
@@ -42,7 +44,7 @@ export default function CalculatorFrame({ embedded, title, label = title, produc
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [anchor, embedded, expanded]);
+  }, [anchor, embedded, expanded, compactOzon]);
 
   useEffect(() => {
     if (!embedded) panel.current?.querySelector("input")?.focus({ preventScroll: true });
@@ -94,7 +96,7 @@ export default function CalculatorFrame({ embedded, title, label = title, produc
   if (embedded) return <div className="oz-mini oz-mini-inline">{content}</div>;
   const { stacked, ...panelStyle } = position;
   return createPortal(
-    <section ref={panel} className={"oz-mini" + (stacked ? " oz-mini-stacked" : "")}
+    <section ref={panel} className={"oz-mini" + (stacked ? " oz-mini-stacked" : "") + (compactOzon ? " oz-mini-ozon" : "")}
       role="dialog" aria-label={product.code ? label + " · " + product.code : label}
       style={{ ...panelStyle, "--oz-mini-max-height": position.maxHeight + "px" }}>
       {content}
@@ -153,10 +155,16 @@ export function calculatorFieldSource(entry) {
   };
 }
 
-export function CalculatorResults({ calc, valid = calc.valid }) {
+function formatOzonResult(key, value) {
+  if (key !== "profit") return value.toLocaleString("ru-RU", {minimumFractionDigits: 1, maximumFractionDigits: 1}) + " %";
+  const [whole, fraction] = value.toLocaleString("ru-RU", {minimumFractionDigits: 2, maximumFractionDigits: 2}).split(",");
+  return <>{whole}<small>,{fraction} ₽</small></>;
+}
+
+export function CalculatorResults({ calc, valid = calc.valid, compactOzon = false }) {
   const metrics = [
     { key: "profit", label: "Чистая прибыль", format: value => value.toLocaleString("ru-RU") + " ₽" },
-    { key: "roi", label: "Рентабельность", format: value => value + "%" },
+    { key: "roi", label: compactOzon ? "ROI" : "Рентабельность", format: value => value + "%" },
     { key: "margin", label: "Маржа", format: value => value + "%" },
   ];
   return <div className="oz-mini-results" aria-live="polite">
@@ -165,7 +173,7 @@ export function CalculatorResults({ calc, valid = calc.valid }) {
       return <div key={key} data-metric={key}>
         <span>{label}</span>
         <strong className={!available ? "oz-mini-no-result" : calc.profit < 0 ? "oz-mini-loss" : undefined}>
-          {available ? format(Math.round(calc[key])) : "—"}
+          {available ? (compactOzon ? formatOzonResult(key, calc[key]) : format(Math.round(calc[key]))) : "—"}
         </strong>
       </div>;
     })}
