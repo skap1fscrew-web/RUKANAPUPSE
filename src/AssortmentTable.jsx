@@ -4481,17 +4481,14 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
               ["Позиций", rows.length],
               ["Кол-во", tot.qty.toLocaleString("ru-RU") + " шт."],
               ["Вес", (Math.round(tot.wkg * 10) / 10).toLocaleString("ru-RU") + " кг"],
+              ["Сумма ₽", fmtRub(tot.rubSum)],
+              ["Сумма ¥", fmtCny(tot.cnySum)],
             ].map(([k, v]) => (
               <div key={k} className="purchase-summary-tile">
                 <dt className="purchase-label">{k}</dt>
                 <dd className="purchase-value whitespace-nowrap">{v}</dd>
               </div>
             ))}
-            <div className="purchase-summary-tile">
-              <dt className="purchase-label">Сумма</dt>
-              <dd className="purchase-value whitespace-nowrap">{fmtRub(tot.rubSum)}</dd>
-              <dd className="purchase-secondary whitespace-nowrap">{fmtCny(tot.cnySum)}</dd>
-            </div>
             <div className="flex">
               <dt className="sr-only">Оплачено</dt>
               <dd className="flex">
