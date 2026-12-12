@@ -289,6 +289,8 @@ body { margin: 0; }
   bottom:-5px;
   transform:rotate(225deg);
 }
+.rnp-overview-table .rnp-scroll-frame { border-top-color: transparent; }
+.rnp-overview-table .allplugs-rnp-table > thead > tr > th { border-bottom-color: transparent !important; }
 .rnp-overview-table .rnp-grid-extension { container-type: inline-size; }
 .rnp-card-table { container-type: inline-size; }
 .rnp-card-table .allplugs-rnp-table tbody td { overflow-wrap: anywhere; }
