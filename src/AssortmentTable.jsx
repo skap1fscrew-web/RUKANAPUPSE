@@ -10623,6 +10623,21 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
             </div></>);
         })()}
         <div className="ml-auto flex max-w-full items-center gap-1">
+          <button type="button" onClick={event => {
+            if (rowPopup && rowPopup.kind !== "fund") closeRowPopup();
+            else setRowPopup({kind:"menu",anchor:event.currentTarget});
+          }} aria-label={"Наборы строк РНП: " + displayedRowSet.name} aria-expanded={Boolean(rowPopup && rowPopup.kind !== "fund")}
+            aria-controls={rowPopup && rowPopup.kind !== "fund" ? rowPanelId : undefined}
+            className="inline-flex h-[28.8px] min-w-0 items-center gap-1.5 rounded-[9px] px-2 font-semibold text-[#636877] hover:bg-[#F4F5F7] aria-expanded:bg-[#1E2023] aria-expanded:text-white">
+            <ListIcon size={15} aria-hidden="true" className="shrink-0" />
+            <span className="max-w-[120px] truncate">{displayedRowSet.name}</span>
+            <ChevronDown size={12} aria-hidden="true" className="shrink-0" />
+          </button>
+          {!singleProduct && !groupsOpen && (
+            <button type="button" aria-expanded={false} onClick={toggleGroups} title="Группы товаров" className="inline-flex h-[28.8px] shrink-0 items-center gap-1.5 px-1.5 font-semibold text-[#636879] hover:text-[#1E2023]">
+              <PanelRightOpen size={16} /> Группы
+            </button>
+          )}
           {!singleProduct && (searchOpen || q ? (
             <div className="task-search-field min-w-0">
               <Search size={16} aria-hidden="true" className="shrink-0 text-[#636879]" />
@@ -10636,21 +10651,6 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
           ) : (
             <button type="button" onClick={() => setSearchOpen(true)} title="Поиск по товару" className="task-action-icon"><Search size={16} /></button>
           ))}
-          {!singleProduct && !groupsOpen && (
-            <button type="button" aria-expanded={false} onClick={toggleGroups} title="Группы товаров" className="inline-flex h-[28.8px] shrink-0 items-center gap-1.5 px-1.5 font-semibold text-[#636879] hover:text-[#1E2023]">
-              <PanelRightOpen size={16} /> Группы
-            </button>
-          )}
-          <button type="button" onClick={event => {
-            if (rowPopup && rowPopup.kind !== "fund") closeRowPopup();
-            else setRowPopup({kind:"menu",anchor:event.currentTarget});
-          }} aria-label={"Наборы строк РНП: " + displayedRowSet.name} aria-expanded={Boolean(rowPopup && rowPopup.kind !== "fund")}
-            aria-controls={rowPopup && rowPopup.kind !== "fund" ? rowPanelId : undefined}
-            className="inline-flex h-[28.8px] min-w-0 items-center gap-1.5 rounded-[9px] px-2 font-semibold text-[#636877] hover:bg-[#F4F5F7] aria-expanded:bg-[#1E2023] aria-expanded:text-white">
-            <ListIcon size={15} aria-hidden="true" className="shrink-0" />
-            <span className="max-w-[120px] truncate">{displayedRowSet.name}</span>
-            <ChevronDown size={12} aria-hidden="true" className="shrink-0" />
-          </button>
           {marketplace !== "ym" && <button type="button" onClick={event => {
             if (rowPopup?.kind === "fund") closeRowPopup();
             else setRowPopup({kind:"fund",anchor:event.currentTarget});
