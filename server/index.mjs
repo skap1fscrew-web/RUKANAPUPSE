@@ -71,7 +71,7 @@ const stopAdvertisingHistory=process.env.APP_READ_ONLY!=='true'&&process.env.AD_
 const stopMarketAvailability=process.env.APP_READ_ONLY!=='true'?startMarketAvailability(pool):()=>{};
 const stopBuyerPriceHistory=process.env.APP_READ_ONLY!=='true'?await startBuyerPriceHistory(pool):()=>{};
 const stopYandexRnp=process.env.APP_READ_ONLY!=='true'?startYandexRnp(pool):()=>{};
-const stopWbRnp=process.env.APP_READ_ONLY!=='true'?startWbRnp(pool):()=>{};
+const stopWbRnp=process.env.APP_READ_ONLY!=='true'?startWbRnp(pool,{loadFunction}):()=>{};
 const stopRoiForecasts=startRoiForecasts(pool,{enabled:process.env.APP_READ_ONLY!=='true'});
 const stopInventoryHistory=startInventoryHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'});
 const stopPriceHistory=await startPriceHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.PRICE_HISTORY_ENABLED!=='false'});

@@ -16,6 +16,7 @@ import {loadOzonFinanceJournal} from './ozon-finance-journal.mjs';
 import {loadOzonRnpAccruals,validOzonRnpAccrualRange} from './ozon-rnp-accruals.mjs';
 import {addOzonRnpProfit} from './ozon-rnp-profit.mjs';
 import {loadProductSalesHistory} from './product-sales-history.mjs';
+import {loadProductAbc} from './product-abc.mjs';
 import {loadTaxSettings,saveTaxSettings} from './tax-settings.mjs';
 import {isFrozenDay,historyCutoff,historyDay} from './history-policy.mjs';
 import {ApiError,runQuery,changes} from './data.mjs';
@@ -81,6 +82,11 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
    const user=await session(pool,request);
    if(path==='/api/auth/session'&&request.method==='GET')return json(user?{user:{id:user.id,email:user.email},csrf:user.csrf}:{user:null});
    if(!user)throw new ApiError(401,'Войдите в сервис');
+   if(path==='/api/product-abc'&&request.method==='GET'){
+    const project=url.searchParams.get('project');
+    if(!['droprise','melori'].includes(project))throw new ApiError(400,'Некорректный проект');
+    return json(await loadProductAbc(pool,project));
+   }
    if(path==='/api/ozon-finance-journal'&&request.method==='GET'){
     const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to');
     if(!['droprise','melori'].includes(project)||!validOzonRnpAccrualRange(from,to))throw new ApiError(400,'Некорректный проект или период');

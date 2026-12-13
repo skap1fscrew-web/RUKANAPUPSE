@@ -1,4 +1,5 @@
 import TaskProductPicker from "./TaskProductPicker";
+import ProductAbc from "./ProductAbc";
 import RnpTableScroll from './RnpTableScroll';
 import RnpMarketplaceSwitch from './RnpMarketplaceSwitch';
 import RnpProductGroups from './RnpProductGroups';
@@ -37,7 +38,7 @@ import ProjectSwitch from "./ProjectSwitch";
 import "./PurchasesBoard.css";
 import allplugsLogo from "./logo.png";
 import {
-  Bot, SlidersHorizontal, UserCheck, Clock, Loader, CheckCircle2, Zap, GraduationCap, Hammer,
+  Bot, SlidersHorizontal, UserCheck, Clock, Loader, CheckCircle2, Zap, GraduationCap, Hammer, LayoutGrid, BarChart3,
   Plus, Trash2, Archive, ImagePlus, Settings2, X, Check, Download,
   ChevronRight, ChevronDown, ChevronUp, Minus, ArrowRight, ArrowLeftRight, Copy, ExternalLink, Paperclip, Pencil,
   PanelRightOpen, Target, Focus, Calculator, ChevronLeft, Flag, AlertTriangle, GitBranch, ArrowUpRight, ZoomIn, ZoomOut, Maximize2, Minimize2, Undo2, Redo2, Square, CalendarPlus, Wand2, ListChecks, LayoutTemplate, Repeat, Users, Star, Filter, GripVertical, Columns3, List as ListIcon, Rows3, Calendar as CalendarIcon, GanttChart, ClipboardCheck, PackagePlus, Megaphone, ShoppingCart, Box, FileText, Eye, EyeOff, FileClock, Search, CalendarCheck, Camera, LogOut, User,
@@ -1085,7 +1086,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const [activeTab, setActiveTab] = useState(initialTab || "assortment");
   const [purchFocusId, setPurchFocusId] = useState(null); // партия, на которую перешли из Фокуса
   useEffect(() => { if (activeTab !== "purchases") setPurchFocusId(null); }, [activeTab]);
-  const [productsView, setProductsView] = useState("list"); // list | tiles
+  const [productsView, setProductsView] = useState("list");
   const [tileSize, setTileSize] = useState("m"); // xs | s | m — размер плиток
   const [expanded, setExpanded] = useState({});
   const [loaded, setLoaded] = useState(false);
@@ -2373,8 +2374,9 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   ];
 
   const filteredProducts = products.filter((p) => {
-    if (codeFilter.trim()) { const q = codeFilter.trim().toLowerCase(); if (!(p.code || "").toLowerCase().includes(q) && !(p.name || "").toLowerCase().includes(q)) return false; }
+    if (codeFilter.trim()) { const q = codeFilter.trim().toLowerCase(); if (![p.code, p.name, p.wb].some(value => String(value ?? "").toLowerCase().includes(q))) return false; }
     if (statusFilter.length && !statusFilter.includes(p.status)) return false;
+    if (productsView === "abc") return true;
     for (const id of colOrder) {
       const meta = DCOL[id];
       if (meta.filter === "text") { const q = (colFilters[id] || "").trim().toLowerCase(); if (q && !String(id === "product" ? `${p.name || ""} ${p.code || ""}` : p[meta.field] || "").toLowerCase().includes(q)) return false; }
@@ -2741,21 +2743,18 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           <div className="allplugs-products-toolbar">
             <div className="allplugs-products-toolbar-start">
               <h2 className="allplugs-products-title">ТОВАРЫ</h2>
-              <div className="inline-flex h-[28.8px] items-stretch rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]">
-                <button onClick={() => setProductsView("list")} className={"h-[25.2px] rounded-md px-3 text-xs font-semibold transition " + (productsView === "list" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700")}>Список</button>
-                <button onClick={() => setProductsView("tiles")} className={"h-[25.2px] rounded-md px-3 text-xs font-semibold transition " + (productsView === "tiles" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700")}>Плитки</button>
+              <div className="products-segment" role="group" aria-label="Вид товаров">
+                {[["list", "Список", ListIcon], ["tiles", "Плитки", LayoutGrid], ["abc", "ABC-анализ", BarChart3]].map(([id, label, Icon]) =>
+                  <button key={id} type="button" aria-label={label} aria-pressed={productsView === id} title={label}
+                    onClick={() => { setProductsView(id); setProductSettingsOpen(false); }}>
+                    <Icon size={15} aria-hidden="true" />{productsView === id && <span>{label}</span>}
+                  </button>
+                )}
               </div>
-              {productsView === "tiles" && (
-                <div className="inline-flex h-[28.8px] items-stretch rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]" title="Размер плиток">
-                  {["xs", "s", "m"].map((k) => (
-                    <button key={k} onClick={() => setTileSize(k)} className={"h-[25.2px] min-w-[34px] rounded-md px-2.5 text-xs font-semibold uppercase transition " + (tileSize === k ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700")}>{k}</button>
-                  ))}
-                </div>
-              )}
             </div>
             <div className="allplugs-products-toolbar-actions">
               {(prodSearchOpen || codeFilter) ? (
-                <div className="inline-flex h-[28.8px] items-center gap-1.5 rounded-lg border-[0.5px] border-[#CBCFD8] bg-white px-2.5" style={{ width: 230 }}>
+                <div className="products-search">
                   <Search size={14} className="shrink-0 text-[#636877]" />
                   <input
                     autoFocus
@@ -2763,27 +2762,32 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                     onChange={(e) => setCodeFilter(e.target.value)}
                     onBlur={() => { if (!codeFilter.trim()) setProdSearchOpen(false); }}
                     onKeyDown={(e) => { if (e.key === "Escape") { setCodeFilter(""); setProdSearchOpen(false); } }}
-                    placeholder="Код или название…"
+                    aria-label="Код, название или артикул"
+                    placeholder="Код, название или артикул"
                     className="min-w-0 flex-1 border-0 bg-transparent p-0 text-xs text-[#1E2023] outline-none placeholder:text-[#636877]"
                   />
                   <button onClick={() => { setCodeFilter(""); setProdSearchOpen(false); }} className="shrink-0 text-neutral-300 hover:text-neutral-600" title="Очистить"><X size={14} /></button>
                 </div>
               ) : (
-                <button onClick={() => setProdSearchOpen(true)} title="Поиск по коду и названию" className="inline-flex h-[28.8px] w-8 items-center justify-center rounded-lg border-[0.5px] border-[#CBCFD8] bg-white text-[#636877] hover:bg-[#F6F7F9]"><Search size={15} /></button>
+                <button type="button" onClick={() => setProdSearchOpen(true)} title="Поиск" aria-label="Поиск" className="products-icon"><Search size={15} /></button>
               )}
               <div className="relative inline-block">
                 <button
                   onClick={() => setStatusFilterOpen((v) => !v)}
-                  className="inline-flex h-[28.8px] items-center gap-1.5 rounded-lg border-[0.5px] border-[#CBCFD8] bg-white px-3 text-xs font-semibold text-[#636877] hover:bg-[#F6F7F9]"
-                  style={statusFilter.length ? { borderColor: "#CBCFD8", color: "#1E2023", background: "#F6F7F9" } : undefined}
+                  type="button"
+                  className="products-icon"
+                  title="Фильтры"
+                  aria-label="Фильтры"
+                  aria-expanded={statusFilterOpen}
                 >
-                  {statusFilter.length ? `Статусы: ${statusFilter.length}` : "Все статусы"}
-                  <ChevronDown size={14} className="text-[#636877]" />
+                  <Filter size={15} />
+                  {!!statusFilter.length && <span className="products-filter-count">{statusFilter.length}</span>}
                 </button>
                 {statusFilterOpen && (
                   <>
                     <div className="fixed inset-0 z-40" onClick={() => setStatusFilterOpen(false)} />
-                    <div className="absolute left-0 top-full z-50 mt-1 w-56 rounded-xl border border-neutral-200 bg-white py-1 shadow-xl">
+                    <div className="products-popover">
+                      <div className="px-3 pb-1.5 pt-1 text-xs font-semibold text-[#636877]">Статус</div>
                       {statuses.map((s) => {
                         const on = statusFilter.includes(s.name);
                         return (
@@ -2792,7 +2796,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                               type="checkbox"
                               checked={on}
                               onChange={() => setStatusFilter((cur) => (on ? cur.filter((x) => x !== s.name) : [...cur, s.name]))}
-                              className="h-3.5 w-3.5 accent-orange-600"
+                              className="h-3.5 w-3.5 accent-neutral-800"
                             />
                             <span className="inline-flex items-center gap-1.5">
                               <span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 2, background: s.color }} />
@@ -2811,13 +2815,20 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                   </>
                 )}
               </div>
-              {productsView === "list" && <div className="relative">
-                <button onClick={() => setProductSettingsOpen((v) => !v)} aria-expanded={productSettingsOpen} className="inline-flex h-[28.8px] items-center gap-1.5 rounded-lg border-[0.5px] border-[#CBCFD8] bg-[#F6F7F9] px-3 text-xs font-semibold text-[#1E2023] hover:bg-[#EDF0F4]">
-                  <Settings2 size={15} className="text-[#636877]" /> Настройки
+              {productsView !== "abc" && <div className="relative">
+                <button type="button" onClick={() => setProductSettingsOpen((v) => !v)} aria-label="Настройки вида" title="Настройки вида" aria-expanded={productSettingsOpen} className="products-icon">
+                  <Settings2 size={15} />
                 </button>
                 {productSettingsOpen && <>
                   <button className="fixed inset-0 z-40 cursor-default" onClick={() => setProductSettingsOpen(false)} aria-label="Закрыть настройки столбцов" />
-                  <div className="absolute right-0 top-full z-50 mt-1 w-60 rounded-xl border-[0.5px] border-[#CBCFD8] bg-white p-2 shadow-xl">
+                  <div className="products-popover">
+                    {productsView === "tiles" ? <div className="px-2 py-1">
+                      <div className="pb-2 text-xs font-semibold text-[#636877]">Размер плиток</div>
+                      <div className="products-segment" role="group" aria-label="Размер плиток">
+                        {["xs", "s", "m"].map(size => <button key={size} type="button" aria-pressed={tileSize === size}
+                          onClick={() => setTileSize(size)}>{size.toUpperCase()}</button>)}
+                      </div>
+                    </div> : <>
                     <div className="px-2 pb-1.5 pt-1 text-xs font-semibold text-[#636877]">Столбцы таблицы</div>
                     {DCOL_ORDER.map((id) => {
                       const visible = !hiddenProductCols[id];
@@ -2829,12 +2840,16 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                     })}
                     <div className="my-1 border-t border-[#E0E3E9]" />
                     <button onClick={() => { resetCols(); setProductSettingsOpen(false); }} className="w-full rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-[#636877] hover:bg-[#F6F7F9]">Сбросить вид таблицы</button>
+                    </>}
                   </div>
                 </>}
               </div>}
-              <button onClick={addProduct} className="inline-flex h-[28.8px] items-center gap-1.5 rounded-lg bg-[#1E2023] px-3 text-xs font-semibold text-white hover:bg-[#303338]"><Plus size={14} strokeWidth={2.5} /> Товар</button>
+              <button type="button" onClick={() => { if (productsView === "abc") setProductsView("list"); addProduct(); }} className="products-add"><Plus size={14} strokeWidth={2.5} /> Товар</button>
             </div>
           </div>
+
+        {productsView === "abc" && <ProductAbc key={project} project={project} products={filteredProducts}
+          manualCategories={rnpAbc} onOpen={setCardModal} />}
 
         {/* Таблица товаров — вид «Список» */}
         {activeTab === "assortment" && productsView === "list" && (

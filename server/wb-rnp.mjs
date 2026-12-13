@@ -3,6 +3,7 @@ import {taxEntities} from './tax-entities.mjs';
 import {refreshWbRoi} from './wb-economics-history.mjs';
 import {historyDay,isFrozenDay} from './history-policy.mjs';
 import {isDeepStrictEqual} from 'node:util';
+import {collectWbAbcOrders, WB_ABC_ORDERS_KEY} from './product-abc.mjs';
 const shift=(day,n)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const finite=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v));
@@ -84,7 +85,7 @@ async function loadWbProducts(pool,project) {
  const {rows} = await pool.query(`select data from ${table}`);
  return rows.map(({data}) => data).filter(p => !p.deletedAt && /^\d+$/.test(String(p.wb || '')));
 }
-export async function refreshWbRnp(pool,project,{fetcher=fetch,wait=pause,now=new Date(),forecastLimit=2}={}){
+export async function refreshWbRnp(pool,project,{fetcher=fetch,wait=pause,now=new Date(),forecastLimit=2,loadFunction}={}){
  const table=tableFor(project),today=historyDay(now);
  const owner = taxEntities.find(({wb}) => wb?.project === project);
  const ownerSurname = owner?.name.split(' ')[1];
@@ -92,6 +93,18 @@ export async function refreshWbRnp(pool,project,{fetcher=fetch,wait=pause,now=ne
  const sync=await read(pool,table,'wbRnpSync')||{};
  let token;for(const candidate of tokens){try{const seller=await wbRequest(fetcher,'https://common-api.wildberries.ru/api/v1/seller-info',candidate);if(!ownerSurname || !seller?.name?.includes(ownerSurname))throw Error('WB_ACCOUNT_MISMATCH');token=candidate;break;}catch(error){if(error.message==='WB_ACCOUNT_MISMATCH')throw error;}}
  if(!token)throw Error('WB_CREDENTIALS');
+ const products=await loadWbProducts(pool,project),ids=[...new Set(products.map(p=>Number(p.wb)))].filter(id=>Number.isSafeInteger(id)&&id>0);
+ const closedDay=shift(today,-1);
+ if(loadFunction && ids.length && sync.abcOrders?.to!==closedDay && (!sync.abcOrders?.nextAt || Date.now()>=sync.abcOrders.nextAt)){
+  try{
+   const snapshot=await collectWbAbcOrders(await loadFunction('wb-orders'),token,ids,today);
+   await save(pool,table,WB_ABC_ORDERS_KEY,snapshot);
+   sync.abcOrders={to:snapshot.to,checkedAt:stamp()};
+  }catch(error){
+   sync.abcOrders={...sync.abcOrders,error:/^WB_ABC_[A-Z_0-9]+$/.test(error.message)?error.message:'WB_ABC_FAILED',nextAt:Date.now()+60*60000};
+  }
+  await save(pool,table,'wbRnpSync',sync);
+ }
  const versions = {finance:{accrualsVersion:WB_ACCRUALS_VERSION},advertising:{spendVersion:1}};
  const ready = key => {
   const prior = sync[key];
@@ -121,7 +134,7 @@ export async function refreshWbRnp(pool,project,{fetcher=fetch,wait=pause,now=ne
   }
   await save(pool,table,'wbRnpSync',sync);
  }
- const products=await loadWbProducts(pool,project),ids=[...new Set(products.map(p=>Number(p.wb)))];if(!ids.length)return;
+ if(!ids.length)return;
  await refreshWbRoi(pool,project,{today});
  let count=0;if(!ready('forecast'))return;
  for(const window of [7,28])for(let day=today;day>=shift(today,-13)&&count<forecastLimit;day=shift(day,-1)){
@@ -130,7 +143,7 @@ export async function refreshWbRnp(pool,project,{fetcher=fetch,wait=pause,now=ne
   catch(error){sync.forecast={error:/^[A-Z_0-9]+$/.test(error.message)?error.message:'WB_FORECAST_FAILED',nextAt:Date.now()+15*60000};await save(pool,table,'wbRnpSync',sync);return;}
  }
 }
-export function startWbRnp(pool){let running=false;const tick=async()=>{if(running)return;running=true;let c;try{c=await pool.connect();if(!(await c.query('select pg_try_advisory_lock(74380931) as locked')).rows[0].locked)return;for(const project of ['droprise','melori']){try{await refreshWbRnp(pool,project);}catch{console.error('wb_rnp_failed',project);}}}catch{console.error('wb_rnp_worker_failed');}finally{if(c){await c.query('select pg_advisory_unlock(74380931)').catch(()=>{});c.release();}running=false;}};void tick();const timer=setInterval(()=>void tick(),60000);timer.unref();return()=>clearInterval(timer);}
+export function startWbRnp(pool,{loadFunction}={}){let running=false;const tick=async()=>{if(running)return;running=true;let c;try{c=await pool.connect();if(!(await c.query('select pg_try_advisory_lock(74380931) as locked')).rows[0].locked)return;for(const project of ['droprise','melori']){try{await refreshWbRnp(pool,project,{loadFunction});}catch{console.error('wb_rnp_failed',project);}}}catch{console.error('wb_rnp_worker_failed');}finally{if(c){await c.query('select pg_advisory_unlock(74380931)').catch(()=>{});c.release();}running=false;}};void tick();const timer=setInterval(()=>void tick(),60000);timer.unref();return()=>clearInterval(timer);}
 export async function loadWbRnp(pool,project,from,to,window=7){const table=tableFor(project),rows=(await pool.query(`select key,value from ${table} where (key between $1 and $2) or (key between $3 and $4) or (key between $5 and $6) or (key between $7 and $8) or key='wbRnpSync'`,['wbFinanceDay:'+from,'wbFinanceDay:'+to,'wbFunnelDay:'+from,'wbFunnelDay:'+to,`wbForecast:${window}:`+from,`wbForecast:${window}:`+to,'wbRoiDay:'+from,'wbRoiDay:'+to])).rows,days={};let sync={};for(const row of rows){if(row.key==='wbRnpSync'){sync=row.value;continue;}const day=row.key.slice(-10);if(day>historyDay())continue;const entry=days[day]||={};entry[row.key.startsWith('wbFinance')?'finance':row.key.startsWith('wbFunnel')?'advertising':row.key.startsWith('wbRoi')?'roi':'forecast']=row.value;}return{days,sync};}
 
 export async function loadWbRnpAccruals(pool,project,from,to,showProfit) {
