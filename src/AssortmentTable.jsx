@@ -40,7 +40,7 @@ import {
   Bot, SlidersHorizontal, UserCheck, Clock, Loader, CheckCircle2, Zap, GraduationCap, Hammer,
   Plus, Trash2, Archive, ImagePlus, Settings2, X, Check, Download,
   ChevronRight, ChevronDown, ChevronUp, Minus, ArrowRight, ArrowLeftRight, Copy, ExternalLink, Paperclip, Pencil,
-  PanelRightOpen, Target, Focus, Calculator, ChevronLeft, Flag, AlertTriangle, GitBranch, ArrowUpRight, ZoomIn, ZoomOut, Maximize2, Minimize2, Undo2, Redo2, Square, CalendarPlus, Wand2, ListChecks, LayoutTemplate, Repeat, Users, Star, Filter, GripVertical, Columns3, List as ListIcon, Calendar as CalendarIcon, GanttChart, ClipboardCheck, PackagePlus, Megaphone, ShoppingCart, Box, FileText, Eye, EyeOff, FileClock, Search, CalendarCheck, Camera, LogOut, User,
+  PanelRightOpen, Target, Focus, Calculator, ChevronLeft, Flag, AlertTriangle, GitBranch, ArrowUpRight, ZoomIn, ZoomOut, Maximize2, Minimize2, Undo2, Redo2, Square, CalendarPlus, Wand2, ListChecks, LayoutTemplate, Repeat, Users, Star, Filter, GripVertical, Columns3, List as ListIcon, Rows3, Calendar as CalendarIcon, GanttChart, ClipboardCheck, PackagePlus, Megaphone, ShoppingCart, Box, FileText, Eye, EyeOff, FileClock, Search, CalendarCheck, Camera, LogOut, User,
 } from "lucide-react";
 
 function AiMarker() {
@@ -10629,7 +10629,7 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
           }} aria-label={"Наборы строк РНП: " + displayedRowSet.name} aria-expanded={Boolean(rowPopup && rowPopup.kind !== "fund")}
             aria-controls={rowPopup && rowPopup.kind !== "fund" ? rowPanelId : undefined}
             className="inline-flex h-[28.8px] min-w-0 items-center gap-1.5 rounded-[9px] px-2 font-semibold text-[#636877] hover:bg-[#F4F5F7] aria-expanded:bg-[#1E2023] aria-expanded:text-white">
-            <ListIcon size={15} aria-hidden="true" className="shrink-0" />
+            <Rows3 size={15} aria-hidden="true" className="shrink-0" />
             <span className="max-w-[120px] truncate">{displayedRowSet.name}</span>
             <ChevronDown size={12} aria-hidden="true" className="shrink-0" />
           </button>
