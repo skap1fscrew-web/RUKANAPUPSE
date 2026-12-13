@@ -5,6 +5,7 @@ export const RNP_OZON_TAX = "ozonTax";
 export const RNP_OZON_PROFIT = "ozonProfit";
 export const RNP_OZON_ROI = "ozonRoi";
 export const RNP_COMMENT_ROW = "comment";
+export const RNP_REDEMPTION_WINDOW = 28;
 export const RNP_FINANCE_ROWS = [RNP_OZON_ROI, RNP_OZON_ACCRUALS, RNP_OZON_SALES_PRICE, RNP_OZON_TAX, RNP_OZON_PROFIT];
 
 
