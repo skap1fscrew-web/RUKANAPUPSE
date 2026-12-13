@@ -155,12 +155,11 @@ body { margin: 0; }
 .product-abc-bucket summary::-webkit-details-marker, .product-abc-extra summary::-webkit-details-marker { display: none; }
 .product-abc-bucket summary svg, .product-abc-extra summary svg { color: #636877; flex: none; }
 .product-abc-bucket[open] summary svg, .product-abc-extra[open] summary svg { transform: rotate(90deg); }
-.product-abc-count { margin-left: auto; color: #636877; font-size: 11px; font-weight: 500; text-align: right; }
-.product-abc-stats, .product-abc-facts { display: flex; justify-content: space-between; gap: 6px; color: #636877; font-size: 11px; font-variant-numeric: tabular-nums; }
-.product-abc-stats { margin: 5px 2px 7px; }
+.product-abc-share { margin-left: auto; color: #636877; font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.product-abc-bucket[open] summary { margin-bottom: 5px; }
 .product-abc-item { padding: 6px 8px; border-radius: 9px; background: #fff; }
 .product-abc-item + .product-abc-item { margin-top: 4px; }
-.product-abc-facts { margin-left: 35px; }
+.product-abc-former { margin-left: 35px; color: #636877; font-size: 11px; }
 .product-abc-identity { display: flex; align-items: center; gap: 7px; min-width: 0; width: 100%; text-align: left; }
 .product-abc-identity:hover .product-abc-name { text-decoration: underline; }
 .product-abc-photo {

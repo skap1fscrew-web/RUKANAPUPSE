@@ -3,7 +3,7 @@ import {CalendarDays, ChevronRight, Columns3, Package, RefreshCw} from "lucide-r
 import {rnpAbcKey} from "./lib/rnpGroups";
 
 const markets = {ozon: "Ozon", wb: "WB", ym: "Яндекс Маркет"};
-const categories = ["A", "B", "C"];
+export const ABC_CATEGORIES = ["A", "B", "C"];
 const reasons = {
   duplicate: "Несколько товаров связаны с одним артикулом",
   missing: "Неполные данные по товару",
@@ -12,17 +12,16 @@ const reasons = {
   zero: "Нет заказов",
 };
 const dayFormat = new Intl.DateTimeFormat("ru-RU", {day: "numeric", month: "short", timeZone: "UTC"});
-const numbers = new Intl.NumberFormat("ru-RU");
 const percent = new Intl.NumberFormat("ru-RU", {style: "percent", maximumFractionDigits: 1});
-const unitLabel = value => numbers.format(value) + " шт.";
 const dateLabel = day => dayFormat.format(new Date(day + "T12:00:00Z"));
 const periodLabel = (from, to) => dateLabel(from) + " – " + dateLabel(to);
-const ready = value => value?.status === "ready" || value?.status === "stale";
+export const hasAbcReport = value => value?.status === "ready" || value?.status === "stale";
 
-function useProductAbc(project) {
+export function useProductAbc(project, enabled) {
   const [state, setState] = useState(null);
   const [attempt, retry] = useState(0);
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     let loading = false;
     async function load() {
@@ -49,7 +48,7 @@ function useProductAbc(project) {
       controller.abort();
       clearInterval(timer);
     };
-  }, [project, attempt]);
+  }, [project, enabled, attempt]);
   return [state?.project === project ? state : null, () => retry(value => value + 1)];
 }
 
@@ -65,8 +64,17 @@ function Identity({product, onOpen}) {
   </button>;
 }
 
-function Category({value}) {
-  return <span className="product-abc-category" data-category={value}>{value}</span>;
+export function ProductAbcBadge({value, title}) {
+  const category = ABC_CATEGORIES.includes(value) ? value : "";
+  const label = category ? "Категория ABC: " + category : "Вне ABC";
+  return <span className="product-abc-category" data-category={category}
+    title={title || label} aria-label={title || label}>{category || "—"}</span>;
+}
+
+export function abcRowTitle(report, row) {
+  if (!hasAbcReport(report)) return "Категория ABC недоступна";
+  if (!row?.category) return reasons[row?.reason] || "Нет данных для ABC";
+  return "Категория ABC: " + row.category + " · " + periodLabel(report.from, report.to);
 }
 
 function Comparison({data, products, manual, onOpen}) {
@@ -75,20 +83,21 @@ function Comparison({data, products, manual, onOpen}) {
   return <div className="product-abc-table-wrap">
     <table className="product-abc-table">
       <thead><tr><th scope="col">Товар</th>{Object.entries(markets).map(([market, label]) => {
-        const {status} = data.markets[market];
+        const {status, from, to} = data.markets[market];
         return <th key={market} scope="col">{label}
-          {status !== "ready" && <span className="product-abc-detail">{status === "unavailable" ? "Не подключён" : "Нет полного периода"}</span>}
+          {status !== "ready" && <span className="product-abc-detail">{status === "stale" ? periodLabel(from, to)
+            : status === "unavailable" ? "Не подключён" : "Нет полного периода"}</span>}
         </th>;
       })}</tr></thead>
       <tbody>{products.map(product => <tr key={product.id}>
         <td><Identity product={product} onOpen={onOpen} /></td>
         {Object.keys(markets).map(market => {
           const row = indexes[market].get(String(product.id));
-          const available = data.markets[market].status === "ready";
+          const report = data.markets[market];
           const manualCategory = manual[rnpAbcKey(market, product.id)];
-          return <td key={market} title={available ? row?.category ? unitLabel(row.units) : reasons[row?.reason] || "Нет данных" : undefined}>
-            {available && row?.category ? <Category value={row.category} /> : "—"}
-            {categories.includes(manualCategory) && <span className="product-abc-detail">РНП {manualCategory}</span>}
+          return <td key={market}>
+            <ProductAbcBadge value={row?.category} title={abcRowTitle(report, row)} />
+            {ABC_CATEGORIES.includes(manualCategory) && <span className="product-abc-detail">Раньше вручную {manualCategory}</span>}
           </td>;
         })}
       </tr>)}</tbody>
@@ -98,7 +107,7 @@ function Comparison({data, products, manual, onOpen}) {
 
 function Buckets({market, report, products, manual, onOpen}) {
   const byId = new Map(products.map(product => [String(product.id), product]));
-  const groups = Object.fromEntries(categories.map(category => [category, []]));
+  const groups = Object.fromEntries(ABC_CATEGORIES.map(category => [category, []]));
   const extra = [];
   for (const row of report.rows) {
     if (!byId.has(row.id)) continue;
@@ -110,22 +119,19 @@ function Buckets({market, report, products, manual, onOpen}) {
   for (const product of byId.values()) extra.push({id: product.id, product, reason: "missing"});
   return <>
     <div className="product-abc-buckets">
-      {categories.map(category => {
-        const {count, units} = report.groups[category];
+      {ABC_CATEGORIES.map(category => {
+        const {units} = report.groups[category];
         const visible = groups[category];
         return <details key={category} className="product-abc-bucket" open>
-          <summary><ChevronRight size={14} aria-hidden="true" /><Category value={category} />
+          <summary><ChevronRight size={14} aria-hidden="true" /><ProductAbcBadge value={category} />
             <span>Корзина {category}</span>
-            <span className="product-abc-count">{visible.length === count ? count : visible.length + " из " + count} тов.</span>
+            {report.total > 0 && <span className="product-abc-share" title="Доля заказов">{percent.format(units / report.total)}</span>}
           </summary>
-          <div className="product-abc-stats"><span>{unitLabel(units)}</span><span>{report.total ? percent.format(units / report.total) : "—"}</span></div>
-          {visible.map(({id, product, units: amount}) => {
+          {visible.map(({id, product}) => {
             const manualCategory = manual[rnpAbcKey(market, product.id)];
             return <div key={id} className="product-abc-item">
               <Identity product={product} onOpen={onOpen} />
-              <div className="product-abc-facts"><span>{unitLabel(amount)}</span>
-                {categories.includes(manualCategory) && <span>РНП {manualCategory}</span>}
-              </div>
+              {ABC_CATEGORIES.includes(manualCategory) && <div className="product-abc-former">Раньше вручную {manualCategory}</div>}
             </div>;
           })}
           {!visible.length && <div className="product-abc-detail">Нет товаров</div>}
@@ -133,7 +139,7 @@ function Buckets({market, report, products, manual, onOpen}) {
       })}
     </div>
     {!!extra.length && <details className="product-abc-extra">
-      <summary><ChevronRight size={14} aria-hidden="true" />Вне ABC <span className="product-abc-count">{extra.length}</span></summary>
+      <summary><ChevronRight size={14} aria-hidden="true" />Вне ABC</summary>
       {extra.map(({id, product, reason}) => <div key={id} className="product-abc-extra-row">
         <Identity product={product} onOpen={onOpen} />
         <span className="product-abc-detail">{reasons[reason]}</span>
@@ -142,13 +148,12 @@ function Buckets({market, report, products, manual, onOpen}) {
   </>;
 }
 
-export default function ProductAbc({project, products, manualCategories, onOpen}) {
+export default function ProductAbc({state, retry, products, manualCategories, onOpen}) {
   const [market, setMarket] = useState("ozon");
-  const [state, retry] = useProductAbc(project);
   const data = state?.value;
   const report = data?.markets[market];
   const compare = market === "compare";
-  const range = ready(report) ? periodLabel(report.from, report.to) : data ? periodLabel(data.expectedFrom, data.expectedTo) : "";
+  const range = hasAbcReport(report) ? periodLabel(report.from, report.to) : data ? periodLabel(data.expectedFrom, data.expectedTo) : "";
 
   return <section className="product-abc" aria-label="ABC-анализ товаров">
     <div className="product-abc-toolbar">
@@ -171,7 +176,7 @@ export default function ProductAbc({project, products, manualCategories, onOpen}
     </div>
     {!state && <p className="product-abc-message" role="status">Загружаем заказы…</p>}
     {data && (compare ? <Comparison data={data} products={products} manual={manualCategories} onOpen={onOpen} />
-      : ready(report) ? <Buckets key={market} market={market} report={report} products={products} manual={manualCategories} onOpen={onOpen} />
+      : hasAbcReport(report) ? <Buckets key={market} market={market} report={report} products={products} manual={manualCategories} onOpen={onOpen} />
       : <p className="product-abc-message">{report.status === "unavailable" ? "Яндекс Маркет для этого проекта пока не подключён к РНП"
         : "Нет полного периода. Загружено дней " + report.covered + " из " + data.period + "."}</p>)}
   </section>;

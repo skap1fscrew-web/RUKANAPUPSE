@@ -34,3 +34,14 @@ test("Сортировка применяется внутри выбранно�
   assert.deepEqual(sortRnpProducts(abc.ids, "roi", id => metrics.get(id).roi), ["b","a"]);
   assert.deepEqual(groups.find(group => group.id === "custom").ids, ["c","b"]);
 });
+
+test("Быстрая группа A использует ABC площадки независимо от наличия метрик в РНП", () => {
+  const products = [{id:"a"}, {id:"b"}];
+  const settings = {[rnpAbcKey("ozon","a")]:"A", [rnpAbcKey("wb","b")]:"A"};
+  const metrics = new Map([["b", {linked:true,stock:10,units:0}]]);
+  const ozon = makeRnpGroups(products, metrics, "ozon", null, settings);
+  const wb = makeRnpGroups(products, metrics, "wb", null, settings);
+  assert.deepEqual(ozon.find(group => group.id === "abc").ids, ["a"]);
+  assert.deepEqual(wb.find(group => group.id === "abc").ids, ["b"]);
+  assert.deepEqual(ozon.find(group => group.id === "noorders").ids, ["b"]);
+});

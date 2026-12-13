@@ -86,7 +86,8 @@ export function makeRnpGroups(products, metrics, marketplace, custom, abcSetting
   }
   return [all, ...definitions.map(definition => {
     const {metric, order, unavailable} = definition;
-    const values = linked.map(p => ({id: p.id, value: definition.value ? definition.value(p, metrics.get(p.id)) : metrics.get(p.id)[metric]}));
+    const candidates = definition.id === 'abc' ? products : linked;
+    const values = candidates.map(p => ({id: p.id, value: definition.value ? definition.value(p, metrics.get(p.id)) : metrics.get(p.id)[metric]}));
     const matches = unavailable ? [] : values.filter(({value}) => value != null && definition.match(value));
     if (order) matches.sort((a, b) => order * (a.value - b.value));
     const reasons = new Map(matches.map(({id, value}) => {
@@ -95,7 +96,7 @@ export function makeRnpGroups(products, metrics, marketplace, custom, abcSetting
       const prefix = {roi: 'ROI ', stock: 'Остаток ', age: 'Без смены цены ≥ ', cover: 'Запас ', drr: 'ДРРвз '}[metric];
       return [id, `${prefix}${groupNumber(value, spec.digits)}${spec.suffix}`];
     }));
-    const unknown = unavailable ? linked.length : values.filter(({value}) => value == null).length;
+    const unknown = unavailable ? candidates.length : values.filter(({value}) => value == null).length;
     return {...definition, ids: matches.map(({id}) => id), unknown, reasons};
   })];
 }
