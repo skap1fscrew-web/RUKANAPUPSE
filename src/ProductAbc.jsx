@@ -99,7 +99,7 @@ function categoryNote({hold, reason}) {
 export function ProductAbcMarketSwitch({market, onChange}) {
   return <div className="products-segment" role="group" aria-label="Площадка для ABC">
     {Object.entries(markets).map(([value, name]) =>
-      <button key={value} type="button" aria-pressed={market === value} onClick={() => onChange(value)}>{name}</button>)}
+      <button key={value} type="button" aria-pressed={market === value} onClick={() => onChange(value)}>{value === "ym" ? "ЯМ" : name}</button>)}
     <button type="button" aria-pressed={market === "compare"} onClick={() => onChange("compare")}><Columns3 size={15} aria-hidden="true" />Сравнение</button>
   </div>;
 }
