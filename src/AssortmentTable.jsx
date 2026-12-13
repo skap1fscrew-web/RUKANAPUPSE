@@ -1,5 +1,5 @@
 import TaskProductPicker from "./TaskProductPicker";
-import ProductAbc, {ABC_CATEGORIES, ProductAbcBadge, abcRowTitle, hasAbcReport, useProductAbc} from "./ProductAbc";
+import ProductAbc, {ABC_CATEGORIES, ProductAbcBadge, ProductAbcMarketSwitch, abcRowTitle, hasAbcReport, useProductAbc} from "./ProductAbc";
 import RnpTableScroll from './RnpTableScroll';
 import RnpMarketplaceSwitch from './RnpMarketplaceSwitch';
 import RnpProductGroups from './RnpProductGroups';
@@ -1086,6 +1086,9 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const [purchFocusId, setPurchFocusId] = useState(null); // партия, на которую перешли из Фокуса
   useEffect(() => { if (activeTab !== "purchases") setPurchFocusId(null); }, [activeTab]);
   const [productsView, setProductsView] = useState("list");
+  const [abcMarket, setAbcMarket] = useState("ozon");
+  const [abcReviewOpen, setAbcReviewOpen] = useState(false);
+  const abcReviewButton = useRef(null);
   const [tileSize, setTileSize] = useState("m"); // xs | s | m — размер плиток
   const [expanded, setExpanded] = useState({});
   const [loaded, setLoaded] = useState(false);
@@ -1115,8 +1118,10 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const [purchActiveId, setPurchActiveId] = useState(null); // id открытой партии закупки (для экспорта)
   const [ganttModal, setGanttModal] = useState(null);
   const [cardModal, setCardModal] = useState(null); // id товара для окна «Задачи по карточке»
-  const [productAbcState, retryProductAbc] = useProductAbc(project, activeTab === "rnp" ||
+  const [productAbcState, retryProductAbc, decideProductAbc] = useProductAbc(project, activeTab === "rnp" ||
     (activeTab === "assortment" && productsView === "abc") || Boolean(cardModal));
+  const abcPending = productAbcState?.value?.review?.offers?.filter(offer => offer.status === "pending").length ?? 0;
+  const closeAbcReview = () => { setAbcReviewOpen(false); abcReviewButton.current?.focus(); };
   const [cardUnitOpen, setCardUnitOpen] = useState(false);
   const [cardCalculator, setCardCalculator] = useState(null); // мини-калькулятор площадки {id, anchor, marketplace}
   const [supplyMenu, setSupplyMenu] = useState(null); // выбор партии для добавления товара { productId, x, y }
@@ -2738,6 +2743,10 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                   </button>
                 )}
               </div>
+              {productsView === "abc" && <>
+                <span className="products-toolbar-divider" aria-hidden="true" />
+                <ProductAbcMarketSwitch market={abcMarket} onChange={setAbcMarket} />
+              </>}
             </div>
             <div className="allplugs-products-toolbar-actions">
               {(prodSearchOpen || codeFilter) ? (
@@ -2758,6 +2767,13 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
               ) : (
                 <button type="button" onClick={() => setProdSearchOpen(true)} title="Поиск" aria-label="Поиск" className="products-icon"><Search size={15} /></button>
               )}
+              {productsView === "abc" && <button type="button" ref={abcReviewButton} className="products-icon"
+                aria-label={abcPending ? "Перемещения, предложений: " + abcPending : "Перемещения"}
+                title="Перемещения ABC" aria-expanded={abcReviewOpen} aria-controls={abcReviewOpen ? "products-abc-review" : undefined}
+                onClick={() => setAbcReviewOpen(open => !open)}>
+                <ArrowLeftRight size={15} aria-hidden="true" />
+                {abcPending > 0 && <span className="products-filter-count" aria-hidden="true">{abcPending}</span>}
+              </button>}
               <div className="relative inline-block">
                 <button
                   onClick={() => setStatusFilterOpen((v) => !v)}
@@ -2836,7 +2852,9 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           </div>
 
         {productsView === "abc" && <ProductAbc key={project} state={productAbcState} retry={retryProductAbc}
-          products={filteredProducts} manualCategories={rnpAbc} onOpen={setCardModal} />}
+          market={abcMarket} onMarket={setAbcMarket} queueOpen={abcReviewOpen} onCloseQueue={closeAbcReview}
+          onDecide={decideProductAbc} readOnly={serverReadOnly} products={filteredProducts} allProducts={products}
+          manualCategories={rnpAbc} onOpen={setCardModal} />}
 
         {/* Таблица товаров — вид «Список» */}
         {activeTab === "assortment" && productsView === "list" && (

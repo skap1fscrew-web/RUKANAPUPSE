@@ -83,6 +83,7 @@ body { margin: 0; }
 .products-segment button:hover, .products-icon:hover { background: #E9EDF1; color: #1E2023; }
 .products-segment button[aria-pressed=true], .products-add { background: #1E2023; color: #fff; }
 .products-add:hover { background: #303338; }
+.products-toolbar-divider { width: 1px; height: 18px; background: #E3E6EB; }
 .products-icon {
   position: relative; display: inline-grid; place-items: center;
   width: 32px; height: 29px; border-radius: 9px; color: #636877;
@@ -131,14 +132,11 @@ body { margin: 0; }
   .products-popover { left: 0; right: auto; width: min(216px, calc(100vw - 100px)); }
 }
 
-.product-abc { padding: 0 16px 14px; color: #1E2023; font-size: 12px; }
-.product-abc-toolbar, .product-abc-options, .product-abc-meta {
+.product-abc-layout { display: grid; align-items: start; color: #1E2023; font-size: 12px; }
+.product-abc-layout[data-review-open=true] { grid-template-columns: minmax(0, 1fr) min(46%, 520px); padding-right: 16px; }
+.product-abc { min-width: 0; padding: 0 16px 14px; }
+.product-abc-meta {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-}
-.product-abc-toolbar { justify-content: space-between; gap: 8px; }
-.product-abc-chip {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 29px; padding: 4px 9px;
-  border-radius: 9px; background: #F4F5F7; color: #636877; font-weight: 600;
 }
 .product-abc-meta { margin: 8px 0; color: #636877; font-size: 11px; }
 .product-abc-meta:empty { display: none; }
@@ -184,7 +182,38 @@ body { margin: 0; }
 .product-abc-table :is(th,td):not(:first-child) { width: 16%; text-align: center; }
 .product-abc-table th { background: #F4F5F7; color: #636877; font-size: 11px; font-weight: 600; }
 .product-abc-table tr + tr td { border-top: 1px solid #E3E6EB; }
+.product-abc-review { min-width: 0; margin-bottom: 14px; padding: 12px; border-radius: 12px; background: #F4F5F7; }
+.product-abc-review-head, .product-abc-review-summary, .product-abc-evidence, .product-abc-decisions {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px;
+}
+.product-abc-review-head { align-items: flex-start; }
+.product-abc-review-head h3 { font-size: 16px; font-weight: 700; }
+.product-abc-review-summary { margin: 8px 0 5px; }
+.product-abc-proposal { margin-top: 5px; border-radius: 9px; padding: 8px; background: #fff; }
+.product-abc-proposal-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+.product-abc-transition { display: flex; align-items: center; gap: 3px; color: #636877; }
+.product-abc-evidence { justify-content: flex-start; margin: 5px 0 1px; color: #636877; font-size: 11px; }
+.product-abc-evidence strong { color: #1E2023; font-size: 12px; font-variant-numeric: tabular-nums; }
+.product-abc-decisions { justify-content: flex-start; margin-top: 6px; }
+.product-abc-decisions .products-add, .product-abc-leave { min-height: 28px; padding: 4px 8px; border-radius: 8px; font-size: 11px; font-weight: 650; }
+.product-abc-leave { background: #F4F5F7; color: #636877; }
+.product-abc-leave:hover { background: #E9EDF1; }
+.product-abc-decisions button:disabled { opacity: .6; }
+.product-abc-decision-result { margin-top: 6px; color: #636877; font-size: 11px; font-weight: 600; }
+.product-abc-decision-result.accepted { color: #08735A; }
+.product-abc-held { margin-top: 8px; color: #636877; font-size: 11px; }
+.product-abc-held summary { display: flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; }
+.product-abc-held summary::-webkit-details-marker { display: none; }
+.product-abc-held summary svg:last-child { margin-left: auto; }
+.product-abc-held[open] summary svg:last-child { transform: rotate(90deg); }
+.product-abc-held-item { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; margin-top: 5px; }
+.product-abc-layout[data-review-open=true] .product-abc-buckets { grid-template-columns: 1fr; }
+@media (max-width: 760px) {
+  .product-abc-layout[data-review-open=true] { grid-template-columns: minmax(0, 1fr); padding: 0; }
+  .product-abc-review { grid-row: 1; margin: 0 16px 12px; }
+}
 @media (max-width: 600px) {
+  .products-toolbar-divider { display: none; }
   .product-abc-buckets { grid-template-columns: 1fr; }
   .product-abc-table :is(th,td) { padding: 5px; }
   .product-abc-table .product-abc-photo { display: none; }

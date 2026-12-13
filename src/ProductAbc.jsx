@@ -1,6 +1,7 @@
 import {useEffect, useMemo, useState} from "react";
-import {CalendarDays, ChevronRight, Columns3, Package, RefreshCw} from "lucide-react";
+import {ArrowRight, ChevronRight, Columns3, Package, Pause, RefreshCw, X} from "lucide-react";
 import {rnpAbcKey} from "./lib/rnpGroups";
+import {supabase} from "./lib/supabase";
 
 const markets = {ozon: "Ozon", wb: "WB", ym: "Яндекс Маркет"};
 export const ABC_CATEGORIES = ["A", "B", "C"];
@@ -13,6 +14,7 @@ const reasons = {
 };
 const dayFormat = new Intl.DateTimeFormat("ru-RU", {day: "numeric", month: "short", timeZone: "UTC"});
 const percent = new Intl.NumberFormat("ru-RU", {style: "percent", maximumFractionDigits: 1});
+const numbers = new Intl.NumberFormat("ru-RU");
 const dateLabel = day => dayFormat.format(new Date(day + "T12:00:00Z"));
 const periodLabel = (from, to) => dateLabel(from) + " – " + dateLabel(to);
 export const hasAbcReport = value => value?.status === "ready" || value?.status === "stale";
@@ -33,7 +35,8 @@ export function useProductAbc(project, enabled) {
         });
         if (!response.ok) throw new Error("ABC недоступен");
         const value = await response.json();
-        if (!controller.signal.aborted) setState({project, value, error: false});
+        if (!controller.signal.aborted) setState(previous => previous?.project === project && previous.value?.revision > value.revision
+          ? previous : {project, value, error: false});
       } catch {
         if (!controller.signal.aborted) setState(previous => ({
           project, value: previous?.project === project ? previous.value : null, error: true,
@@ -49,7 +52,19 @@ export function useProductAbc(project, enabled) {
       clearInterval(timer);
     };
   }, [project, enabled, attempt]);
-  return [state?.project === project ? state : null, () => retry(value => value + 1)];
+  const reload = () => retry(value => value + 1);
+  async function decide(id, action) {
+    try {
+      const value = await supabase.decideProductAbc(project, id, action);
+      setState(previous => previous?.project !== project || previous.value?.revision > value.revision
+        ? previous : {project, value, error: false});
+      return value;
+    } catch (error) {
+      reload();
+      throw error;
+    }
+  }
+  return [state?.project === project ? state : null, reload, decide];
 }
 
 function Identity({product, onOpen}) {
@@ -74,7 +89,16 @@ export function ProductAbcBadge({value, title}) {
 export function abcRowTitle(report, row) {
   if (!hasAbcReport(report)) return "Категория ABC недоступна";
   if (!row?.category) return reasons[row?.reason] || "Нет данных для ABC";
-  return "Категория ABC: " + row.category + " · " + periodLabel(report.from, report.to);
+  return "Категория ABC: " + row.category + (row.hold === "out" ? " · Нет в наличии"
+    : row.hold === "restocked" ? " · Набираются дни в наличии" : "") + " · " + periodLabel(report.from, report.to);
+}
+
+export function ProductAbcMarketSwitch({market, onChange}) {
+  return <div className="products-segment" role="group" aria-label="Площадка для ABC">
+    {Object.entries(markets).map(([value, name]) =>
+      <button key={value} type="button" aria-pressed={market === value} onClick={() => onChange(value)}>{name}</button>)}
+    <button type="button" aria-pressed={market === "compare"} onClick={() => onChange("compare")}><Columns3 size={15} aria-hidden="true" />Сравнение</button>
+  </div>;
 }
 
 function Comparison({data, products, manual, onOpen}) {
@@ -127,10 +151,11 @@ function Buckets({market, report, products, manual, onOpen}) {
             <span>Корзина {category}</span>
             {report.total > 0 && <span className="product-abc-share" title="Доля заказов">{percent.format(units / report.total)}</span>}
           </summary>
-          {visible.map(({id, product}) => {
+          {visible.map(({id, product, hold}) => {
             const manualCategory = manual[rnpAbcKey(market, product.id)];
             return <div key={id} className="product-abc-item">
               <Identity product={product} onOpen={onOpen} />
+              {hold && <div className="product-abc-former">{hold === "out" ? "Нет в наличии" : "Набираются дни в наличии"}</div>}
               {ABC_CATEGORIES.includes(manualCategory) && <div className="product-abc-former">Раньше вручную {manualCategory}</div>}
             </div>;
           })}
@@ -148,25 +173,82 @@ function Buckets({market, report, products, manual, onOpen}) {
   </>;
 }
 
-export default function ProductAbc({state, retry, products, manualCategories, onOpen}) {
-  const [market, setMarket] = useState("ozon");
+function ProductAbcReview({review, products, onOpen, onClose, onDecide, readOnly}) {
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState("");
+  const offers = review?.offers ?? [];
+  const held = review?.held ?? [];
+  const pending = offers.filter(offer => offer.status === "pending").length;
+  const byId = useMemo(() => new Map(products.map(product => [String(product.id), product])), [products]);
+  const first = offers.find(offer => offer.status === "pending") ?? offers[0];
+  const category = value => value ?? "Вне ABC";
+  async function decide(offer, action) {
+    if (busy) return;
+    setBusy(offer.id);
+    setError("");
+    try {
+      await onDecide(offer, action);
+    } catch (failure) {
+      setError(failure.message || "Не удалось сохранить решение");
+    } finally {
+      setBusy(null);
+    }
+  }
+  return <aside id="products-abc-review" className="product-abc-review" aria-label="Перемещения ABC"
+    onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }}>
+    <header className="product-abc-review-head">
+      <div>
+        <h3>Перемещения ABC</h3>
+        {first && <div className="product-abc-detail">{dateLabel(first.week)} · {periodLabel(first.from, first.to)}</div>}
+      </div>
+      <button type="button" className="products-icon" onClick={onClose} aria-label="Закрыть перемещения"><X size={15} /></button>
+    </header>
+    <div className="product-abc-review-summary" aria-live="polite">
+      <strong>{pending ? "К согласованию · " + pending : offers.length ? "Все предложения рассмотрены" : "Пока нет предложений"}</strong>
+      <span className="product-abc-detail">Изменение держится два среза подряд</span>
+    </div>
+    {error && <p className="product-abc-warning" role="alert">{error}</p>}
+    {offers.map(offer => {
+      const product = byId.get(offer.productId);
+      return <article key={offer.id} className="product-abc-proposal">
+        <div className="product-abc-proposal-head">
+          {product ? <Identity product={{...product, code: [product.code, markets[offer.market]].filter(Boolean).join(" · ")}} onOpen={onOpen} />
+            : <div><span className="product-abc-detail">{offer.code} · {markets[offer.market]}</span><strong>{offer.name || "Товар"}</strong></div>}
+          <div className="product-abc-transition" aria-label={category(offer.before) + " → " + category(offer.after)}>
+            <ProductAbcBadge value={offer.before} /><ArrowRight size={14} aria-hidden="true" /><ProductAbcBadge value={offer.after} />
+          </div>
+        </div>
+        <div className="product-abc-evidence"><strong>{numbers.format(offer.previousUnits)} → {numbers.format(offer.units)} шт.</strong>
+          <span>Наличие подтверждено {offer.availableDays} из 28 дней</span>
+        </div>
+        <div className="product-abc-detail">{offer.after ? "По доле заказов товар в корзине " + offer.after : "За период нет заказов при наличии"}</div>
+        {offer.status === "pending" ? <div className="product-abc-decisions">
+          <button type="button" className="products-add" disabled={readOnly || Boolean(busy)} onClick={() => decide(offer, "accept")}>Подтвердить</button>
+          <button type="button" className="product-abc-leave" disabled={readOnly || Boolean(busy)} onClick={() => decide(offer, "keep")}>Оставить {category(offer.before)}</button>
+        </div> : <div className={"product-abc-decision-result " + (offer.status === "accept" ? "accepted" : "")}>
+          {offer.status === "accept" ? "Перенесён · " + category(offer.after) : "Категория сохранена · " + category(offer.before)}
+        </div>}
+      </article>;
+    })}
+    {!!held.length && <details className="product-abc-held">
+      <summary><Pause size={13} aria-hidden="true" />Категория сохранена из-за отсутствия товара <ChevronRight size={13} aria-hidden="true" /></summary>
+      {held.map(item => <div key={item.market + ":" + item.id} className="product-abc-held-item">
+        <ProductAbcBadge value={item.category} />
+        <span>{[item.code, item.name, markets[item.market]].filter(Boolean).join(" · ")}</span>
+        <span className="product-abc-detail">{item.hold === "out" ? "Нет в наличии" : "Набираются дни в наличии"} с {dateLabel(item.since)}</span>
+      </div>)}
+    </details>}
+  </aside>;
+}
+
+export default function ProductAbc({state, retry, market, onMarket, queueOpen, onCloseQueue, onDecide, readOnly, products, allProducts, manualCategories, onOpen}) {
   const data = state?.value;
   const report = data?.markets[market];
   const compare = market === "compare";
   const range = hasAbcReport(report) ? periodLabel(report.from, report.to) : data ? periodLabel(data.expectedFrom, data.expectedTo) : "";
 
-  return <section className="product-abc" aria-label="ABC-анализ товаров">
-    <div className="product-abc-toolbar">
-      <div className="products-segment" role="group" aria-label="Площадка для ABC">
-        {Object.entries(markets).map(([value, name]) =>
-          <button key={value} type="button" aria-pressed={market === value} onClick={() => setMarket(value)}>{name}</button>)}
-        <button type="button" aria-pressed={compare} onClick={() => setMarket("compare")}><Columns3 size={15} aria-hidden="true" />Сравнение</button>
-      </div>
-      <div className="product-abc-options">
-        <span className="product-abc-chip">Заказы, шт.</span>
-        <span className="product-abc-chip"><CalendarDays size={15} aria-hidden="true" />28 дней</span>
-      </div>
-    </div>
+  return <div className="product-abc-layout" data-review-open={queueOpen}>
+    <section className="product-abc" aria-label="ABC-анализ товаров">
     <div className="product-abc-meta" aria-live="polite">
       {range && <span>{range}</span>}
       {report?.status === "stale" && <span className="product-abc-warning">Показан последний полный период</span>}
@@ -179,5 +261,11 @@ export default function ProductAbc({state, retry, products, manualCategories, on
       : hasAbcReport(report) ? <Buckets key={market} market={market} report={report} products={products} manual={manualCategories} onOpen={onOpen} />
       : <p className="product-abc-message">{report.status === "unavailable" ? "Яндекс Маркет для этого проекта пока не подключён к РНП"
         : "Нет полного периода. Загружено дней " + report.covered + " из " + data.period + "."}</p>)}
-  </section>;
+    </section>
+    {queueOpen && <ProductAbcReview review={data?.review} products={allProducts} onOpen={onOpen} onClose={onCloseQueue}
+      readOnly={readOnly} onDecide={async (offer, action) => {
+        await onDecide(offer.id, action);
+        if (action === "accept") onMarket(offer.market);
+      }} />}
+  </div>;
 }

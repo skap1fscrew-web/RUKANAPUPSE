@@ -3,7 +3,7 @@ import {taxEntities} from './tax-entities.mjs';
 import {refreshWbRoi} from './wb-economics-history.mjs';
 import {historyDay,isFrozenDay} from './history-policy.mjs';
 import {isDeepStrictEqual} from 'node:util';
-import {collectWbAbcOrders, WB_ABC_ORDERS_KEY} from './product-abc.mjs';
+import {collectWbAbcOrders, mergeWbAbcHistory, WB_ABC_ORDERS_KEY} from './product-abc.mjs';
 const shift=(day,n)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const finite=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v));
@@ -98,7 +98,8 @@ export async function refreshWbRnp(pool,project,{fetcher=fetch,wait=pause,now=ne
  if(loadFunction && ids.length && sync.abcOrders?.to!==closedDay && (!sync.abcOrders?.nextAt || Date.now()>=sync.abcOrders.nextAt)){
   try{
    const snapshot=await collectWbAbcOrders(await loadFunction('wb-orders'),token,ids,today);
-   await save(pool,table,WB_ABC_ORDERS_KEY,snapshot);
+   const previous=await read(pool,table,WB_ABC_ORDERS_KEY);
+   await save(pool,table,WB_ABC_ORDERS_KEY,mergeWbAbcHistory(previous,snapshot));
    sync.abcOrders={to:snapshot.to,checkedAt:stamp()};
   }catch(error){
    sync.abcOrders={...sync.abcOrders,error:/^WB_ABC_[A-Z_0-9]+$/.test(error.message)?error.message:'WB_ABC_FAILED',nextAt:Date.now()+60*60000};

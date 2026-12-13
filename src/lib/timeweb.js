@@ -80,6 +80,7 @@ export function createTimewebClient({base='',fetcher=globalThis.fetch,scope=glob
   async invoke(name,options={}){await getSession();return fetcher(base+'/functions/v1/'+name,{credentials:'include',...options,headers:{...options.headers,...(csrf?{'x-csrf-token':csrf}:{})}});},
   loadTaxSettings(month,signal){return request('/api/tax-settings?month='+encodeURIComponent(month),{signal},true);},
   async saveTaxSettings(month,rates){await getSession();return request('/api/tax-settings',{method:'POST',body:JSON.stringify({month,rates})});},
+  async decideProductAbc(project,id,action){await getSession();return request('/api/product-abc/decision',{method:'POST',body:JSON.stringify({project,id,action})});},
   async confirmReset(token,password){return request('/api/auth/reset/confirm',{method:'POST',body:JSON.stringify({token,password})});},
  };
  return client;

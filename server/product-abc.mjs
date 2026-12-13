@@ -56,7 +56,7 @@ function report(products, source, expectedTo, catalogue) {
     if (values.some(value => value !== undefined && !quantity(value))) return unavailable('missing');
     if (source.requireItem && !values.every(quantity)) return unavailable('missing');
     const units = values.reduce((sum, value) => sum + (value ?? 0), 0);
-    if (units > 0) return {id, key, units};
+    if (units > 0) return {id, key, units, orderDays: window.filter((_, index) => values[index] > 0)};
     const link = catalogue?.items?.[product.code];
     if (link && !link.variants && link.state === 'off') return unavailable('unlisted');
     if (!source.requireItem && !link?.variants && !values.some(quantity)) return unavailable('unlinked');
@@ -84,13 +84,18 @@ export function calculateProductAbc({project, products, ozon, settings, yandex, 
     : []);
   const wbSnapshot = settings[WB_ABC_ORDERS_KEY];
   const snapshotDays = wbSnapshot?.to && Number.isFinite(Date.parse(wbSnapshot.to))
-    && wbSnapshot.to <= expectedTo && wbSnapshot.from === shiftDay(wbSnapshot.to, 1 - period)
+    && wbSnapshot.from === shiftDay(wbSnapshot.to, 1 - period)
     ? daysEnding(wbSnapshot.to) : null;
-  const wbDays = snapshotDays
-    ? new Map(snapshotDays.map(day => [day, wbSnapshot.to]))
-    : new Map(Object.entries(settings.wbOrdersMeta ?? {}).filter(([day, fetched]) =>
-      typeof fetched === 'string' && fetched > day && fetched <= today));
-  const wbOrders = snapshotDays ? wbSnapshot.counts : settings.wbOrders;
+  const wbDays = new Map(Object.entries(settings.wbOrdersMeta ?? {}).filter(([day, fetched]) =>
+    typeof fetched === 'string' && fetched > day && fetched <= today));
+  const snapshotHistory = new Map();
+  for (const [day, counts] of Object.entries(wbSnapshot?.history ?? {})) {
+    if (day <= expectedTo && counts && typeof counts === 'object') {
+      wbDays.set(day, day);
+      snapshotHistory.set(day, counts);
+    }
+  }
+  if (snapshotDays) snapshotDays.forEach(day => wbDays.set(day, wbSnapshot.to));
   const ymDays = new Map(yandex.filter(row => row.complete && row.dateBasis === 'order-created' && row.items && closedAtCapture(row.day, row.checkedAt))
     .map(row => [row.day, row.items]));
   const scopedYm = Number(settings.yandexAccount) === YM_CLIENT;
@@ -99,7 +104,12 @@ export function calculateProductAbc({project, products, ozon, settings, yandex, 
       days: ozonDays, key: codeKey, read: (day, key) => ozonDays.get(day)[key]?.units,
     }, expectedTo, catalogue.ozon?.accountId === account ? catalogue.ozon : null),
     wb: report(products, {
-      days: wbDays, key: wbKey, requireItem: true, read: (day, key) => wbOrders?.[key + ':' + day],
+      days: wbDays, key: wbKey, requireItem: true, read: (day, key) => {
+        const index = key + ':' + day;
+        if (snapshotDays?.includes(day)) return wbSnapshot.counts?.[index];
+        if (snapshotHistory.has(day)) return snapshotHistory.get(day)[key];
+        return settings.wbOrders?.[index];
+      },
     }, expectedTo, catalogue.wb),
     ym: project === 'droprise'
       ? report(products, {
@@ -109,7 +119,7 @@ export function calculateProductAbc({project, products, ozon, settings, yandex, 
   }};
 }
 
-export async function loadProductAbc(pool, project, today = historyDay()) {
+export async function loadProductAbcInput(pool, project, today = historyDay()) {
   const productTable = project === 'melori' ? 'products' : 'droprise_products';
   const settingsTable = project === 'melori' ? 'settings' : 'droprise_settings';
   const from = shiftDay(today, -period - fallbackDays);
@@ -128,11 +138,25 @@ export async function loadProductAbc(pool, project, today = historyDay()) {
       where project = $1 and key between $2 and $3`, [project, 'ozBuyerDay:' + from, 'ozBuyerDay:' + to]),
   ]);
   const values = Object.fromEntries(settings.rows.map(({key, value}) => [key, value]));
-  return calculateProductAbc({
+  return {
     project, today, products: products.rows, ozon: ozon.rows.map(({payload}) => payload),
     yandex: settings.rows.filter(({key}) => key.startsWith('ymDay:')).map(({value}) => value),
     settings: {...values, ozonAccount: values.ozCfg, yandexAccount: values['ymOrderCache:v1']},
-  });
+  };
+}
+
+export async function loadProductAbc(pool, project, today = historyDay()) {
+  return calculateProductAbc(await loadProductAbcInput(pool, project, today));
+}
+
+export function mergeWbAbcHistory(previous, snapshot) {
+  const oldest = shiftDay(snapshot.to, -41);
+  const history = Object.fromEntries(Object.entries(previous?.history ?? {}).filter(([day]) => day >= oldest));
+  if (previous?.counts) for (const [key, count] of Object.entries(previous.counts)) {
+    const [id, day] = key.split(':');
+    if (day >= oldest && day < snapshot.from && /^\d+$/.test(id)) (history[day] ??= {})[id] = count;
+  }
+  return {...snapshot, history};
 }
 
 export async function collectWbAbcOrders(handler, token, nmIds, today) {
