@@ -64,20 +64,18 @@ export const RNP_ABC_PREFIX = 'rnpAbc:';
 export const rnpAbcKey = (marketplace, productId) => RNP_ABC_PREFIX + marketplace + ':' + productId;
 
 export function makeRnpGroups(products, metrics, marketplace, custom, abcSettings = {}) {
-  const all = {id: 'all', label: 'Все товары', icon: 'all', rule: 'По фильтрам таблицы', ids: products.map(p => p.id), reasons: new Map()};
+  const all = {id: 'all', label: 'Все товары', ids: products.map(p => p.id), reasons: new Map()};
   const linked = products.filter(p => metrics.get(p.id)?.linked);
   const definitions = [
-    {id: 'abc', label: 'Категория A', section: 'Приоритет', icon: 'abc', rule: 'Категория A на выбранной площадке', value: p => abcSettings[rnpAbcKey(marketplace, p.id)] || null, match: value => value === 'A', reason: () => 'ABC · категория A'},
-    {id: 'overstock', label: 'Долгий запас', icon: 'cover', rule: 'Больше 60 дней по заказам за 7 дней', metric: 'cover', value: (_, m) => m.units === 0 ? 0 : m.cover, match: n => n > 60, order: -1},
-    {id: 'price', label: 'Давно не меняли цену', section: 'Цена и продвижение', icon: 'price', rule: 'Цена продавца без изменений 21+ день', metric: 'age', value: (_, m) => m.ageExact || m.age >= 21 ? m.age : null, match: n => n >= 21, order: -1, unavailable: marketplace === 'ym' ? 'Нет истории снимков цен ЯМ' : undefined},
-    {id: 'ads', label: 'Высокий ДРР', icon: 'ads', rule: 'ДРРвз выше 10% за 7 дней', metric: 'drr', match: n => n > 10, order: -1, unavailable: marketplace === 'ym' ? 'Реклама ЯМ не разделена по ИП' : undefined},
-    {id: 'noorders', label: 'Нет заказов', icon: 'orders', rule: '0 заказов за 7 дней · есть остаток', value: (_, m) => m.stock == null || m.units == null ? null : m.units === 0 && m.stock > 0, match: Boolean, reason: () => '0 заказов за 7 дней'},
-    {id: 'missing', label: 'Не хватает данных', section: 'Данные', icon: 'missing', rule: 'Нет прогноза ROI на дату отбора', value: (_, m) => m.roi == null, match: Boolean, reason: () => 'ROI не рассчитан'},
+    {id: 'abc', label: 'Категория A', rule: 'На выбранной площадке', value: p => abcSettings[rnpAbcKey(marketplace, p.id)] || null, match: value => value === 'A', reason: () => 'ABC · категория A'},
+    {id: 'price', label: 'Давно не меняли цену', rule: 'Цена продавца без изменений 21+ день', metric: 'age', value: (_, m) => m.ageExact || m.age >= 21 ? m.age : null, match: n => n >= 21, order: -1, unavailable: marketplace === 'ym' ? 'Нет истории снимков цен ЯМ' : undefined},
+    {id: 'ads', label: 'Высокий ДРР', rule: 'ДРРвз выше 10% за 7 дней', metric: 'drr', match: n => n > 10, order: -1, unavailable: marketplace === 'ym' ? 'Реклама ЯМ не разделена по ИП' : undefined},
+    {id: 'noorders', label: 'Нет заказов', rule: '0 заказов за 7 дней · есть остаток', value: (_, m) => m.stock == null || m.units == null ? null : m.units === 0 && m.stock > 0, match: Boolean, reason: () => '0 заказов за 7 дней'},
   ];
   if (validCustomGroup(custom)) {
     const {metric, name, operator, limit} = custom;
     const below = operator === 'lt';
-    definitions.push({id: 'custom', label: name, section: 'Своя группа', icon: 'custom', metric,
+    definitions.push({id: 'custom', label: name, metric,
       rule: `${RNP_GROUP_METRICS[metric].label} ${below ? '<' : '>'} ${groupNumber(limit, 2)}`,
       value: (_, m) => {
         if (metric !== 'age' || m.ageExact || m.age == null) return m[metric];

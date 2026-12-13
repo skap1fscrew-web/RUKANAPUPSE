@@ -29,7 +29,7 @@ test("Сортировка применяется внутри выбранно�
   const metrics = new Map(products.map(({id},i) => [id, {linked:true,roi:[30,10,-1][i]}]));
   const groups = makeRnpGroups(products, metrics, "ozon", {name:"До 20%",metric:"roi",operator:"lt",limit:20},
     {[rnpAbcKey("ozon","a")]:"A", [rnpAbcKey("ozon","b")]:"A"});
-  assert.ok(!groups.some(group => ["stock","roi"].includes(group.id)));
+  assert.deepEqual(groups.map(group => group.id), ["all", "abc", "price", "ads", "noorders", "custom"]);
   const abc = groups.find(group => group.id === "abc");
   assert.deepEqual(sortRnpProducts(abc.ids, "roi", id => metrics.get(id).roi), ["b","a"]);
   assert.deepEqual(groups.find(group => group.id === "custom").ids, ["c","b"]);

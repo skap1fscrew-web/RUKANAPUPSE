@@ -10231,12 +10231,10 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
   const [groupsOpen, setGroupsOpen] = useState(() => !singleProduct && lsGet("rnp.groupsOpen", !window.matchMedia("(max-width: 900px)").matches));
   const [groupSelections, setGroupSelections] = useState({});
   const [sortSelections, setSortSelections] = useState({});
-  const [customGroups, setCustomGroups] = useState({});
   const groupScope = `${project}:${marketplace}`;
   const sort = sortSelections[groupScope] ?? null;
   const commentScope = `${groupScope}:${endOff}:${todayISO}`;
-  const customSetting = `${project}:rnp.customGroup`;
-  const customRule = customGroups[project] ?? lsGet(customSetting, null);
+  const customRule = lsGet(`${project}:rnp.customGroup`, null);
   const customGroup = validCustomGroup(customRule) ? customRule : null;
   const toggleGroups = () => {
     setGroupsOpen(!groupsOpen);
@@ -10256,12 +10254,6 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
     setSortSelections(previous => ({...previous, [groupScope]: id}));
     resetGroupView();
   };
-  const saveGroup = rule => {
-    setCustomGroups(previous => ({...previous, [project]: rule}));
-    lsSet(customSetting, rule);
-    chooseGroup("custom");
-  };
-
   const saleScope=project+":"+marketplace;
   const saleFilter=saleFilters[saleScope]??lsGet(saleScope+":rnp.saleFilter","all");
   useEffect(()=>{
@@ -11009,7 +11001,7 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
         </RnpTableScroll>
       )}
     </div>
-    {!singleProduct && groupsOpen && <RnpProductGroups key={project} groups={groups} filters={groupFilters} selected={activeGroup.id} sort={sort} onSort={chooseSort} marketplace={marketplaceLabel} date={groupDateLabel} custom={customGroup} onSelect={chooseGroup} onClose={toggleGroups} onSave={saveGroup}/>}
+    {!singleProduct && groupsOpen && <RnpProductGroups key={project} groups={groups} filters={groupFilters} selected={activeGroup.id} sort={sort} onSort={chooseSort} marketplace={marketplaceLabel} date={groupDateLabel} onSelect={chooseGroup} onClose={toggleGroups}/>}
     {abcMenuProduct && onSetAbc && <RnpProductAbcMenu anchor={abcMenu.anchor} category={abcCategory(abcSettings[rnpAbcKey(marketplace, abcMenuProduct.id)])}
       onClose={closeAbcMenu} onSelect={option => onSetAbc(marketplace, abcMenuProduct.id, option)} />}
     {selectedAccrualDay && !selectedAccrualDay.unavailable && <RnpOzonAccrualPopover id={accrualPopupId} anchor={accrualSelection.anchor}
