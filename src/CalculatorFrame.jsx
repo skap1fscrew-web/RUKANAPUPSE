@@ -20,8 +20,10 @@ export default function CalculatorFrame({ embedded, compactOzon = false, title, 
       const height = node.getBoundingClientRect().height / zoom;
       const viewportWidth = window.innerWidth / zoom;
       const viewportHeight = window.innerHeight / zoom;
-      const stacked = expanded && viewportWidth < (compactOzon ? 664 : 636);
-      const preferredWidth = compactOzon ? (expanded && !stacked ? 712 : 390) : (expanded ? 680 : 360);
+      const stacked = expanded && viewportWidth < (compactOzon ? 506 : 636);
+      const preferredWidth = compactOzon
+        ? (expanded ? (stacked ? 348 : 566) : 318)
+        : (expanded ? 680 : 360);
       const width = Math.min(preferredWidth, viewportWidth - 16);
       let left = rect.right / zoom + 10;
       if (left + width > viewportWidth - 8) left = rect.left / zoom - width - 10;
