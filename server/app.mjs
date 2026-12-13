@@ -16,7 +16,7 @@ import {loadOzonFinanceJournal} from './ozon-finance-journal.mjs';
 import {loadOzonRnpAccruals,validOzonRnpAccrualRange} from './ozon-rnp-accruals.mjs';
 import {addOzonRnpProfit} from './ozon-rnp-profit.mjs';
 import {loadProductSalesHistory} from './product-sales-history.mjs';
-import {decideProductAbcReview, readProductAbcReview} from './product-abc-review.mjs';
+import {decideProductAbcReview, readProductAbcReview, saveManualProductAbc} from './product-abc-review.mjs';
 import {loadTaxSettings,saveTaxSettings} from './tax-settings.mjs';
 import {isFrozenDay,historyCutoff,historyDay} from './history-policy.mjs';
 import {ApiError,runQuery,changes} from './data.mjs';
@@ -122,6 +122,15 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
      throw new ApiError(400,'Некорректное решение ABC');
     }
     return json(await decideProductAbcReview(pool,project,{id,action,actor:user.id}));
+   }
+   if(path==='/api/product-abc/manual'&&request.method==='POST'){
+    if(readOnly)throw new ApiError(503,'Сервис временно доступен только для чтения');
+    const {project,productId,market,category}=(await request.json())||{};
+    if(!['droprise','melori'].includes(project)||!['ozon','wb','ym'].includes(market)||!['A','B','C',null].includes(category)||
+      typeof productId!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(productId)){
+     throw new ApiError(400,'Некорректная категория ABC');
+    }
+    return json(await saveManualProductAbc(pool,project,{productId:productId.toLowerCase(),market,category,actor:user.id}));
    }
    if(path==='/api/tax-settings'&&request.method==='GET'){
     return json(await loadTaxSettings(pool,url.searchParams.get('month')));

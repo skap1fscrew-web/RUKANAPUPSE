@@ -87,6 +87,14 @@ export async function changes(pool,after,limit=200) {
  const {rows}=await pool.query('select seq::text,table_name,row_key,event_type from app_private.events where seq>$1 order by seq limit $2',[after,limit]);
  const result=[];
  const latest=new Map();for(const e of rows)latest.set(e.table_name+":"+e.row_key,e);
- for(const e of latest.values()){const meta=TABLES[e.table_name];if(!meta)continue;const row=(await pool.query(`select * from public.${e.table_name} where ${meta.key}=$1`,[e.row_key])).rows[0];result.push({seq:e.seq,table:e.table_name,eventType:row?(e.event_type==='INSERT'?'INSERT':'UPDATE'):'DELETE',new:row||{},old:{[meta.key]:e.row_key}});}
+ for(const e of latest.values()){
+  if(e.table_name==='product_abc_review'){
+   result.push({seq:e.seq,table:e.table_name,eventType:'UPDATE',new:{project:e.row_key},old:{}});
+   continue;
+  }
+  const meta=TABLES[e.table_name];if(!meta)continue;
+  const row=(await pool.query(`select * from public.${e.table_name} where ${meta.key}=$1`,[e.row_key])).rows[0];
+  result.push({seq:e.seq,table:e.table_name,eventType:row?(e.event_type==='INSERT'?'INSERT':'UPDATE'):'DELETE',new:row||{},old:{[meta.key]:e.row_key}});
+ }
  return {events:result,cursor:rows.at(-1)?.seq||String(after)};
 }

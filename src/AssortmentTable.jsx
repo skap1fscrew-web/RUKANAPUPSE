@@ -1117,7 +1117,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const [purchActiveId, setPurchActiveId] = useState(null); // id открытой партии закупки (для экспорта)
   const [ganttModal, setGanttModal] = useState(null);
   const [cardModal, setCardModal] = useState(null); // id товара для окна «Задачи по карточке»
-  const [productAbcState, retryProductAbc, decideProductAbc] = useProductAbc(project, activeTab === "rnp" ||
+  const [productAbcState, retryProductAbc, decideProductAbc, saveManualProductAbc] = useProductAbc(project, activeTab === "rnp" ||
     (activeTab === "assortment" && productsView === "abc") || Boolean(cardModal));
   const abcPending = productAbcState?.value?.review?.offers?.filter(offer => offer.status === "pending").length ?? 0;
   const closeAbcReview = () => { setAbcReviewOpen(false); abcReviewButton.current?.focus(); };
@@ -2850,7 +2850,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
 
         {productsView === "abc" && <ProductAbc key={project} state={productAbcState} retry={retryProductAbc}
           market={abcMarket} onMarket={setAbcMarket} queueOpen={abcReviewOpen} onCloseQueue={closeAbcReview}
-          onDecide={decideProductAbc} readOnly={serverReadOnly} products={filteredProducts} allProducts={products} onOpen={setCardModal} />}
+          onDecide={decideProductAbc} onSaveManual={saveManualProductAbc} readOnly={serverReadOnly} products={filteredProducts} allProducts={products} onOpen={setCardModal} />}
 
         {/* Таблица товаров — вид «Список» */}
         {activeTab === "assortment" && productsView === "list" && (
@@ -10067,9 +10067,11 @@ function closingPriceTitle(market, snapshot, price) {
 }
 
 function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, wbOrdersMeta = {}, wbOrdSumMeta = {}, purchaseBatches = [], onOpen, onOpenCalculator, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetFunds, productAbc, comments, onSaveComment, bloggerDB = [], onSaveDayEntries, onClose }) {
-  const [marketplace, setMarketplace] = useState(() => ((project === "droprise" ? ["wb","ozon","ym"] : ["wb","ozon"]).includes(lsGet(project + ":rnp.marketplace", "wb")) ? lsGet(project + ":rnp.marketplace", "wb") : "wb"));
+  const [marketplace, setMarketplace] = useState(() => {
+    const saved = lsGet(project + ":rnp.marketplace", "wb");
+    return ["wb", "ozon", "ym"].includes(saved) ? saved : "wb";
+  });
   useEffect(() => lsSet(project + ":rnp.marketplace", marketplace), [project, marketplace]);
-  useLayoutEffect(()=>{if(project!=="droprise"&&marketplace==="ym")setMarketplace("wb");},[project,marketplace]);
   const tableScrollRef = useRef(null);
   const loadMoreProductsRef = useRef(null);
   const [productBatch, setProductBatch] = useState(null);
@@ -10179,6 +10181,7 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
   const sort = sortSelections[groupScope] ?? null;
   const abcFilter = abcFilters[groupScope] ?? "all";
   const abcReport = productAbc?.markets?.[marketplace];
+  const manualYandex = marketplace === "ym" && project !== "droprise";
   const abcRows = useMemo(() => new Map((abcReport?.rows ?? []).map(row => [row.id, row])), [abcReport]);
   const calculatedAbc = useMemo(() => Object.fromEntries(
     [...abcRows.values()].filter(row => row.category).map(row => [rnpAbcKey(marketplace, row.id), row.category])
@@ -10375,7 +10378,13 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
       ];
     });
   };
-  const filteredProducts = (products || []).filter((p) => p && !p.deletedAt && (singleProduct || marketplace !== "wb" || p.rnp))
+  const filteredProducts = (products || []).filter((p) => {
+    if (!p || p.deletedAt) return false;
+    if (singleProduct) return true;
+    const manual = abcRows.get(String(p.id))?.manual;
+    if (manualYandex) return manual;
+    return marketplace !== "wb" || p.rnp || manual;
+  })
     .filter((p) => singleProduct || saleFilter === "all" || saleState(p) === saleFilter)
     .filter((p) => singleProduct || abcFilter === "all" || (abcRows.get(String(p.id))?.category ?? "") === abcFilter)
     .filter((p) => !st || p.status === st)
@@ -10491,7 +10500,7 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
     },
     {
       label: "Категория ABC", value: abcFilter, allValue: "all",
-      hint: hasAbcReport(abcReport) ? "Категории по заказам из раздела «Товары»" : "Расчёт ABC за полный период пока недоступен",
+      hint: hasAbcReport(abcReport) ? "Категории ABC из раздела «Товары»" : "Ручные категории из раздела «Товары»",
       options: [...ABC_CATEGORIES.map(category => [category, category]), ["", "Без категории"]],
       onChange: value => setAbcFilters(previous => ({...previous, [groupScope]: value})),
     },
@@ -10518,7 +10527,8 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
       <div className="rnp-toolbar flex flex-wrap items-center gap-2 px-4 py-3 text-xs">
         <div className="inline-flex items-center gap-6">
           <h2 className="text-sm font-semibold text-[#1E2023]">РНП</h2>
-          <RnpMarketplaceSwitch toolbar project={project} value={marketplace} onChange={switchMarketplace} />
+          <RnpMarketplaceSwitch toolbar includeYandex project={project} value={marketplace} onChange={switchMarketplace} />
+          {manualYandex && <span className="text-[#636877]" title="Данные площадки для проекта недоступны">Ручные категории ABC</span>}
         </div>
         <div className="inline-flex items-center gap-2">
           <span aria-hidden="true" className="hidden h-[18px] w-px bg-[#E2E5EB] sm:block" />
@@ -10669,9 +10679,9 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
                                 <span title={p.name || undefined} className="product-identity-name line-clamp-2">{p.name || "Без названия"}</span>
                               </button>
                               <div className="product-identity-details flex items-center gap-1.5">
-                                <ProductAbcBadge value={abcRow?.category} title={abcRowTitle(abcReport, abcRow)} />
+                                <ProductAbcBadge value={abcRow?.category} manual={abcRow?.manual} title={abcRowTitle(abcReport, abcRow)} />
                                 <button onClick={() => setFocusId(f => f === p.id ? null : p.id)} aria-label={focusId === p.id ? "Выйти из фокуса" : "Фокус на этом товаре"} aria-pressed={focusId === p.id} title={focusId === p.id ? "Выйти из фокуса" : "Фокус на этом товаре"} className={RNP_PRODUCT_ACTION + " " + (focusId === p.id ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]")}><Focus size={14} /></button>
-                                <button onClick={(event) => onOpenCalculator?.(p.id, event.currentTarget, marketplace)} aria-label={marketplace === "ym" ? "Калькулятор Яндекс Маркета" : marketplace === "ozon" ? "Калькулятор Ozon" : "Калькулятор Wildberries"} title={marketplace === "ym" ? "Калькулятор Яндекс Маркета" : marketplace === "ozon" ? "Калькулятор Ozon" : "Калькулятор Wildberries"} className={RNP_PRODUCT_ACTION + " bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]"}><Calculator size={14} /></button>
+                                {!manualYandex && <button onClick={(event) => onOpenCalculator?.(p.id, event.currentTarget, marketplace)} aria-label={marketplace === "ym" ? "Калькулятор Яндекс Маркета" : marketplace === "ozon" ? "Калькулятор Ozon" : "Калькулятор Wildberries"} title={marketplace === "ym" ? "Калькулятор Яндекс Маркета" : marketplace === "ozon" ? "Калькулятор Ozon" : "Калькулятор Wildberries"} className={RNP_PRODUCT_ACTION + " bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]"}><Calculator size={14} /></button>}
                               </div>
                             </div>
 

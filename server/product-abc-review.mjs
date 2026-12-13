@@ -19,6 +19,7 @@ const toMap = rows => new Map((rows ?? []).map(row => [row.id, row]));
 const sortedUnique = days => [...new Set(days)].sort();
 const inPeriod = (day, from, to) => day >= from && day <= to;
 const stockHold = item => Boolean(item.outSince || item.restockedOn);
+const productKey = (market, product) => String((market === 'wb' ? product.wb : product.code) ?? '').trim();
 
 function stockObservation(input, market, product, now) {
   const source = input.settings.marketAvailability?.[market];
@@ -77,7 +78,7 @@ function updateWeekly(market, snapshot, previousOffers, monday, now) {
     const {availableDays, availableRecently} = weeklyEvidence(item, row, snapshot);
     next.set(row.id, {key: row.key, category: target, units: row.units});
     if (item.dismissed && item.dismissed.target !== target) item.dismissed = null;
-    const eligible = target !== item.category && !stockHold(item) &&
+    const eligible = target !== item.category && !item.manual && !stockHold(item) &&
       (!lower(item.category, target) || (availableRecently && availableDays >= minimumAvailableDays));
     const existing = previousOffers.find(offer => offer.productId === row.id && offer.status === 'pending');
     if (existing && (!eligible || existing.after !== target || existing.before !== item.category || existing.key !== item.key)) {
@@ -119,10 +120,10 @@ export function updateProductAbcReview(previous, input, now) {
     market.items = Object.fromEntries(input.products.flatMap(product => {
       const id = String(product.id);
       const row = orderRows.get(id);
-      const key = name === 'wb' ? String(product.wb ?? '').trim() : String(product.code ?? '').trim();
+      const key = productKey(name, product);
       const prior = Object.hasOwn(market.items, id) ? market.items[id] : null;
       const existing = prior?.key === key ? prior : null;
-      if (!key || (!existing && !row)) return [];
+      if (!prior?.manual && (!key || (!existing && !row))) return [];
       const stock = stockObservation(input, name, product, now);
       let earlier;
       if (!existing && stock?.status === 'zero') {
@@ -132,6 +133,7 @@ export function updateProductAbcReview(previous, input, now) {
       }
       const item = existing ?? {key, category: earlier?.category ?? row?.category ?? null,
         initialized: Boolean(earlier || row?.category)};
+      if (prior?.manual) item.manual = prior.manual;
       if (row && item.key === row.key) {
         item.units = row.units;
         item.reason = row.reason ?? null;
@@ -150,7 +152,7 @@ export function updateProductAbcReview(previous, input, now) {
     for (const offer of marketOffers) {
       if (offer.status !== 'pending') continue;
       const item = Object.hasOwn(market.items, offer.productId) ? market.items[offer.productId] : null;
-      if (offer.after == null || !item || item.key !== offer.key || item.category !== offer.before || stockHold(item)) {
+      if (offer.after == null || !item || item.manual || item.key !== offer.key || item.category !== offer.before || stockHold(item)) {
         offer.status = 'superseded';
       }
     }
@@ -170,14 +172,16 @@ export function productAbcReviewView(state, today = historyDay()) {
     const market = state.markets?.[name];
     const groups = {A: {count: 0, units: 0}, B: {count: 0, units: 0}, C: {count: 0, units: 0}};
     const rows = Object.entries(market?.items ?? {}).map(([id, item]) => {
+      const category = item.manual?.category ?? item.category;
       const hold = item.outSince ? 'out' : item.restockedOn ? 'restocked' : null;
       const since = item.outSince || item.restockedOn;
-      if (hold && item.category) held.push({id, market: name, code: item.code, name: item.name, category: item.category, hold, since});
-      if (item.category) {
-        groups[item.category].count++;
-        if (!hold) groups[item.category].units += item.units ?? 0;
+      if (hold && category && !item.manual) held.push({id, market: name, code: item.code, name: item.name, category, hold, since});
+      if (category) {
+        groups[category].count++;
+        if (!hold) groups[category].units += item.units ?? 0;
       }
-      return {id, category: item.category, units: item.units ?? null, reason: item.reason, hold, since};
+      return {id, category, manual: Boolean(item.manual), automaticCategory: item.category,
+        units: item.units ?? null, reason: item.reason, hold, since};
     }).sort((a, b) => (b.units ?? 0) - (a.units ?? 0) || a.id.localeCompare(b.id));
     const status = market?.lastReport ? (market.lastReport.to === expectedTo && market.status === 'ready' ? 'ready' : 'stale')
       : market?.status === 'unavailable' ? 'unavailable' : 'incomplete';
@@ -196,17 +200,21 @@ export function productAbcReviewView(state, today = historyDay()) {
     markets: result, review: {week: lastMonday(today), offers, held}};
 }
 
-async function mutate(pool, project, operation) {
+async function mutate(pool, project, operation, notify = false) {
   const connection = await pool.connect();
   try {
     await connection.query('begin');
     await connection.query('insert into app_private.product_abc_review(project) values ($1) on conflict do nothing', [project]);
     const {rows} = await connection.query('select payload from app_private.product_abc_review where project=$1 for update', [project]);
     const current = rows[0].payload;
-    const next = operation(current);
+    const next = await operation(current, connection);
     if (!isDeepStrictEqual(current, next)) {
       next.revision = (current.revision ?? 0) + 1;
       await connection.query('update app_private.product_abc_review set payload=$2 where project=$1', [project, JSON.stringify(next)]);
+      if (notify) {
+        await connection.query('select pg_advisory_xact_lock(74380912)');
+        await connection.query("insert into app_private.events(table_name,row_key,event_type) values ('product_abc_review',$1,'UPDATE')", [project]);
+      }
     }
     await connection.query('commit');
     return next;
@@ -230,7 +238,7 @@ export async function decideProductAbcReview(pool, project, {id, action, actor})
     if (!offer) throw new ApiError(404, 'Предложение не найдено');
     if (offer.status === action) return current;
     const item = next.markets[offer.market].items[offer.productId];
-    if (offer.status !== 'pending' || offer.after == null || !item || item.key !== offer.key || item.category !== offer.before || stockHold(item)) {
+    if (offer.status !== 'pending' || offer.after == null || !item || item.manual || item.key !== offer.key || item.category !== offer.before || stockHold(item)) {
       throw new ApiError(409, 'Предложение изменилось. Обновите список');
     }
     offer.status = action;
@@ -247,6 +255,36 @@ export async function decideProductAbcReview(pool, project, {id, action, actor})
   return productAbcReviewView(state);
 }
 
+export async function saveManualProductAbc(pool, project, {productId, market, category, actor}) {
+  const state = await mutate(pool, project, async (current, connection) => {
+    const table = project === 'melori' ? 'products' : 'droprise_products';
+    const {rows: [product]} = await connection.query(
+      `select data->>'code' as code, data->>'wb' as wb, data->>'name' as name from public.${table}
+        where id=$1 and coalesce(data->>'deletedAt', '') = '' for share`, [productId]);
+    if (!product) throw new ApiError(404, 'Товар не найден');
+    const next = structuredClone(current);
+    next.markets ??= {};
+    const entry = next.markets[market] ??= emptyMarket();
+    const item = entry.items[productId];
+    if (category === null) {
+      if (!item?.manual) return current;
+      delete item.manual;
+      return next;
+    }
+    if (item?.manual?.category === category) return current;
+    const target = item ?? {key: productKey(market, product), category: null, initialized: false};
+    target.manual = {category, actor, at: new Date().toISOString()};
+    target.code = product.code;
+    target.name = product.name;
+    entry.items[productId] = target;
+    for (const offer of next.offers ?? []) {
+      if (offer.market === market && offer.productId === productId && offer.status === 'pending') offer.status = 'superseded';
+    }
+    return next;
+  }, true);
+  return productAbcReviewView(state);
+}
+
 export async function startProductAbcReview(pool, {enabled = true} = {}) {
   if (!enabled) return () => {};
   await pool.query(await readFile(new URL('./sql/011-product-abc-review.sql', import.meta.url), 'utf8'));
@@ -258,8 +296,10 @@ export async function startProductAbcReview(pool, {enabled = true} = {}) {
       for (const project of ['droprise', 'melori']) {
         try {
           const now = new Date();
-          const input = await loadProductAbcInput(pool, project, historyDay(now));
-          await mutate(pool, project, current => updateProductAbcReview(current, input, now));
+          await mutate(pool, project, async (current, connection) => {
+            const input = await loadProductAbcInput(connection, project, historyDay(now));
+            return updateProductAbcReview(current, input, now);
+          });
         } catch {
           console.error('product_abc_review_failed', project);
         }

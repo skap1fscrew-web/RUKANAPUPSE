@@ -8,10 +8,10 @@ export function rnpMarketplaces(project) {
   return project === "droprise" ? marketplaces : marketplaces.slice(0, 2);
 }
 
-export default function RnpMarketplaceSwitch({ project, value, onChange, label = "Площадка РНП", toolbar = false }) {
+export default function RnpMarketplaceSwitch({ project, value, onChange, label = "Площадка РНП", toolbar = false, includeYandex = false }) {
   const track = toolbar ? "rounded-[9px] bg-[#F6F7F9]" : "rounded-lg bg-[#EDF0F4] px-0.5 py-[1.8px]";
   return <div role="group" aria-label={label} className={"inline-flex h-[28.8px] items-stretch " + track}>
-    {rnpMarketplaces(project).map(({ id, label, background, color }) => (
+    {(includeYandex ? marketplaces : rnpMarketplaces(project)).map(({ id, label, background, color }) => (
       <button key={id} type="button" aria-pressed={value === id} onClick={() => onChange(id)}
         className={"flex items-center px-3 text-xs font-semibold transition " + (toolbar
           ? "rounded-[9px] text-[#636879] hover:text-[#1E2023] aria-pressed:bg-[#1E2023] aria-pressed:text-white"

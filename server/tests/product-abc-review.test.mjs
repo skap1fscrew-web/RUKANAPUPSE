@@ -92,6 +92,28 @@ test('Товары без категории попадают в C, а сохр�
   assert.equal(target(state), undefined);
 });
 
+test('Ручная категория сохраняется при пересчёте и смене артикула, старое предложение закрывается', () => {
+  const previous = secondWeek();
+  const offerId = target(previous).id;
+  const market = previous.markets.ozon;
+  market.items.p1.manual = {category: 'C', actor: 'owner'};
+  const next = update(previous, '2026-12-28', [15, 100, 5]);
+  const view = productAbcReviewView(next, '2026-12-28');
+  const row = view.markets.ozon.rows.find(item => item.id === 'p1');
+  assert.equal(row.category, 'C');
+  assert.equal(row.automaticCategory, 'A');
+  assert.equal(row.manual, true);
+  assert.equal(view.markets.ozon.groups.C.count, 2);
+  assert.equal(next.offers.find(offer => offer.id === offerId).status, 'superseded');
+  assert.equal(target(next), undefined);
+  const changed = input('2026-12-29', [15, 100, 5]);
+  changed.products = changed.products.map(item => item.id === 'p1' ? {...item, code: null} : item);
+  const after = updateProductAbcReview(next, changed, clock('2026-12-29'));
+  const changedRow = productAbcReviewView(after, '2026-12-29').markets.ozon.rows.find(item => item.id === 'p1');
+  assert.equal(changedRow.category, 'C');
+  assert.equal(changedRow.automaticCategory, null);
+});
+
 test('Решение сохраняется отдельно для проекта и повтор не применяет перенос дважды', async () => {
   const db = new PGlite();
   const pool = {query: (...args) => db.query(...args),

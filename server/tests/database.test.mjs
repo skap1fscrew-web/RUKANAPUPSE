@@ -67,6 +67,33 @@ test('Тестовое окружение не запускает Telegram и з
  const req=new Request(origin+'/api/data/query',{method:'POST',headers:{'content-type':'application/json',cookie,'x-csrf-token':csrf},body:JSON.stringify({table:'jobs',operation:'upsert',row:{id:'b',data:{}}})});assert.equal((await readonly(req)).status,503);
  assert.equal((await readonly(new Request(origin+'/functions/v1/tg-webhook',{method:'POST',body:'{}'}))).status,503);
 });
+test('Ручные категории ABC сохраняются по площадкам, доступны без истории и публикуют событие',async()=>{
+ await db.exec(await readFile(new URL('../sql/011-product-abc-review.sql',import.meta.url),'utf8'));
+ const productId='c54b9cea-d33f-4947-8c8d-fd90495a4e1f';
+ await db.query('insert into public.products(id,data) values($1,$2)',[productId,JSON.stringify({name:'Товар без привязки'})]);
+ const path='/api/product-abc/manual';
+ const input={project:'melori',productId,market:'ym',category:'A'};
+ assert.equal((await call(path,input,{'x-csrf-token':''})).status,403);
+ assert.equal((await call(path,{...input,project:'droprise'})).status,404);
+ assert.equal((await call(path,{...input,category:'D'})).status,400);
+ const first=await call(path,input);
+ assert.equal(first.status,200);
+ const firstView=await first.json();
+ assert.equal(firstView.markets.ym.rows[0].category,'A');
+ assert.equal(firstView.markets.ym.rows[0].manual,true);
+ assert.equal(firstView.markets.ym.groups.A.count,1);
+ const repeat=await (await call(path,input)).json();
+ assert.equal(repeat.revision,firstView.revision);
+ assert.equal((await call(path,{...input,market:'wb',category:'B'})).status,200);
+ const review=(await (await call('/api/product-abc?project=melori')).json()).markets;
+ assert.equal(review.ym.rows[0].category,'A');
+ assert.equal(review.wb.rows[0].category,'B');
+ assert.equal(review.ozon.rows.length,0);
+ const reset=await (await call(path,{...input,category:null})).json();
+ assert.equal(reset.markets.ym.rows[0].category,null);
+ assert.equal(reset.markets.wb.rows[0].category,'B');
+ assert.deepEqual((await changes(pool,'0')).events.find(event=>event.table==='product_abc_review').new,{project:'melori'});
+});
 test('Отзыв доступа применяется к уже открытой сессии',async()=>{
  await db.query('delete from public.allowed_emails where email=$1',['owner@example.test']);assert.equal((await call('/api/data/query',{table:'jobs'})).status,401);
 });
