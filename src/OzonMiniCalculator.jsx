@@ -1,9 +1,8 @@
 import {useRef,useState,useId} from 'react';
-import {ChevronRight,SlidersHorizontal} from 'lucide-react';
 import {ozonEconomics} from './lib/ozonEconomics';
 import {useCalculatorDraft} from './lib/useCalculatorDraft';
 import {useRnpCalculatorRefresh} from './lib/useRnpCalculatorRefresh';
-import CalculatorFrame, {CalculatorField, CalculatorParameters, CalculatorResults, calculatorFieldSource} from './CalculatorFrame';
+import CalculatorFrame, {CalculatorDetailsToggle, CalculatorField, CalculatorParameters, CalculatorResults, CalculatorTargets, calculatorFieldSource} from './CalculatorFrame';
 
 const rub=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ru-RU')+' ₽':'—';
 const rnpFields={priceOz:'price',cost:'cost',sppOz:'spp',drrOz:'drr',logisticsManualOz:'logistics',commissionOz:'commission'};
@@ -39,7 +38,7 @@ export default function OzonMiniCalculator({project,product,draftKey,anchor,onCl
  };
  const missing=!String(draft.cost??'').trim()||!String(draft.sppOz??'').trim()||!String(draft.drrOz??'').trim()||!String(manual?draft.logisticsManualOz??'':draft.logisticsOz??'').trim();
  const valid=calc.valid&&!missing;
- return <CalculatorFrame embedded={embedded} compactOzon={!embedded} title="Калькулятор Ozon" product={product} anchor={anchor} onClose={onClose} expanded={details} refreshState={refreshState}
+ return <CalculatorFrame embedded={embedded} title="Калькулятор Ozon" product={product} anchor={anchor} onClose={onClose} expanded={details} refreshState={refreshState}
   parameters={details&&<CalculatorParameters id={detailsId} embedded={embedded}
    onClose={()=>{setDetails(false);detailsToggle.current?.focus();}}
    commission={<>
@@ -66,15 +65,9 @@ export default function OzonMiniCalculator({project,product,draftKey,anchor,onCl
    </div>
    <div className="oz-mini-after"><span>После СПП</span><output>{String(draft.sppOz??'').trim()?rub(calc.afterSpp):'—'}</output></div>
     </div>
-    <CalculatorResults calc={calc} valid={valid} compactOzon={!embedded} />
+    <CalculatorResults calc={calc} valid={valid} embedded={embedded} />
    </div>
-   <div className="oz-mini-target-section">
-   <div className="oz-mini-target-label">{embedded?'Цена для рентабельности':'Цена для целевого ROI'}</div><div className="oz-mini-targets">{(project==='droprise'?[20,35,50]:[35,50,75,100,125]).map(roi=>{
-    const value=calc.targetPrice(roi/100);
-    const target=Math.ceil(value);
-    return <button key={roi} disabled={!valid||!Number.isFinite(target)} onClick={()=>edit('priceOz',String(target))} title="Подставить цену в калькулятор"><span>{roi}%</span><b>{valid?rub(embedded?value:target):'—'}</b></button>;
-   })}</div>
-   </div>
-   <button ref={detailsToggle} type="button" className="oz-mini-details-toggle" aria-expanded={details} aria-controls={detailsId} onClick={()=>setDetails(!details)}>{!embedded&&<SlidersHorizontal size={16}/>}<span>Параметры расчёта</span><ChevronRight size={14} style={{transform:embedded?(details?'rotate(-90deg)':'rotate(90deg)'):details?'rotate(180deg)':undefined}}/></button>
+   <CalculatorTargets project={project} calc={calc} valid={valid} embedded={embedded} onChoose={value=>edit('priceOz',value)} />
+   <CalculatorDetailsToggle toggleRef={detailsToggle} details={details} detailsId={detailsId} embedded={embedded} onToggle={()=>setDetails(!details)} />
  </CalculatorFrame>;
 }

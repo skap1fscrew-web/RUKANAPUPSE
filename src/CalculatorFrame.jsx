@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { RefreshCw, X } from "lucide-react";
+import { ChevronRight, RefreshCw, SlidersHorizontal, X } from "lucide-react";
 import "./OzonMiniCalculator.css";
 
-export default function CalculatorFrame({ embedded, compactOzon = false, title, label = title, product, anchor, onClose, expanded, parameters, refreshState, children }) {
+export default function CalculatorFrame({ embedded, title, label = title, product, anchor, onClose, expanded, parameters, refreshState, children }) {
   const panel = useRef(null);
-  const [position, setPosition] = useState({ left: 8, top: 8, maxHeight: 600, width: 360, stacked: false });
+  const [position, setPosition] = useState({ left: 8, top: 8, maxHeight: 600, width: 318, stacked: false });
   const close = () => {
     onClose();
     anchor?.focus();
@@ -20,10 +20,8 @@ export default function CalculatorFrame({ embedded, compactOzon = false, title, 
       const height = node.getBoundingClientRect().height / zoom;
       const viewportWidth = window.innerWidth / zoom;
       const viewportHeight = window.innerHeight / zoom;
-      const stacked = expanded && viewportWidth < (compactOzon ? 506 : 636);
-      const preferredWidth = compactOzon
-        ? (expanded ? (stacked ? 348 : 566) : 318)
-        : (expanded ? 680 : 360);
+      const stacked = expanded && viewportWidth < 506;
+      const preferredWidth = expanded ? (stacked ? 348 : 566) : 318;
       const width = Math.min(preferredWidth, viewportWidth - 16);
       let left = rect.right / zoom + 10;
       if (left + width > viewportWidth - 8) left = rect.left / zoom - width - 10;
@@ -46,7 +44,7 @@ export default function CalculatorFrame({ embedded, compactOzon = false, title, 
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [anchor, embedded, expanded, compactOzon]);
+  }, [anchor, embedded, expanded]);
 
   useEffect(() => {
     if (!embedded) panel.current?.querySelector("input")?.focus({ preventScroll: true });
@@ -98,7 +96,7 @@ export default function CalculatorFrame({ embedded, compactOzon = false, title, 
   if (embedded) return <div className="oz-mini oz-mini-inline">{content}</div>;
   const { stacked, ...panelStyle } = position;
   return createPortal(
-    <section ref={panel} className={"oz-mini" + (stacked ? " oz-mini-stacked" : "") + (compactOzon ? " oz-mini-ozon" : "")}
+    <section ref={panel} className={"oz-mini oz-mini-compact" + (stacked ? " oz-mini-stacked" : "")}
       role="dialog" aria-label={product.code ? label + " · " + product.code : label}
       style={{ ...panelStyle, "--oz-mini-max-height": position.maxHeight + "px" }}>
       {content}
@@ -157,16 +155,16 @@ export function calculatorFieldSource(entry) {
   };
 }
 
-function formatOzonResult(key, value) {
+function formatCompactResult(key, value) {
   if (key !== "profit") return value.toLocaleString("ru-RU", {minimumFractionDigits: 1, maximumFractionDigits: 1}) + " %";
   const [whole, fraction] = value.toLocaleString("ru-RU", {minimumFractionDigits: 2, maximumFractionDigits: 2}).split(",");
   return <>{whole}<small>,{fraction} ₽</small></>;
 }
 
-export function CalculatorResults({ calc, valid = calc.valid, compactOzon = false }) {
+export function CalculatorResults({ calc, valid = calc.valid, embedded }) {
   const metrics = [
     { key: "profit", label: "Чистая прибыль", format: value => value.toLocaleString("ru-RU") + " ₽" },
-    { key: "roi", label: compactOzon ? "ROI" : "Рентабельность", format: value => value + "%" },
+    { key: "roi", label: embedded ? "Рентабельность" : "ROI", format: value => value + "%" },
     { key: "margin", label: "Маржа", format: value => value + "%" },
   ];
   return <div className="oz-mini-results" aria-live="polite">
@@ -175,9 +173,35 @@ export function CalculatorResults({ calc, valid = calc.valid, compactOzon = fals
       return <div key={key} data-metric={key}>
         <span>{label}</span>
         <strong className={!available ? "oz-mini-no-result" : calc.profit < 0 ? "oz-mini-loss" : undefined}>
-          {available ? (compactOzon ? formatOzonResult(key, calc[key]) : format(Math.round(calc[key]))) : "—"}
+          {available ? (embedded ? format(Math.round(calc[key])) : formatCompactResult(key, calc[key])) : "—"}
         </strong>
       </div>;
     })}
   </div>;
+}
+
+export function CalculatorTargets({ project, calc, valid = calc.valid, embedded, onChoose }) {
+  const goals = project === "droprise" ? [20, 35, 50] : [35, 50, 75, 100, 125];
+  return <div className="oz-mini-target-section">
+    <div className="oz-mini-target-label">{embedded ? "Цена для рентабельности" : "Цена для целевого ROI"}</div>
+    <div className="oz-mini-targets">
+      {goals.map(roi => {
+        const price = calc.targetPrice(roi / 100);
+        const target = Math.ceil(price);
+        const available = valid && Number.isFinite(target);
+        const displayed = embedded ? Math.round(price) : target;
+        return <button key={roi} type="button" disabled={!available} onClick={() => onChoose(String(target))}
+          title="Подставить цену в калькулятор"><span>{roi}%</span><b>{available ? displayed.toLocaleString("ru-RU") + " ₽" : "—"}</b></button>;
+      })}
+    </div>
+  </div>;
+}
+
+export function CalculatorDetailsToggle({ toggleRef, details, detailsId, embedded, onToggle }) {
+  const rotation = embedded ? (details ? -90 : 90) : (details ? 180 : 0);
+  return <button ref={toggleRef} type="button" className="oz-mini-details-toggle" aria-expanded={details}
+    aria-controls={detailsId} onClick={onToggle}>
+    {!embedded && <SlidersHorizontal size={16} aria-hidden="true" />}<span>Параметры расчёта</span>
+    <ChevronRight size={14} aria-hidden="true" style={{ transform: `rotate(${rotation}deg)` }} />
+  </button>;
 }
