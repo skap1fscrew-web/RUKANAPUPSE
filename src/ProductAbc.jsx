@@ -1,6 +1,5 @@
 import {useEffect, useMemo, useState} from "react";
 import {ArrowRight, ChevronRight, Columns3, Package, Pause, RefreshCw, X} from "lucide-react";
-import {rnpAbcKey} from "./lib/rnpGroups";
 import {supabase} from "./lib/supabase";
 
 const markets = {ozon: "Ozon", wb: "WB", ym: "Яндекс Маркет"};
@@ -13,7 +12,6 @@ const reasons = {
   zero: "Нет заказов",
 };
 const dayFormat = new Intl.DateTimeFormat("ru-RU", {day: "numeric", month: "short", timeZone: "UTC"});
-const percent = new Intl.NumberFormat("ru-RU", {style: "percent", maximumFractionDigits: 1});
 const numbers = new Intl.NumberFormat("ru-RU");
 const dateLabel = day => dayFormat.format(new Date(day + "T12:00:00Z"));
 const periodLabel = (from, to) => dateLabel(from) + " – " + dateLabel(to);
@@ -101,7 +99,7 @@ export function ProductAbcMarketSwitch({market, onChange}) {
   </div>;
 }
 
-function Comparison({data, products, manual, onOpen}) {
+function Comparison({data, products, onOpen}) {
   const indexes = useMemo(() => Object.fromEntries(Object.entries(data.markets)
     .map(([market, report]) => [market, new Map((report.rows || []).map(row => [row.id, row]))])), [data]);
   return <div className="product-abc-table-wrap">
@@ -118,10 +116,8 @@ function Comparison({data, products, manual, onOpen}) {
         {Object.keys(markets).map(market => {
           const row = indexes[market].get(String(product.id));
           const report = data.markets[market];
-          const manualCategory = manual[rnpAbcKey(market, product.id)];
           return <td key={market}>
             <ProductAbcBadge value={row?.category} title={abcRowTitle(report, row)} />
-            {ABC_CATEGORIES.includes(manualCategory) && <span className="product-abc-detail">Раньше вручную {manualCategory}</span>}
           </td>;
         })}
       </tr>)}</tbody>
@@ -129,7 +125,7 @@ function Comparison({data, products, manual, onOpen}) {
   </div>;
 }
 
-function Buckets({market, report, products, manual, onOpen}) {
+function Buckets({report, products, onOpen}) {
   const byId = new Map(products.map(product => [String(product.id), product]));
   const groups = Object.fromEntries(ABC_CATEGORIES.map(category => [category, []]));
   const extra = [];
@@ -144,21 +140,20 @@ function Buckets({market, report, products, manual, onOpen}) {
   return <>
     <div className="product-abc-buckets">
       {ABC_CATEGORIES.map(category => {
-        const {units} = report.groups[category];
+        const {count} = report.groups[category];
         const visible = groups[category];
+        const countLabel = visible.length === count ? numbers.format(count) : numbers.format(visible.length) + " из " + numbers.format(count);
         return <details key={category} className="product-abc-bucket" open>
           <summary><ChevronRight size={14} aria-hidden="true" /><ProductAbcBadge value={category} />
             <span>Корзина {category}</span>
-            {report.total > 0 && <span className="product-abc-share" title="Доля заказов">{percent.format(units / report.total)}</span>}
+            <span className="product-abc-count" title="Количество товаров в категории">{countLabel} тов.</span>
           </summary>
-          {visible.map(({id, product, hold}) => {
-            const manualCategory = manual[rnpAbcKey(market, product.id)];
-            return <div key={id} className="product-abc-item">
+          {visible.map(({id, product, hold}) => (
+            <div key={id} className="product-abc-item">
               <Identity product={product} onOpen={onOpen} />
-              {hold && <div className="product-abc-former">{hold === "out" ? "Нет в наличии" : "Набираются дни в наличии"}</div>}
-              {ABC_CATEGORIES.includes(manualCategory) && <div className="product-abc-former">Раньше вручную {manualCategory}</div>}
-            </div>;
-          })}
+              {hold && <div className="product-abc-stock-note">{hold === "out" ? "Нет в наличии" : "Набираются дни в наличии"}</div>}
+            </div>
+          ))}
           {!visible.length && <div className="product-abc-detail">Нет товаров</div>}
         </details>;
       })}
@@ -241,24 +236,22 @@ function ProductAbcReview({review, products, onOpen, onClose, onDecide, readOnly
   </aside>;
 }
 
-export default function ProductAbc({state, retry, market, onMarket, queueOpen, onCloseQueue, onDecide, readOnly, products, allProducts, manualCategories, onOpen}) {
+export default function ProductAbc({state, retry, market, onMarket, queueOpen, onCloseQueue, onDecide, readOnly, products, allProducts, onOpen}) {
   const data = state?.value;
   const report = data?.markets[market];
   const compare = market === "compare";
-  const range = hasAbcReport(report) ? periodLabel(report.from, report.to) : data ? periodLabel(data.expectedFrom, data.expectedTo) : "";
 
   return <div className="product-abc-layout" data-review-open={queueOpen}>
     <section className="product-abc" aria-label="ABC-анализ товаров">
     <div className="product-abc-meta" aria-live="polite">
-      {range && <span>{range}</span>}
       {report?.status === "stale" && <span className="product-abc-warning">Показан последний полный период</span>}
       {state?.error && <span className="product-abc-warning">
         Не удалось загрузить данные <button type="button" onClick={retry}><RefreshCw size={13} aria-hidden="true" />Повторить</button>
       </span>}
     </div>
     {!state && <p className="product-abc-message" role="status">Загружаем заказы…</p>}
-    {data && (compare ? <Comparison data={data} products={products} manual={manualCategories} onOpen={onOpen} />
-      : hasAbcReport(report) ? <Buckets key={market} market={market} report={report} products={products} manual={manualCategories} onOpen={onOpen} />
+    {data && (compare ? <Comparison data={data} products={products} onOpen={onOpen} />
+      : hasAbcReport(report) ? <Buckets key={market} report={report} products={products} onOpen={onOpen} />
       : <p className="product-abc-message">{report.status === "unavailable" ? "Яндекс Маркет для этого проекта пока не подключён к РНП"
         : "Нет полного периода. Загружено дней " + report.covered + " из " + data.period + "."}</p>)}
     </section>

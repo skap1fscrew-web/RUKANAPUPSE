@@ -10,7 +10,7 @@ import {RNP_AUTOMATIC_ROWS,RNP_COMMENT_ROW,RNP_FINANCE_ROWS,RNP_STOCK_METRICS,RN
 import {getActiveRnpRowSet,getRnpRowCatalog,getRnpTableGroups,getVisibleRnpRowIds,normalizeRnpRowSets} from './lib/rnpRowSets';
 import {RnpOzonAccrualCell,RnpOzonAccrualPopover,RnpOzonProfit,RnpOzonSalesPrice,RnpOzonTaxCell,rnpOzonAccrualItem,useRnpAccruals} from './RnpOzonAccruals';
 import TaxSettings from './TaxSettings';
-import {groupMetrics, makeRnpGroups, RNP_ABC_PREFIX, rnpAbcKey, shiftRnpDay, sortRnpProducts, totalStockValue, unchangedPriceDays, validCustomGroup} from './lib/rnpGroups';
+import {groupMetrics, makeRnpGroups, rnpAbcKey, shiftRnpDay, sortRnpProducts, totalStockValue, unchangedPriceDays, validCustomGroup} from './lib/rnpGroups';
 import {OWN_WAREHOUSES, scopedMsStock, cardStockSources} from './lib/projectStock';
 import {ProductStockDetails, ProductStockPreview} from './ProductStock';
 import {ProductSalesDynamicsDetails, ProductSalesDynamicsPreview, useProductSalesHistory} from './ProductSalesDynamics';
@@ -1052,7 +1052,6 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     onError: (error) => setToast({ text: error.message, showPurchases: false }),
   });
   const [batchArchive, setBatchArchive] = useState({});
-  const [rnpAbc, setRnpAbc] = useState({});
   const [rnpComments, setRnpComments] = useState({});
   const [archiveSaving, setArchiveSaving] = useState(false);
   const workingPurchaseBatches = useMemo(() => purchaseBatches.filter((batch) => !batchArchive[batch.id]), [purchaseBatches, batchArchive]);
@@ -1392,7 +1391,6 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         setBatchArchive(Object.fromEntries(Object.entries(settings)
           .filter(([key, value]) => key.startsWith(BATCH_ARCHIVE_PREFIX) && typeof value === "string")
           .map(([key, value]) => [key.slice(BATCH_ARCHIVE_PREFIX.length), value])));
-        setRnpAbc(Object.fromEntries(Object.entries(settings).filter(([key]) => key.startsWith(RNP_ABC_PREFIX))));
         setRnpComments(Object.fromEntries(Object.entries(settings)
           .filter(([key, value]) => key.startsWith(RNP_COMMENT_PREFIX) && typeof value === "string")));
         // Задачи: из таблицы jobs, если там есть строки; иначе фолбэк на старый блоб settings.jobs (до миграции).
@@ -1747,7 +1745,6 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         else if (key.startsWith(BATCH_ARCHIVE_PREFIX) && typeof value === "string") {
           setBatchArchive((current) => ({ ...current, [key.slice(BATCH_ARCHIVE_PREFIX.length)]: value }));
         }
-        else if (key.startsWith(RNP_ABC_PREFIX)) setRnpAbc((current) => ({ ...current, [key]: value }));
         else if (key.startsWith(RNP_COMMENT_PREFIX) && typeof value === "string") {
           setRnpComments(current => ({ ...current, [key]: value }));
         }
@@ -2853,8 +2850,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
 
         {productsView === "abc" && <ProductAbc key={project} state={productAbcState} retry={retryProductAbc}
           market={abcMarket} onMarket={setAbcMarket} queueOpen={abcReviewOpen} onCloseQueue={closeAbcReview}
-          onDecide={decideProductAbc} readOnly={serverReadOnly} products={filteredProducts} allProducts={products}
-          manualCategories={rnpAbc} onOpen={setCardModal} />}
+          onDecide={decideProductAbc} readOnly={serverReadOnly} products={filteredProducts} allProducts={products} onOpen={setCardModal} />}
 
         {/* Таблица товаров — вид «Список» */}
         {activeTab === "assortment" && productsView === "list" && (
