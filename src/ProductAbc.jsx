@@ -1,5 +1,5 @@
-import {Fragment, useEffect, useMemo, useRef, useState} from "react";
-import {ArrowRight, ChevronDown, ChevronRight, Columns3, Package, Pause, Pin, RefreshCw, X} from "lucide-react";
+import {useEffect, useMemo, useRef, useState} from "react";
+import {ArrowRight, ChevronDown, ChevronRight, Columns3, GripVertical, Package, Pause, Pin, RefreshCw, X} from "lucide-react";
 import {supabase} from "./lib/supabase";
 
 const markets = {ozon: "Ozon", wb: "WB", ym: "Яндекс Маркет"};
@@ -85,7 +85,7 @@ export function useProductAbc(project, enabled) {
 function Identity({product, onOpen}) {
   return <button type="button" className="product-abc-identity" title={product.name || undefined} onClick={() => onOpen(product.id)}>
     <span className="product-abc-photo">
-      {product.image ? <img src={product.image} alt="" loading="lazy" /> : <Package size={15} aria-hidden="true" />}
+      {product.image ? <img src={product.image} alt="" loading="lazy" draggable={false} /> : <Package size={15} aria-hidden="true" />}
     </span>
     <span className="min-w-0">
       <span className="product-abc-detail">{product.code || "—"}</span>
@@ -122,7 +122,31 @@ export function ProductAbcMarketSwitch({market, onChange}) {
   </div>;
 }
 
-function Comparison({data, products, onOpen, categoryControl, categoryEditor}) {
+function CategorySelect({market, product, row, report, readOnly, saving, onSave, compact = false}) {
+  const category = row?.category ?? "";
+  const title = abcRowTitle(report, row);
+  if (readOnly) return compact || row?.manual ? <ProductAbcBadge value={category} title={title} manual={row?.manual} /> : null;
+  return <span className={compact
+    ? "product-abc-category product-abc-select product-abc-select-comparison"
+    : "product-abc-select product-abc-card-handle"} data-category={category} data-manual={Boolean(row?.manual)}>
+    {compact && <span aria-hidden="true">{category || "—"}</span>}
+    {row?.manual ? <Pin size={compact ? 11 : 13} aria-hidden="true" />
+      : compact ? <ChevronDown size={11} aria-hidden="true" /> : <GripVertical size={14} aria-hidden="true" />}
+    <select value={category} disabled={Boolean(saving)} title={title}
+      aria-label={["Категория ABC", product.code || product.name, markets[market], row?.manual && "Назначена вручную"].filter(Boolean).join(" · ")}
+      onChange={event => {
+        const value = event.target.value;
+        if (value) void onSave(product, market, value === "reset" ? null : value === "pin" ? category : value);
+      }}>
+      {!category && <option value="" disabled>Вне ABC</option>}
+      {ABC_CATEGORIES.map(value => <option key={value} value={value}>{value}</option>)}
+      {row?.manual ? <option value="reset">Вернуть расчётную{row.automaticCategory ? " · " + row.automaticCategory : ""}</option>
+        : category && <option value="pin">Закрепить {category}</option>}
+    </select>
+  </span>;
+}
+
+function Comparison({data, products, onOpen, readOnly, saving, onSave}) {
   const indexes = useMemo(() => Object.fromEntries(Object.entries(data.markets)
     .map(([market, report]) => [market, new Map((report.rows || []).map(row => [row.id, row]))])), [data]);
   return <div className="product-abc-table-wrap">
@@ -134,21 +158,42 @@ function Comparison({data, products, onOpen, categoryControl, categoryEditor}) {
             : status === "unavailable" ? "Не подключён" : "Нет полного периода"}</span>}
         </th>;
       })}</tr></thead>
-      <tbody>{products.map(product => {
-        const editor = Object.keys(markets).map(market => categoryEditor(product, market, indexes[market].get(String(product.id)))).find(Boolean);
-        return <Fragment key={product.id}>
-          <tr>
-            <td><Identity product={product} onOpen={onOpen} /></td>
-            {Object.keys(markets).map(market => <td key={market}>{categoryControl(product, market, indexes[market].get(String(product.id)))}</td>)}
-          </tr>
-          {editor && <tr className="product-abc-edit-row"><td colSpan={4}>{editor}</td></tr>}
-        </Fragment>;
-      })}</tbody>
+      <tbody>{products.map(product => <tr key={product.id}>
+        <td><Identity product={product} onOpen={onOpen} /></td>
+        {Object.keys(markets).map(market => <td key={market}>
+          <CategorySelect compact market={market} product={product} row={indexes[market].get(String(product.id))}
+            report={data.markets[market]} readOnly={readOnly} saving={saving} onSave={onSave} />
+        </td>)}
+      </tr>)}</tbody>
     </table>
   </div>;
 }
 
-function Buckets({report, market, products, onOpen, categoryControl, categoryEditor}) {
+function Buckets({report, market, products, onOpen, readOnly, saving, onSave, feedback}) {
+  const drag = useRef(null);
+  const [dragged, setDragged] = useState(null);
+  const [destination, setDestination] = useState(null);
+  function endDrag() {
+    drag.current = null;
+    setDragged(null);
+    setDestination(null);
+  }
+  const dragProps = row => ({
+    draggable: !readOnly && !saving,
+    "data-dragged": dragged === row.id,
+    "aria-busy": saving?.id === row.product.id && saving.market === market ? true : undefined,
+    onDragStart(event) {
+      if (readOnly || saving) { event.preventDefault(); return; }
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("application/x-allplugs-abc-product", String(row.id));
+      drag.current = row;
+      setDragged(row.id);
+    },
+    onDragEnd: endDrag,
+  });
+  const canDrop = category => drag.current && drag.current.category !== category && !saving && !readOnly;
+  const cardError = product => feedback?.error && feedback.id === product.id
+    ? <span className="product-abc-warning" role="alert">{feedback.error}</span> : null;
   const byId = new Map(products.map(product => [String(product.id), product]));
   const groups = Object.fromEntries(ABC_CATEGORIES.map(category => [category, []]));
   const extra = [];
@@ -166,88 +211,58 @@ function Buckets({report, market, products, onOpen, categoryControl, categoryEdi
         const {count} = report.groups[category];
         const visible = groups[category];
         const countLabel = visible.length === count ? numbers.format(count) : numbers.format(visible.length) + " из " + numbers.format(count);
-        return <details key={category} className="product-abc-bucket" open>
-          <summary><ChevronRight size={14} aria-hidden="true" /><ProductAbcBadge value={category} />
-            <span>Корзина {category}</span>
-            <span className="product-abc-count" title="Количество товаров в категории">{countLabel} тов.</span>
-          </summary>
-          {visible.map(row => {
-            const note = categoryNote(row);
-            return <div key={row.id} className="product-abc-item">
-              <div className="product-abc-item-head">
-                <Identity product={row.product} onOpen={onOpen} />
-                {categoryControl(row.product, market, row)}
-              </div>
-              {note && <div className="product-abc-stock-note">{note}</div>}
-              {categoryEditor(row.product, market, row)}
-            </div>;
-          })}
-          {!visible.length && <div className="product-abc-detail">Нет товаров</div>}
-        </details>;
+        return <div key={category} className="product-abc-dropzone" data-abc-bucket={category} data-drop-target={destination === category}
+          onDragOver={event => {
+            if (!canDrop(category)) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "move";
+            setDestination(category);
+          }}
+          onDragLeave={event => {
+            if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+            setDestination(current => current === category ? null : current);
+          }}
+          onDrop={event => {
+            if (!canDrop(category) || event.dataTransfer.getData("application/x-allplugs-abc-product") !== String(drag.current.id)) return;
+            event.preventDefault();
+            const {product} = drag.current;
+            event.currentTarget.querySelector("details").open = true;
+            endDrag();
+            void onSave(product, market, category);
+          }}>
+          <details className="product-abc-bucket" open>
+            <summary><ChevronRight size={14} aria-hidden="true" /><ProductAbcBadge value={category} />
+              <span>Корзина {category}</span>
+              <span className="product-abc-count" title="Количество товаров в категории">{countLabel} тов.</span>
+            </summary>
+            {visible.map(row => {
+              const note = categoryNote(row);
+              return <div key={row.id} className="product-abc-item" {...dragProps(row)}>
+                <div className="product-abc-item-head">
+                  <Identity product={row.product} onOpen={onOpen} />
+                  <CategorySelect market={market} product={row.product} row={row} report={report} readOnly={readOnly} saving={saving} onSave={onSave} />
+                </div>
+                {note && <div className="product-abc-stock-note">{note}</div>}
+                {cardError(row.product)}
+              </div>;
+            })}
+            {!visible.length && <div className="product-abc-detail">Нет товаров</div>}
+          </details>
+        </div>;
       })}
     </div>
     {!!extra.length && <details className="product-abc-extra">
       <summary><ChevronRight size={14} aria-hidden="true" />Вне ABC</summary>
       {extra.map(row => <div key={row.id}>
-        <div className="product-abc-extra-row">
+        <div className="product-abc-extra-row" {...dragProps(row)}>
           <Identity product={row.product} onOpen={onOpen} />
           <span className="product-abc-detail">{reasons[row.reason]}</span>
-          {categoryControl(row.product, market, row)}
+          <CategorySelect market={market} product={row.product} row={row} report={report} readOnly={readOnly} saving={saving} onSave={onSave} />
         </div>
-        {categoryEditor(row.product, market, row)}
+        {cardError(row.product)}
       </div>)}
     </details>}
   </>;
-}
-
-function ManualCategoryEditor({product, market, row, onSave, onClose}) {
-  const [draft, setDraft] = useState(row?.category ?? null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const initialOption = useRef(null);
-  useEffect(() => { initialOption.current?.focus(); }, []);
-  async function save(category) {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      await onSave(product.id, market, category);
-      onClose(true);
-    } catch (failure) {
-      setError(failure.message || "Не удалось сохранить категорию");
-      setBusy(false);
-    }
-  }
-  const label = row?.manual ? "Вручную · " + row.category : "По расчёту · " + (row?.category ?? "Вне ABC");
-  return <div id="product-abc-manual" className="product-abc-manual" role="group" aria-labelledby="product-abc-manual-heading"
-    onKeyDown={event => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        if (!busy) onClose();
-      }
-    }}>
-    <header>
-      <div>
-        <h3 id="product-abc-manual-heading">Категория ABC · {market === "ym" ? "ЯМ" : markets[market]}</h3>
-        <span className="product-abc-detail">{[product.code || product.name, label].filter(Boolean).join(" · ")}</span>
-      </div>
-      <button type="button" className="products-icon" disabled={busy} onClick={() => onClose()} aria-label="Закрыть выбор категории"><X size={15} /></button>
-    </header>
-    <div className="products-segment product-abc-manual-options" role="group" aria-label="Выбрать категорию">
-      {ABC_CATEGORIES.map(value => <button key={value} type="button" disabled={busy}
-        ref={value === (row?.category ?? "A") ? initialOption : undefined}
-        aria-pressed={draft === value} onClick={() => setDraft(value)}>{value}</button>)}
-    </div>
-    {error && <p className="product-abc-warning" role="alert">{error}</p>}
-    <div className="product-abc-decisions">
-      {row?.manual && <button type="button" className="product-abc-leave" disabled={busy}
-        title={row.automaticCategory ? "Вернуть категорию " + row.automaticCategory : "Вернуть товар вне ABC"}
-        onClick={() => save(null)}>Вернуть расчётную</button>}
-      <button type="button" className="products-add" disabled={busy || !draft || (row?.manual && draft === row.category)} onClick={() => save(draft)}>
-        {busy ? "Сохраняем…" : "Сохранить"}
-      </button>
-    </div>
-  </div>;
 }
 
 function ProductAbcReview({review, products, onOpen, onClose, onDecide, readOnly}) {
@@ -322,44 +337,32 @@ export default function ProductAbc({state, retry, market, onMarket, queueOpen, o
   const data = state?.value;
   const report = data?.markets[market];
   const compare = market === "compare";
-  const section = useRef(null);
-  const [selection, setSelection] = useState(null);
-  const [announcement, setAnnouncement] = useState("");
-  useEffect(() => { setSelection(null); }, [market]);
-  const isEditing = (product, scope) => selection?.id === product.id && selection.market === scope;
-  const categoryControl = (product, scope, row) => {
-    const title = abcRowTitle(data.markets[scope], row);
-    if (readOnly) return <ProductAbcBadge value={row?.category} title={title} manual={row?.manual} />;
-    const open = isEditing(product, scope);
-    return <button type="button" className="product-abc-category product-abc-edit-trigger" data-category={row?.category ?? ""}
-      data-abc-trigger={scope + ":" + product.id} aria-expanded={open} aria-controls={open ? "product-abc-manual" : undefined}
-      title={title} aria-label={["Изменить категорию ABC", product.code || product.name, markets[scope], row?.category || "Вне ABC", row?.manual && "Назначена вручную"].filter(Boolean).join(" · ")}
-      onClick={() => setSelection(open ? null : {id: product.id, market: scope})}>
-      {row?.category ?? "—"}{row?.manual ? <Pin size={11} aria-hidden="true" /> : <ChevronDown size={11} aria-hidden="true" />}
-    </button>;
-  };
-  const categoryEditor = (product, scope, row) => {
-    if (readOnly || !isEditing(product, scope)) return null;
-    const choice = selection;
-    return <ManualCategoryEditor key={scope + ":" + product.id} product={product} market={scope} row={row}
-      onSave={onSaveManual} onClose={saved => {
-        setSelection(current => current === choice ? null : current);
-        if (saved) setAnnouncement("Категория ABC обновлена · " + [product.code, markets[scope]].filter(Boolean).join(" · "));
-        requestAnimationFrame(() => {
-          if (!section.current?.querySelector('[aria-expanded="true"][data-abc-trigger]')) {
-            const trigger = section.current?.querySelector('[data-abc-trigger="' + scope + ":" + CSS.escape(String(product.id)) + '"]');
-            const bucket = trigger?.closest("details");
-            if (saved && bucket) bucket.open = true;
-            trigger?.focus();
-          }
-        });
-      }} />;
-  };
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(null);
+  const [feedback, setFeedback] = useState(null);
+  async function saveCategory(product, scope, category) {
+    if (readOnly || savingRef.current) return;
+    savingRef.current = true;
+    setSaving({id: product.id, market: scope});
+    setFeedback(null);
+    try {
+      await onSaveManual(product.id, scope, category);
+      setFeedback({market: scope, message: [product.code || product.name, markets[scope],
+        category ? "Категория " + category : "Расчётная категория восстановлена"].filter(Boolean).join(" · ")});
+    } catch (error) {
+      setFeedback({market: scope, id: product.id, error: error.message || "Не удалось сохранить категорию"});
+    } finally {
+      savingRef.current = false;
+      setSaving(null);
+    }
+  }
+  const currentFeedback = feedback && (compare || feedback.market === market) ? feedback : null;
 
   return <div className="product-abc-layout" data-review-open={queueOpen}>
-    <section ref={section} className="product-abc" aria-label="ABC-анализ товаров">
-    <span className="sr-only" role="status">{announcement}</span>
+    <section className="product-abc" aria-label="ABC-анализ товаров">
+    <span className="sr-only" role="status">{currentFeedback?.message}</span>
     <div className="product-abc-meta" aria-live="polite">
+      {compare && currentFeedback?.error && <span className="product-abc-warning" role="alert">{currentFeedback.error}</span>}
       {report?.status === "stale" && <span className="product-abc-warning">Показан последний полный период</span>}
       {report?.status === "unavailable" && <span className="product-abc-warning">Данные площадки для расчёта ABC недоступны</span>}
       {report?.status === "incomplete" && <span className="product-abc-warning">Для расчёта ABC загружено дней {report.covered} из {data.period}</span>}
@@ -368,8 +371,9 @@ export default function ProductAbc({state, retry, market, onMarket, queueOpen, o
       </span>}
     </div>
     {!state && <p className="product-abc-message" role="status">Загружаем заказы…</p>}
-    {data && (compare ? <Comparison data={data} products={products} onOpen={onOpen} categoryControl={categoryControl} categoryEditor={categoryEditor} />
-      : <Buckets key={market} report={report} market={market} products={products} onOpen={onOpen} categoryControl={categoryControl} categoryEditor={categoryEditor} />)}
+    {data && (compare ? <Comparison data={data} products={products} onOpen={onOpen} readOnly={readOnly} saving={saving} onSave={saveCategory} />
+      : <Buckets key={market} report={report} market={market} products={products} onOpen={onOpen} readOnly={readOnly}
+        saving={saving} onSave={saveCategory} feedback={currentFeedback} />)}
     </section>
     {queueOpen && <ProductAbcReview review={data?.review} products={allProducts} onOpen={onOpen} onClose={onCloseQueue}
       readOnly={readOnly} onDecide={async (offer, action) => {
