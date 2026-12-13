@@ -73,7 +73,7 @@ function updateWeekly(market, snapshot, previousOffers, monday, now) {
   for (const row of snapshot.rows) {
     const item = Object.hasOwn(market.items, row.id) ? market.items[row.id] : null;
     if (!item || item.key !== row.key || row.units == null) continue;
-    const target = row.category ?? null;
+    const target = row.category;
     const {availableDays, availableRecently} = weeklyEvidence(item, row, snapshot);
     next.set(row.id, {key: row.key, category: target, units: row.units});
     if (item.dismissed && item.dismissed.target !== target) item.dismissed = null;
@@ -86,7 +86,7 @@ function updateWeekly(market, snapshot, previousOffers, monday, now) {
     if (!eligible || (existing?.status === 'pending') || item.dismissed) continue;
     const last = previous?.week === shiftDay(monday, -7) &&
       Object.hasOwn(previous.items, row.id) ? previous.items[row.id] : null;
-    if (!last || last.key !== row.key || last.category !== target) continue;
+    if (!last || last.key !== row.key || (last.category ?? (last.units === 0 ? 'C' : null)) !== target) continue;
     previousOffers.push({
       id: randomUUID(), productId: row.id, key: row.key, before: item.category, after: target,
       from: snapshot.from, to: snapshot.to, week: monday, units: row.units, previousUnits: last.units,
@@ -131,12 +131,13 @@ export function updateProductAbcReview(previous, input, now) {
         if (earlierReport?.status === 'ready') earlier = earlierReport.rows.find(entry => entry.id === id && entry.key === key && entry.units > 0);
       }
       const item = existing ?? {key, category: earlier?.category ?? row?.category ?? null,
-        initialized: Boolean(earlier) || row?.units != null};
+        initialized: Boolean(earlier || row?.category)};
       if (row && item.key === row.key) {
         item.units = row.units;
         item.reason = row.reason ?? null;
-        if (!item.initialized && row.units != null) {
-          item.category = row.category ?? null;
+        const newDefault = item.category == null && (row.reason === 'zero' || row.reason === 'unlisted');
+        if (row.category && (!item.initialized || newDefault)) {
+          item.category = row.category;
           item.initialized = true;
         }
       }
@@ -149,7 +150,7 @@ export function updateProductAbcReview(previous, input, now) {
     for (const offer of marketOffers) {
       if (offer.status !== 'pending') continue;
       const item = Object.hasOwn(market.items, offer.productId) ? market.items[offer.productId] : null;
-      if (!item || item.key !== offer.key || item.category !== offer.before || stockHold(item)) {
+      if (offer.after == null || !item || item.key !== offer.key || item.category !== offer.before || stockHold(item)) {
         offer.status = 'superseded';
       }
     }
@@ -229,7 +230,7 @@ export async function decideProductAbcReview(pool, project, {id, action, actor})
     if (!offer) throw new ApiError(404, 'Предложение не найдено');
     if (offer.status === action) return current;
     const item = next.markets[offer.market].items[offer.productId];
-    if (offer.status !== 'pending' || !item || item.key !== offer.key || item.category !== offer.before || stockHold(item)) {
+    if (offer.status !== 'pending' || offer.after == null || !item || item.key !== offer.key || item.category !== offer.before || stockHold(item)) {
       throw new ApiError(409, 'Предложение изменилось. Обновите список');
     }
     offer.status = action;

@@ -74,6 +74,24 @@ test('Подтверждённый ноль сохраняет букву, от�
   assert.equal(ready.markets.ozon.items.p1.restockedOn, null);
 });
 
+test('Товары без категории попадают в C, а сохранённая A остаётся при отсутствии на площадке', () => {
+  const previous = initial();
+  const items = previous.markets.ozon.items;
+  items.p2.category = null;
+  items.p3.category = null;
+  const snapshot = input('2026-12-14', [0, 0, 0]);
+  for (const product of [products[0], products[2]]) {
+    snapshot.settings.marketAvailability.ozon.items[product.code] = {variants: 0, state: 'off'};
+  }
+  const state = updateProductAbcReview(previous, snapshot, clock('2026-12-14'));
+  const {rows, groups} = productAbcReviewView(state, '2026-12-14').markets.ozon;
+  assert.deepEqual(rows.map(({id, category, reason}) => [id, category, reason]), [
+    ['p1', 'A', 'unlisted'], ['p2', 'C', 'zero'], ['p3', 'C', 'unlisted'],
+  ]);
+  assert.deepEqual(groups.C, {count: 2, units: 0});
+  assert.equal(target(state), undefined);
+});
+
 test('Решение сохраняется отдельно для проекта и повтор не применяет перенос дважды', async () => {
   const db = new PGlite();
   const pool = {query: (...args) => db.query(...args),

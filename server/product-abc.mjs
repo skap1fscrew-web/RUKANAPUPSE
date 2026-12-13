@@ -33,7 +33,9 @@ function ranking(rows) {
     groups[category].count++;
     groups[category].units += row.units;
   }
-  return {total, groups, rows: [...ordered, ...rows.filter(row => row.units === null || row.units === 0)]};
+  const withoutOrders = rows.filter(row => row.units === null || row.units === 0);
+  groups.C.count += withoutOrders.filter(row => row.category === 'C').length;
+  return {total, groups, rows: [...ordered, ...withoutOrders]};
 }
 
 function report(products, source, expectedTo, catalogue) {
@@ -58,9 +60,9 @@ function report(products, source, expectedTo, catalogue) {
     const units = values.reduce((sum, value) => sum + (value ?? 0), 0);
     if (units > 0) return {id, key, units, orderDays: window.filter((_, index) => values[index] > 0)};
     const link = catalogue?.items?.[product.code];
-    if (link && !link.variants && link.state === 'off') return unavailable('unlisted');
+    if (link && !link.variants && link.state === 'off') return {...unavailable('unlisted'), category: 'C'};
     if (!source.requireItem && !link?.variants && !values.some(quantity)) return unavailable('unlinked');
-    return {id, key, units: 0, reason: 'zero'};
+    return {id, key, units: 0, reason: 'zero', category: 'C'};
   });
   const to = window.at(-1);
   return {

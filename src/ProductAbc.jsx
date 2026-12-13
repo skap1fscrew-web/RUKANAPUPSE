@@ -87,8 +87,13 @@ export function ProductAbcBadge({value, title}) {
 export function abcRowTitle(report, row) {
   if (!hasAbcReport(report)) return "Категория ABC недоступна";
   if (!row?.category) return reasons[row?.reason] || "Нет данных для ABC";
-  return "Категория ABC: " + row.category + (row.hold === "out" ? " · Нет в наличии"
-    : row.hold === "restocked" ? " · Набираются дни в наличии" : "") + " · " + periodLabel(report.from, report.to);
+  return ["Категория ABC: " + row.category, categoryNote(row), periodLabel(report.from, report.to)].filter(Boolean).join(" · ");
+}
+
+function categoryNote({hold, reason}) {
+  if (hold === "out") return "Нет в наличии";
+  if (hold === "restocked") return "Набираются дни в наличии";
+  if (reason === "zero" || reason === "unlisted") return reasons[reason];
 }
 
 export function ProductAbcMarketSwitch({market, onChange}) {
@@ -148,12 +153,13 @@ function Buckets({report, products, onOpen}) {
             <span>Корзина {category}</span>
             <span className="product-abc-count" title="Количество товаров в категории">{countLabel} тов.</span>
           </summary>
-          {visible.map(({id, product, hold}) => (
-            <div key={id} className="product-abc-item">
-              <Identity product={product} onOpen={onOpen} />
-              {hold && <div className="product-abc-stock-note">{hold === "out" ? "Нет в наличии" : "Набираются дни в наличии"}</div>}
-            </div>
-          ))}
+          {visible.map(row => {
+            const note = categoryNote(row);
+            return <div key={row.id} className="product-abc-item">
+              <Identity product={row.product} onOpen={onOpen} />
+              {note && <div className="product-abc-stock-note">{note}</div>}
+            </div>;
+          })}
           {!visible.length && <div className="product-abc-detail">Нет товаров</div>}
         </details>;
       })}

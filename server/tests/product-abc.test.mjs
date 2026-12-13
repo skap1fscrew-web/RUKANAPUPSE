@@ -37,12 +37,25 @@ test('Одинаковые 28 закрытых дней, независимые 
   const {expectedFrom, expectedTo, markets} = calculateProductAbc(fixture());
   assert.equal(expectedFrom, '2026-11-15');
   assert.equal(expectedTo, '2026-12-12');
-  assert.deepEqual(markets.ozon.groups, {A: {count: 1, units: 80}, B: {count: 1, units: 15}, C: {count: 1, units: 5}});
+  assert.deepEqual(markets.ozon.groups, {A: {count: 1, units: 80}, B: {count: 1, units: 15}, C: {count: 2, units: 5}});
   assert.deepEqual(Object.values(markets).map(market => market.rows.find(row => row.id === 'p1').category), ['A', 'B', 'C']);
   assert.equal(markets.wb.rows.find(row => row.id === 'zero').reason, 'zero');
+  assert.equal(markets.wb.rows.find(row => row.id === 'zero').category, 'C');
   assert.equal(markets.wb.rows.find(row => row.id === 'missing').reason, 'missing');
   assert.equal(markets.ozon.rows.find(row => row.id === 'zero').units, 0);
   assert.equal(markets.ozon.rows.find(row => row.id === 'missing').units, null);
+});
+
+test('Отсутствие на площадке попадает в C, пропуски данных остаются без категории', () => {
+  const input = fixture();
+  input.products.push({id: 'unlisted', code: '07777'});
+  input.settings.marketAvailability.ozon.items['07777'] = {variants: 0, state: 'off'};
+  const {ozon} = calculateProductAbc(input).markets;
+  assert.deepEqual(ozon.rows.find(row => row.id === 'unlisted'),
+    {id: 'unlisted', key: '07777', units: null, reason: 'unlisted', category: 'C'});
+  assert.equal(ozon.rows.find(row => row.id === 'missing').category, undefined);
+  assert.deepEqual(ozon.groups.C, {count: 3, units: 5});
+  assert.equal(ozon.total, 100);
 });
 
 test('Незакрытые и чужие дни не подставляются; дубли артикула не удваивают заказы', () => {
