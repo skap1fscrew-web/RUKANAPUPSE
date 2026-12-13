@@ -10578,7 +10578,7 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
           <span aria-hidden="true" className="hidden h-[18px] w-px bg-[#E2E5EB] sm:block" />
           <div className="inline-flex items-center rounded-[9px] bg-[#F6F7F9]" role="group" aria-label="Период РНП">
             <button type="button" onClick={() => setEndOff((o) => o - 7)} title="Неделей раньше" className="task-action-icon rounded-[9px] hover:bg-[#E2E5EB]"><ChevronLeft size={16} /></button>
-            <span className="whitespace-nowrap px-1 font-semibold tabular-nums text-[#1E2023]" aria-live="polite">{fmtRange(start, end)}</span>
+            <span className="whitespace-nowrap px-1 font-semibold tabular-nums text-[#646C7C]" aria-live="polite">{fmtRange(start, end)}</span>
             <button type="button" onClick={() => setEndOff((o) => o + 7)} title="Неделей позже" className="task-action-icon rounded-[9px] hover:bg-[#E2E5EB]"><ChevronRight size={16} /></button>
           </div>
           {marketplace === "ozon" && (
