@@ -14,7 +14,7 @@ export default function RnpProductGroups({groups, filters, selected, sort, onSor
         <h2 className="text-sm font-semibold">Группы товаров</h2>
         <p className="mt-0.5 text-[11px] text-[#636877]">{marketplace} · по состоянию на {date}</p>
       </div>
-      <button type="button" title="Свернуть группы" aria-label="Свернуть группы" onClick={onClose} className="grid h-[28.8px] w-8 shrink-0 place-items-center rounded-lg bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]"><PanelRightClose size={16}/></button>
+      <button type="button" title="Свернуть группы" aria-label="Свернуть группы" onClick={onClose} className="task-action-icon"><PanelRightClose size={16} aria-hidden="true"/></button>
     </header>
     <div className="min-h-0 flex-1 overflow-y-auto">
       <section aria-label="Фильтры товаров" className={section}>

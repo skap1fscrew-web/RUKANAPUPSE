@@ -10231,8 +10231,10 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
   const [groupsOpen, setGroupsOpen] = useState(() => !singleProduct && lsGet("rnp.groupsOpen", !window.matchMedia("(max-width: 900px)").matches));
   const [groupSelections, setGroupSelections] = useState({});
   const [sortSelections, setSortSelections] = useState({});
+  const [abcFilters, setAbcFilters] = useState({});
   const groupScope = `${project}:${marketplace}`;
   const sort = sortSelections[groupScope] ?? null;
+  const abcFilter = abcFilters[groupScope] ?? "all";
   const commentScope = `${groupScope}:${endOff}:${todayISO}`;
   const customRule = lsGet(`${project}:rnp.customGroup`, null);
   const customGroup = validCustomGroup(customRule) ? customRule : null;
@@ -10429,6 +10431,7 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
   };
   const filteredProducts = (products || []).filter((p) => p && !p.deletedAt && (singleProduct || marketplace !== "wb" || p.rnp))
     .filter((p) => singleProduct || saleFilter === "all" || saleState(p) === saleFilter)
+    .filter((p) => singleProduct || abcFilter === "all" || abcCategory(abcSettings?.[rnpAbcKey(marketplace, p.id)]) === abcFilter)
     .filter((p) => !st || p.status === st)
     .filter((p) => { if (!pur) return true; const bt = (purchaseBatches || []).find((x) => x.id === pur); return !!bt && (bt.items || []).some((it) => it.productId === p.id); })
     .filter((p) => !q.trim() || ((p.name || "") + " " + (p.code || "") + " " + (p.wb || "")).toLowerCase().includes(q.trim().toLowerCase()));
@@ -10488,7 +10491,7 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
     const market = marketplace === "ym" ? yandexStockDay(product, groupDay) : stockDay(product, groupDay);
     return totalStockValue(own.value, market.value);
   });
-  const batchScope = JSON.stringify([groupScope, activeGroup?.id, sort, st, pur, saleFilter, q.trim().toLowerCase()]);
+  const batchScope = JSON.stringify([groupScope, activeGroup?.id, sort, st, pur, saleFilter, abcFilter, q.trim().toLowerCase()]);
   const productLimit = productBatch?.scope === batchScope ? productBatch.limit : RNP_PRODUCT_BATCH_SIZE;
   const hasMoreProducts = list.length > productLimit;
   useEffect(() => {
@@ -10540,6 +10543,11 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
         setSaleFilters(previous => ({...previous, [saleScope]: value}));
         lsSet(saleScope + ":rnp.saleFilter", value);
       },
+    },
+    {
+      label: "Категория ABC", value: abcFilter, allValue: "all",
+      options: [...ABC_CATEGORIES.map(category => [category, category]), ["", "Без категории"]],
+      onChange: value => setAbcFilters(previous => ({...previous, [groupScope]: value})),
     },
   ] : [];
   const rub = (n) => Math.round(n).toLocaleString("ru-RU");
