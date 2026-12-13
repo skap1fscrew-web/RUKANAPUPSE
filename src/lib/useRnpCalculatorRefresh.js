@@ -3,13 +3,13 @@ import { calculatorTariffPrice, loadCalculatorCommission } from "./calculatorCom
 
 const contextEndpoint = { ozon: "ozon", wb: "wb", ym: "yandex" };
 
-export function useRnpCalculatorRefresh({ marketplace, project, code, fields, calculator, enabled, autoLoad = false }) {
-  const [loading, setLoading] = useState(false);
+export function useRnpCalculatorRefresh({ marketplace, project, code, fields, calculator, enabled, autoLoad }) {
+  const [loadingMessage, setLoadingMessage] = useState("");
   const [result, setResult] = useState(null);
   const request = useRef(null);
 
   useEffect(() => {
-    setLoading(false);
+    setLoadingMessage("");
     setResult(null);
     if (enabled && autoLoad) refresh(true);
     return () => {
@@ -22,17 +22,20 @@ export function useRnpCalculatorRefresh({ marketplace, project, code, fields, ca
     if (!enabled || !code || request.current) return;
     const before = calculator.savedValues();
     // При открытии обновляем только незаполненные поля и значения из РНП.
-    const pending = Object.entries(fields).filter(([field]) =>
-      !automatic || !before[field]?.trim() || calculator.sources[field]);
+    const commissionOnly = automatic && autoLoad === "commission";
+    const pending = Object.entries(fields).filter(([field, metric]) =>
+      (!commissionOnly || metric === "commission") &&
+      (!automatic || !before[field]?.trim() || calculator.sources[field]));
     if (!pending.length) return;
     const controller = new AbortController();
     request.current = controller;
-    setLoading(true);
+    setLoadingMessage(commissionOnly ? "Загрузка тарифа FBS WB…" : "Загрузка данных РНП…");
     setResult(null);
     try {
       const params = { project, code };
       const signal = controller.signal;
       const query = new URLSearchParams(params);
+      if (commissionOnly) query.set("only", "commission");
       const contextRequest = fetch(`/api/${contextEndpoint[marketplace]}-calculator-context?${query}`, {
         credentials: "include", signal,
       }).then(response => {
@@ -77,11 +80,11 @@ export function useRnpCalculatorRefresh({ marketplace, project, code, fields, ca
       const count = Object.keys(values).length;
       const total = pending.length;
       if (count) calculator.apply(values, sources);
-      const message = count === total ? (automatic ? "" : "Данные РНП обновлены") :
+      const commissionHint = Number.isFinite(commission?.value) || !pending.some(([, metric]) => metric === "commission") ? "" : commission?.reason || "Комиссия недоступна";
+      const message = commissionOnly ? commissionHint : count === total ? (automatic ? "" : "Данные РНП обновлены") :
         count ? `Из РНП обновлено ${count} из ${total} полей` :
           context.status === "rejected" ? "Не удалось обновить данные РНП" : "Нет данных для обновления";
       const hints = Object.values(fields).filter(metric => metric !== "commission").map(metric => data?.[metric]?.reason).filter(Boolean);
-      const commissionHint = Number.isFinite(commission?.value) || !pending.some(([, metric]) => metric === "commission") ? "" : commission?.reason || "Комиссия недоступна";
       if (commissionHint) hints.push(commissionHint);
       if (data?.price?.value == null && data?.price?.min < data?.price?.max) {
         const { min, max } = data.price;
@@ -92,9 +95,9 @@ export function useRnpCalculatorRefresh({ marketplace, project, code, fields, ca
       if (!controller.signal.aborted) setResult({ message: "Не удалось обновить данные РНП" });
     } finally {
       if (request.current === controller) request.current = null;
-      if (!controller.signal.aborted) setLoading(false);
+      if (!controller.signal.aborted) setLoadingMessage("");
     }
   }
 
-  return enabled ? { refresh: () => refresh(), loading, ...result, disabled: !code } : undefined;
+  return enabled ? { refresh: () => refresh(), loading: Boolean(loadingMessage), loadingMessage, ...result, disabled: !code } : undefined;
 }

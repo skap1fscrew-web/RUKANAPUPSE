@@ -14,7 +14,7 @@ export default function OzonMiniCalculator({project,product,draftKey,anchor,onCl
   : {...product,priceOz:'',cost:'',sppOz:'',drrOz:'',ozLogisticsMode:'manual'},draftKey);
  const {draft,sources,edit:editDraft}=calculator;
  const refreshState=useRnpCalculatorRefresh({
-  marketplace:'ozon',project,code:product.code,fields:rnpFields,calculator,enabled:!manualOnly,autoLoad:!embedded,
+  marketplace:'ozon',project,code:product.code,fields:rnpFields,calculator,enabled:!manualOnly,autoLoad:!embedded?'all':undefined,
  });
  const [details,setDetails]=useState(initialDetails);
  const detailsToggle=useRef(null);

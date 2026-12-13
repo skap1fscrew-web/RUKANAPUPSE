@@ -29,8 +29,12 @@ export async function refreshWbRoi(pool,project,{today=historyDay()}={}){
  const snapshots=(await pool.query('select snapshot_day::text,payload from app_private.wb_price_snapshots where project=$1 and snapshot_day >= $2',[project,'2026-12-01'])).rows;
  for(let day='2026-12-01';day<=today;day=shift(day,1)){const old=values['wbRoiDay:'+day];if(isFrozenDay(day,today)&&old&&Object.values(old.items||{}).every(x=>x.roi!=null))continue;const payload=wbForecastDay({day,today,products:wbParametersAtDay(products,values,audit,day),settings:values,finance,cost:values['inventoryCost:'+day],priceSnapshot:snapshots.find(x=>x.snapshot_day===day)});if(old&&isDeepStrictEqual({...old,calculatedAt:null},{...payload,calculatedAt:null}))continue;await pool.query(`insert into ${table}(key,value) values($1,$2::jsonb) on conflict(key) do update set value=excluded.value,updated_at=now()`,['wbRoiDay:'+day,JSON.stringify(payload)]);}
 }
-export async function loadWbCalculatorContext(pool,project,code,{today=historyDay(),loadFbsCommission=wbFbsCommission}={}){
+export async function loadWbCalculatorContext(pool,project,code,{today=historyDay(),loadFbsCommission=wbFbsCommission,commissionOnly=false}={}){
  const table=tableFor(project),productTable=project==='melori'?'products':'droprise_products',from=shift(today,-14),to=shift(today,-1),product=(await pool.query(`select data from ${productTable} where data->>'code'=$1 and coalesce(data->>'deletedAt','')='' limit 1`,[code])).rows[0]?.data;
+ if(commissionOnly&&project==='droprise'){
+  const commission=product?await loadFbsCommission(pool,product):{value:null,reason:'Товар не найден'};
+  return{commission};
+ }
  if(!product)return{from,to,price:{value:null},cost:{value:null},spp:{value:null},drr:{value:null},logistics:{value:null},commission:{value:null,reason:'Товар не найден'}};
  const values=Object.fromEntries((await pool.query(`select key,value from ${table} where key in ('wbOrdSum','wbAdSpend','wbAdMeta','wbOrdersMeta') or key like 'wbFinanceDay:%' or key like 'inventoryCost:%'`)).rows.map(x=>[x.key,x.value])),finance=Object.fromEntries(Object.entries(values).filter(([key])=>key.startsWith('wbFinanceDay:')).map(([key,value])=>[key.slice(13),value]));
  const candidates=Object.keys(values.wbOrdSum||{}).map(key=>key.match(/:(\d{4}-\d{2}-\d{2}):n$/)?.[1]).filter(day=>day&&day<=today).sort().reverse();let price={value:null};for(const day of candidates){const metric=wbOrderMetric(values.wbOrdSum,product.wb,code,day);if(metric.before>0){price={value:metric.before,day,source:'Заказы WB'};break;}}

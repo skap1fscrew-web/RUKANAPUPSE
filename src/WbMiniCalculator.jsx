@@ -58,6 +58,7 @@ export default function WbMiniCalculator({project,product,draftKey,anchor,onClos
  const taxHint=useConfiguredTax&&draft.taxRate==null?configuredTax?.hint:'От цены после СПП';
  const refreshState=useRnpCalculatorRefresh({
   marketplace:'wb',project,code:product.code,fields:rnpFields,calculator,enabled:!manualOnly,
+  autoLoad:!embedded&&project==='droprise'?'commission':undefined,
  });
  const [details,setDetails]=useState(initialDetails);
  const detailsToggle=useRef(null),detailsId=useId();

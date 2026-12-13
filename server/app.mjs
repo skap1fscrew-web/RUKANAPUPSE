@@ -174,7 +174,8 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
    }
    if(path==='/api/wb-calculator-context'&&request.method==='GET') {
     const project=url.searchParams.get('project'),code=url.searchParams.get('code');if(!['melori','droprise'].includes(project)||!code||code.length>100)throw new ApiError(400,'Некорректный товар');
-    return json(await loadWbCalculatorContext(pool,project,code));
+    const commissionOnly=project==='droprise'&&url.searchParams.get('only')==='commission';
+    return json(await loadWbCalculatorContext(pool,project,code,{commissionOnly}));
    }
    if(path==='/api/ozon-calculator-context'&&request.method==='GET') {
     const project=url.searchParams.get('project'),code=url.searchParams.get('code');

@@ -85,7 +85,7 @@ export default function CalculatorFrame({ embedded, title, label = title, produc
         </header>
         {product.code && <div className="oz-mini-sub">{product.code}</div>}
         {refreshState && <div className="oz-mini-refresh-status" role="status" title={refreshState.hint}>
-          {refreshState.loading ? "Загрузка данных РНП…" : refreshState.message}
+          {refreshState.loadingMessage || refreshState.message}
         </div>}
       </>}
       {children}

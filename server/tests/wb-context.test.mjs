@@ -35,6 +35,14 @@ test('WB SQL: контекст и строки изолированы по пр�
   assert.deepEqual(result.commission,{value:34.5,day:'2026-12-02',label:'Тариф FBS WB · Наушники'});assert.ok(!JSON.stringify(result).includes('secret-not-returned'));
   const melori=await loadWbCalculatorContext(db,'melori','001',options);assert.equal(melori.commission.value,28);
   const missing=await loadWbCalculatorContext(db,'droprise','002',{today:'2026-12-02'});assert.equal(missing.price.value,null);
+  const tariffOnlyPool={query:(sql,params)=>{
+   assert.match(sql,/select data from droprise_products|select key,value from droprise_settings where key in \('wbApiKey','wbAdKey'\)/);
+   return db.query(sql,params);
+  }};
+  assert.deepEqual(await loadWbCalculatorContext(tariffOnlyPool,'droprise','001',{...options,commissionOnly:true}),
+   {commission:result.commission});
+  assert.deepEqual(await loadWbCalculatorContext(tariffOnlyPool,'droprise','002',{...options,commissionOnly:true}),
+   {commission:{value:null,reason:'Товар не найден'}});
   const history=await loadWbRnp(db,'droprise','2026-12-01','2026-12-02');assert.equal(history.days['2026-12-01'].finance.items[10].commission,25);assert.equal(history.days['2026-12-01'].finance.items[10].average,undefined);
   await db.query('insert into app_private.wb_price_snapshots values($1,$2,$3,$4)',['droprise','2026-12-02','2026-12-02T10:00:00Z',JSON.stringify({items:[{nmID:10,sizes:[{discountedPrice:4500},{discountedPrice:4600}]}]})]);
   result=await loadWbCalculatorContext(db,'droprise','001',options);assert.equal(result.price.value,null);assert.equal(calls.length,3);
