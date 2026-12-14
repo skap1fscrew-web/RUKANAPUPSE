@@ -7531,15 +7531,55 @@ function ContentBoard({ products = [], batches = [], statuses = [], onToggle, on
 // ---- Отчёты: итоги по выполненным задачам и подзадачам за день / неделю / месяц ----
 function DaySummary({ project, myId, jobs = [], opTypes = [], opDone = {}, people = [], products = [], batches = [], onClose }) {
   const reportCloud = useMemo(() => createProjectCloud(project), [project]);
-  const [notes, setNotes] = useState({});
-  const [noteState, setNoteState] = useState({});
-  const [notesReady, setNotesReady] = useState(false);
-  useEffect(() => { let active = true; reportCloud.fetchReportNotes().then((value) => { if (active) { setNotes(value); setNotesReady(true); } }).catch(() => { if (active) setNoteState({ load: "Не удалось загрузить заметки. Откройте отчёт повторно." }); }); return () => { active = false; }; }, [reportCloud]);
-  const saveNote = async (key) => {
-    setNoteState((v) => ({ ...v, [key]: "Сохраняется…" }));
-    try { const { error } = await reportCloud.upsertSetting(key, notes[key] || ""); if (error) throw error; setNoteState((v) => ({ ...v, [key]: "Сохранено" })); }
-    catch { setNoteState((v) => ({ ...v, [key]: "Не сохранено — нажмите сохранить ещё раз" })); }
+  const [notes, setNotes] = useState(null);
+  const [loadError, setLoadError] = useState(false);
+  const [editor, setEditor] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+  const [showEmpty, setShowEmpty] = useState(true);
+  const [expanded, setExpanded] = useState(() => new Set(myId ? [String(myId)] : []));
+  const [calendar, setCalendar] = useState(false);
+  const [manualCopy, setManualCopy] = useState("");
+  const closeRef = useRef(null);
+  useEffect(() => {
+    let active = true;
+    reportCloud.fetchReportNotes().then(value => {
+      if (active) setNotes(value);
+    }).catch(() => { if (active) setLoadError(true); });
+    return () => { active = false; };
+  }, [reportCloud]);
+  useEffect(() => {
+    const previous = document.activeElement;
+    closeRef.current?.focus();
+    return () => previous?.focus();
+  }, []);
+  const noteKey = date => "report-note:" + myId + ":" + date;
+  const leaveEditor = () => {
+    if (saving) return false;
+    if (editor && editor.text !== (notes[noteKey(editor.date)] || "") && !window.confirm("Закрыть заметку без сохранения?")) return false;
+    setEditor(null);
+    setSaveError(false);
+    return true;
   };
+  const editNote = date => {
+    if (myId == null || !notes || !date || !inR(date) || !leaveEditor()) return;
+    setEditor({ date, text: notes[noteKey(date)] || "" });
+  };
+  const saveNote = async () => {
+    if (!editor || saving || myId == null) return;
+    const key = noteKey(editor.date);
+    const value = editor.text.trim();
+    setSaving(true);
+    setSaveError(false);
+    try {
+      const { error } = await reportCloud.upsertSetting(key, value);
+      if (error) throw error;
+      setNotes(old => ({ ...old, [key]: value }));
+      setEditor(null);
+    } catch { setSaveError(true); }
+    finally { setSaving(false); }
+  };
+  const close = () => { if (leaveEditor()) onClose(); };
   const [mode, setMode] = useState("day"); // day | week | month
   const [anchor, setAnchor] = useState(() => new Date());
   const [copied, setCopied] = useState(null);
@@ -7555,7 +7595,6 @@ function DaySummary({ project, myId, jobs = [], opTypes = [], opDone = {}, peopl
   const inR = (iso) => iso >= fromS && iso <= toS;
   const step = (dir) => setAnchor((a) => mode === "day" ? new Date(a.getFullYear(), a.getMonth(), a.getDate() + dir) : mode === "week" ? new Date(a.getFullYear(), a.getMonth(), a.getDate() + 7 * dir) : new Date(a.getFullYear(), a.getMonth() + dir, 1));
   const fmtR = (d) => d.getDate() + " " + MONTHS_GEN[d.getMonth()];
-  const todayS = isoYMD(new Date());
   const title = mode === "day"
     ? fmtR(range[0]) + ", " + WD_LABEL[range[0].getDay()].toLowerCase()
     : mode === "week" ? fmtR(range[0]) + " — " + fmtR(range[1]) : MONTHS_FULL[range[0].getMonth()] + " " + range[0].getFullYear();
@@ -7564,8 +7603,8 @@ function DaySummary({ project, myId, jobs = [], opTypes = [], opDone = {}, peopl
 
   // собираем записи по исполнителям
   const per = {}; // pid -> { sections: {type: items[]}, tasks, subs }
-  const slot = (pid) => (per[pid] = per[pid] || { sections: { purchase: [], project: [], op: [], product: [] }, tasks: 0, subs: 0 });
-  let onTime = 0, late = 0, totalTasks = 0, totalSubs = 0;
+  const slot = (pid) => (per[pid] = per[pid] || { sections: { purchase: [], project: [], op: [], product: [] }, tasks: 0, subs: 0, late: 0, notes: [] });
+  let late = 0, totalTasks = 0, totalSubs = 0;
   (jobs || []).forEach((j) => {
     if (!j || j.deletedAt) return;
     const log = Array.isArray(j.log) ? j.log : [];
@@ -7583,9 +7622,9 @@ function DaySummary({ project, myId, jobs = [], opTypes = [], opDone = {}, peopl
     const doneS = doneEv ? isoYMD(new Date(doneEv.ts)) : null;
     const lateDays = doneS && j.date && doneS > j.date ? Math.round((new Date(doneS) - new Date(j.date)) / 86400000) : 0;
     const item = { kind: "job", id: j.id, title: t === "product" ? stripProdSuffix(j.title, prod && prod.name) : (j.title || "—"), ctx, ts: doneEv ? doneEv.ts : subs[0].ts, done: !!doneEv, lateDays, subs: subs.map((e) => e.text.trim()) };
-    const ids = jobAssignees(j); const owners = ids.length ? ids : ["__none"];
-    owners.forEach((pid) => { const s = slot(pid); s.sections[t].push(item); if (doneEv) s.tasks += 1; s.subs += subs.length; });
-    if (doneEv) { totalTasks += 1; if (lateDays > 0) late += 1; else onTime += 1; }
+    const ids = jobAssignees(j); const owners = new Set(ids.length ? ids : ["__none"]);
+    owners.forEach((pid) => { const s = slot(pid); s.sections[t].push(item); if (doneEv) s.tasks += 1; if (lateDays > 0) s.late += 1; s.subs += subs.length; });
+    if (doneEv) { totalTasks += 1; if (lateDays > 0) late += 1; }
     totalSubs += subs.length;
   });
   (opTypes || []).forEach((op) => {
@@ -7594,9 +7633,19 @@ function DaySummary({ project, myId, jobs = [], opTypes = [], opDone = {}, peopl
     const pid = op.assignee || "__none";
     const s = slot(pid);
     days.forEach((d) => s.sections.op.push({ kind: "op", id: op.id + d, title: op.name || "—", ctx: "", ts: d, done: true, lateDays: 0, subs: [], day: d }));
-    s.tasks += days.length; totalTasks += days.length; onTime += days.length;
+    s.tasks += days.length; totalTasks += days.length;
   });
   (people || []).forEach((p) => slot(p.id));
+  for (const [key, value] of Object.entries(notes || {})) {
+    const date = key.slice(-10);
+    if (!key.startsWith("report-note:") || !inR(date) || !String(value || "").trim()) continue;
+    const pid = key.slice("report-note:".length, -11);
+    if (Object.hasOwn(per, pid)) per[pid].notes.push([date, value]);
+  }
+  for (const person of Object.values(per)) {
+    person.notes.sort(([a], [b]) => a.localeCompare(b));
+    for (const items of Object.values(person.sections)) items.sort((a, b) => a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0);
+  }
   const persons = Object.keys(per).sort((a, b) => per[b].tasks - per[a].tasks);
   const SEC = [["project", "Проектные"], ["op", "Операционные"], ["product", "Товары"]];
   const nameOf = (pid) => pid === "__none" ? "Без исполнителя" : profileLabel(personById[pid]);
@@ -7604,85 +7653,172 @@ function DaySummary({ project, myId, jobs = [], opTypes = [], opDone = {}, peopl
   const textFor = (pid) => {
     const s = per[pid]; const out = [];
     out.push(nameOf(pid) + " — " + title + ", закрыто " + s.tasks + " " + plural(s.tasks, "задача", "задачи", "задач") + (s.subs ? " (" + s.subs + " " + plural(s.subs, "подзадача", "подзадачи", "подзадач") + ")" : ""));
+    out.push("В срок " + (s.tasks - s.late) + " · С опозданием " + s.late);
     SEC.forEach(([k, lab]) => {
       const arr = s.sections[k]; if (!arr.length) return;
       out.push(""); out.push(lab);
       arr.forEach((it) => {
         const subsTxt = it.subs.length ? " (подзадачи: " + it.subs.join(", ") + ")" : "";
-        out.push((it.done ? "✓ " : "• ") + it.title + (it.ctx ? " — " + it.ctx : "") + (it.lateDays ? " (+" + it.lateDays + " дн)" : "") + subsTxt);
+        out.push((it.done ? "✓ " : "• ") + (when(it) ? when(it) + " · " : "") + it.title + (it.ctx ? " — " + it.ctx : "") + (it.lateDays ? " (+" + it.lateDays + " дн)" : "") + subsTxt);
       });
     });
-    Object.entries(notes).filter(([key, value]) => key.startsWith("report-note:" + pid + ":") && inR(key.slice(-10)) && String(value).trim()).sort(([a], [b]) => a.localeCompare(b)).forEach(([key, value]) => out.push("", "Что ещё сделано · " + dm(key.slice(-10)), value));
+    s.notes.forEach(([date, value]) => out.push("", "Что ещё сделано · " + dm(date), value));
     return out.join("\n");
   };
-  const copy = async (key, text) => { try { await navigator.clipboard.writeText(text); setCopied(key); setTimeout(() => setCopied((c) => (c === key ? null : c)), 1600); } catch {} };
-  const ModeBtn = ({ k, label }) => <button onClick={() => setMode(k)} className={"h-[30px] rounded-lg border-[0.5px] px-2.5 text-xs font-bold transition " + (mode === k ? "border-neutral-900 bg-neutral-900 text-white" : "border-[#CBCFD8] bg-white text-[#636877] hover:bg-[#F6F7F9]")}>{label}</button>;
+  const copy = async (key, text) => {
+    setManualCopy("");
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(key);
+      setTimeout(() => setCopied(c => c === key ? null : c), 1600);
+    } catch { setManualCopy(text); }
+  };
+  const visible = persons.filter(pid => showEmpty || per[pid].tasks || per[pid].subs || per[pid].notes.length);
+  const allOpen = visible.every(pid => expanded.has(pid));
+  const togglePerson = pid => {
+    const next = new Set(expanded);
+    if (next.has(pid)) {
+      if (pid === String(myId) && !leaveEditor()) return;
+      next.delete(pid);
+    } else next.add(pid);
+    setExpanded(next);
+  };
+  const changePeriod = change => {
+    if (!leaveEditor()) return;
+    setCalendar(false);
+    setManualCopy("");
+    setCopied(null);
+    change();
+  };
+  const keyDown = e => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      if (calendar) setCalendar(false);
+      else if (manualCopy) setManualCopy("");
+      else if (editor) leaveEditor();
+      else close();
+    }
+    if (e.key === "Tab") {
+      const controls = [...e.currentTarget.querySelectorAll("button:not(:disabled), textarea:not(:disabled), input:not(:disabled)")];
+      const first = controls[0], last = controls.at(-1);
+      if (e.shiftKey && e.target === first) { e.preventDefault(); last.focus(); }
+      if (!e.shiftKey && e.target === last) { e.preventDefault(); first.focus(); }
+    }
+  };
   return (
-    <div className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-black/35 p-3 sm:p-8" onClick={onClose}>
-      <div className="w-full max-w-5xl overflow-hidden rounded-2xl border-[0.5px] border-[#CBCFD8] bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex flex-wrap items-center gap-2.5 border-b border-[#CBCFD8] px-5 py-3.5">
-          <h2 className="text-base font-semibold text-[#1E2023]">ОТЧЁТЫ</h2>
-          <div className="ml-2 flex items-center gap-1">
-            <button onClick={() => step(-1)} className="flex h-[30px] w-[30px] items-center justify-center rounded-lg border border-[#CBCFD8] text-[#636877] hover:bg-[#F6F7F9]"><ChevronRight size={15} style={{ transform: "rotate(180deg)" }} /></button>
-            <span className="flex h-[30px] items-center gap-2 rounded-lg border border-[#CBCFD8] px-3 text-[13px] font-bold capitalize text-neutral-800">{title}{mode === "day" && fromS === todayS && <span className="text-[11px] font-semibold normal-case text-[#636877]">сегодня</span>}</span>
-            <button onClick={() => step(1)} className="flex h-[30px] w-[30px] items-center justify-center rounded-lg border border-[#CBCFD8] text-[#636877] hover:bg-[#F6F7F9]"><ChevronRight size={15} /></button>
+    <div className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-black/35 p-2 sm:p-8" onClick={close}>
+      <div className="team-report" role="dialog" aria-modal="true" aria-label="Отчёты" onKeyDown={keyDown}
+        onClick={e => { e.stopPropagation(); if (!e.target.closest(".report-picker")) setCalendar(false); }}>
+        <div className="report-bar">
+          <h2 className="text-sm font-bold text-[#1E2023]">ОТЧЁТЫ</h2>
+          <div className="report-switch" role="group" aria-label="Период">
+            {[["day", "День"], ["week", "Неделя"], ["month", "Месяц"]].map(([key, label]) =>
+              <button key={key} aria-pressed={mode === key} onClick={() => changePeriod(() => setMode(key))}>{label}</button>)}
           </div>
-          <ModeBtn k="day" label="День" /><ModeBtn k="week" label="Неделя" /><ModeBtn k="month" label="Месяц" />
-          <span className="flex-1" />
-          {persons.length > 0 && <button onClick={() => copy("all", persons.map(textFor).join("\n\n"))} className="inline-flex h-[30px] items-center gap-1.5 rounded-lg border border-[#CBCFD8] px-2.5 text-xs font-bold text-[#636877] hover:bg-[#F6F7F9]"><Copy size={13} />{copied === "all" ? "Скопировано" : "Копировать всё"}</button>}
-          <button onClick={onClose} className="flex h-[30px] w-[30px] items-center justify-center rounded-lg text-[#636877] hover:bg-neutral-100 hover:text-neutral-700" title="Закрыть"><X size={18} /></button>
-        </div>
-        <div className="flex flex-wrap gap-x-6 gap-y-2 border-b border-[#CBCFD8] bg-[#F6F7F9] px-5 py-3">
-          {[[totalTasks, plural(totalTasks, "задача закрыта", "задачи закрыто", "задач закрыто"), ""], [totalSubs, plural(totalSubs, "подзадача", "подзадачи", "подзадач"), ""], [onTime, "в срок", "text-emerald-600"], [late, "с опозданием", late ? "text-red-600" : ""], [persons.length, plural(persons.length, "исполнитель", "исполнителя", "исполнителей"), ""]].map(([n, l, c], i) => (
-            <div key={i} className="flex flex-col"><b className={"text-xl font-extrabold leading-tight tracking-tight " + (c || "text-neutral-900")}>{n}</b><span className="text-[11px] text-[#636877]">{l}</span></div>
-          ))}
-        </div>
-        {persons.length === 0 ? (
-          <div className="px-5 py-14 text-center text-sm text-[#636877]">За этот период закрытых задач нет</div>
-        ) : (
-          <div className="grid grid-cols-1 gap-3.5 p-4 sm:p-5 md:grid-cols-2">
-            {persons.map((pid) => { const s = per[pid]; return (
-              <div key={pid} className="overflow-hidden rounded-2xl border-[0.5px] border-[#CBCFD8]">
-                <div className="flex items-center gap-2.5 border-b border-[#CBCFD8] bg-[#F6F7F9] px-3.5 py-2.5">
-                  <PersonAvatar p={personById[pid]} size={32} />
-                  <div className="min-w-0 leading-tight"><div className="truncate text-sm font-extrabold text-neutral-900">{nameOf(pid)}</div><div className="mt-0.5 text-[11px] font-semibold text-[#636877]">{s.tasks} {plural(s.tasks, "задача", "задачи", "задач")}{s.subs ? " · " + s.subs + " " + plural(s.subs, "подзадача", "подзадачи", "подзадач") : ""}</div></div>
-                  <div className="ml-auto text-right leading-none"><b className="text-[22px] font-extrabold tracking-tight">{s.tasks}</b><div className="mt-0.5 text-[10px] font-semibold text-[#636877]">закрыто</div></div>
-                  <button onClick={() => copy(pid, textFor(pid))} title="Копировать отчёт" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#CBCFD8] text-[#636877] hover:bg-[#F6F7F9]">{copied === pid ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}</button>
-                </div>
-                <div className="pb-2">
-                  {SEC.map(([k, lab]) => { const arr = s.sections[k]; if (!arr.length) return null; return (
-                    <div key={k}>
-                      <div className="px-3.5 pb-0.5 pt-2.5 text-[10px] font-extrabold uppercase tracking-wider text-[#636877]">{lab}</div>
-                      {arr.sort((a, b) => (a.ts < b.ts ? -1 : 1)).map((it) => (
-                        <div key={it.id + (it.day || "")} className="px-3.5 py-1">
-                          <div className="flex items-start gap-2.5">
-                            <span className={"mt-[1px] flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] " + (it.done ? "bg-green-500" : "border border-neutral-300")}>{it.done && <Check size={11} strokeWidth={3.4} className="text-white" />}</span>
-                            <div className="min-w-0 flex-1 text-[13px] font-semibold leading-snug text-neutral-800">
-                              {it.title}
-                              {(it.ctx || it.lateDays > 0) && <div className="text-[11px] font-medium text-[#636877]">{it.ctx}{it.lateDays > 0 && <span className="ml-1.5 rounded-md bg-red-50 px-1.5 py-px text-[10px] font-extrabold text-red-600">+{it.lateDays} дн</span>}</div>}
-                            </div>
-                            <span className="shrink-0 text-[11px] font-semibold text-[#636877]">{when(it)}</span>
-                          </div>
-                          {it.subs.length > 0 && <div className="mt-0.5 pl-[26px]">{it.subs.map((t, i) => <div key={i} className="flex items-center gap-1.5 py-px text-xs text-[#636877]"><span className="flex h-3 w-3 shrink-0 items-center justify-center rounded-[4px] bg-green-100"><Check size={8} strokeWidth={4} className="text-green-600" /></span>{t}</div>)}</div>}
-                        </div>
-                      ))}
-                    </div>
-                  ); })}
-                </div>
-                {pid !== "__none" && <div className="border-t border-[#CBCFD8] p-3.5">
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><label htmlFor={"report-note-" + pid} className="text-sm font-semibold text-[#1E2023]">Что ещё сделано</label><input aria-label="Дата заметки" type="date" value={isoYMD(anchor)} onChange={(e) => { if (e.target.value) setAnchor(new Date(e.target.value + "T12:00:00")); }} className="rounded-lg border-[0.5px] border-[#CBCFD8] px-2 py-1 text-xs text-[#636877]" /></div>
-                  <textarea id={"report-note-" + pid} rows={3} disabled={!notesReady || pid !== myId} value={notes["report-note:" + pid + ":" + isoYMD(anchor)] || ""} onChange={(e) => { const key = "report-note:" + pid + ":" + isoYMD(anchor); setNotes((n) => ({ ...n, [key]: e.target.value })); setNoteState((n) => ({ ...n, [key]: "Есть несохранённые изменения" })); }} placeholder={pid === myId ? "Напишите о работе, которая не отражена в задачах…" : "Сотрудник пока не добавил заметку"} className="w-full resize-y rounded-xl border-[0.5px] border-[#CBCFD8] bg-[#F6F7F9] p-3 text-sm text-[#1E2023] disabled:opacity-80" />
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2"><span aria-live="polite" className="text-xs text-[#636877]">{noteState["report-note:" + pid + ":" + isoYMD(anchor)] || noteState.load || "Заметка за " + dm(isoYMD(anchor))}</span>{pid === myId && <button disabled={!notesReady} onClick={() => saveNote("report-note:" + pid + ":" + isoYMD(anchor))} className="rounded-lg bg-[#EDF0F4] px-3 py-1.5 text-xs font-semibold text-[#636877]">Сохранить</button>}</div>
-                  {mode !== "day" && Object.entries(notes).filter(([key, value]) => key.startsWith("report-note:" + pid + ":") && inR(key.slice(-10)) && key.slice(-10) !== isoYMD(anchor) && String(value).trim()).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => <div key={key} className="mt-3 whitespace-pre-wrap break-words text-sm"><span className="text-xs text-[#636877]">{dm(key.slice(-10))}</span><div>{value}</div></div>)}
-                </div>}
-              </div>
-            ); })}
+          <div className="report-picker">
+            <button aria-label="Предыдущий период" onClick={() => changePeriod(() => step(-1))}><ChevronLeft size={15} /></button>
+            <button aria-expanded={calendar} onClick={() => setCalendar(!calendar)}><CalendarIcon size={15} />{title}</button>
+            <button aria-label="Следующий период" onClick={() => changePeriod(() => step(1))}><ChevronRight size={15} /></button>
+            {calendar && <div className="absolute left-0 top-full z-10 mt-1 grid w-44 gap-1 rounded-xl border border-neutral-200 bg-white p-2 shadow-lg">
+              <input autoFocus aria-label="Дата отчёта" type="date" value={isoYMD(anchor)} onChange={e => {
+                const value = e.target.value;
+                if (value) changePeriod(() => setAnchor(new Date(value + "T12:00:00")));
+              }} />
+              <button onClick={() => changePeriod(() => setAnchor(new Date()))}>Сегодня</button>
+            </div>}
           </div>
-        )}
-        <div className="border-t border-[#CBCFD8] bg-[#F6F7F9] px-5 py-3 text-[11px] text-[#636877]">Считаются задачи и подзадачи, отмеченные выполненными в выбранный период. Задачи, закрытые до появления журнала событий, в отчёт не попадают.</div>
+          <div className="report-actions">
+            <button aria-label="Копировать всё" title="Копировать всё" disabled={!persons.length || !notes} onClick={() => copy("all", persons.map(textFor).join("\n\n"))}>
+              {copied === "all" ? <Check size={15} className="text-emerald-700" /> : <Copy size={15} />}
+              <span>{copied === "all" ? "Скопировано" : "Копировать всё"}</span>
+            </button>
+            <button ref={closeRef} aria-label="Закрыть отчёты" onClick={close}><X size={17} /></button>
+          </div>
+        </div>
+        {manualCopy && <div className="mb-3 grid gap-2">
+          <textarea aria-label="Текст отчёта для копирования" autoFocus readOnly onFocus={e => e.target.select()} value={manualCopy} rows={5} />
+          <button onClick={() => setManualCopy("")}>Закрыть текст для копирования</button>
+        </div>}
+        {!notes && <div className="mb-3 text-xs" role="status">{loadError ? "Не удалось загрузить заметки. Откройте отчёт повторно." : "Загрузка заметок…"}</div>}
+        <div className="report-grid report-labels">
+          <span>Сотрудник</span>
+          {[["Закрыто", "Закр."], ["Подзадачи", "Подз."], ["В срок", "В срок"], ["С опозданием", "Позже"]].map(([label, short]) =>
+            <span key={label} title={label}><span className="report-long">{label}</span><span className="report-short">{short}</span></span>)}
+        </div>
+        <div className="report-grid report-total" title="Задача с несколькими исполнителями учитывается в итоге команды один раз">
+          <span className="flex items-center gap-2"><Users size={16} />Команда <span className="rounded-md bg-white px-1.5 text-[11px] text-[#636879]">{people.length}</span></span>
+          <ReportNumbers tasks={totalTasks} subs={totalSubs} late={late} />
+        </div>
+        {!visible.length && <div className="py-6 text-center text-[#636879]">За этот период нет закрытых задач, подзадач или заметок</div>}
+        {visible.map(pid => {
+          const s = per[pid], open = expanded.has(pid);
+          const mine = myId != null && pid === String(myId);
+          const canEdit = mine && !!notes;
+          return <section className="report-person" key={pid}>
+            <div className="report-grid report-summary">
+              <button className="report-who" onClick={() => togglePerson(pid)} aria-expanded={open} aria-label={nameOf(pid)}>
+                {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                <span className="report-avatar"><PersonAvatar p={personById[pid]} size={28} /></span>
+                <span className="truncate" title={nameOf(pid)}>{nameOf(pid)}</span>
+              </button>
+              <ReportNumbers tasks={s.tasks} subs={s.subs} late={s.late} />
+              <button className="report-copy" title="Копировать отчёт" aria-label={"Копировать отчёт · " + nameOf(pid)} disabled={!notes} onClick={() => copy(pid, textFor(pid))}>
+                {copied === pid ? <Check size={15} className="text-emerald-700" /> : <Copy size={15} />}
+              </button>
+            </div>
+            {open && <div className="report-detail">
+              {!s.tasks && !s.subs && !s.notes.length && <p className="text-xs text-[#636879]">За этот период нет закрытых задач или подзадач.</p>}
+              {SEC.map(([k, label]) => s.sections[k].length > 0 && <div key={k}>
+                <h3>{label}</h3>
+                {s.sections[k].map(it => <div key={it.id} className="flex items-start gap-2 py-1.5">
+                  {it.done ? (it.lateDays ? <Clock size={15} className="mt-0.5 text-red-600" /> : <CheckCircle2 size={15} className="mt-0.5 text-emerald-700" />) : <Square size={15} className="mt-0.5 text-neutral-400" />}
+                  <div className="min-w-0 flex-1">
+                    {it.title}
+                    {it.lateDays > 0 && <span className="ml-1.5 text-xs text-red-600">+{it.lateDays} дн.</span>}
+                    {it.ctx && <div className="text-xs text-[#636879]">{it.ctx}</div>}
+                    {it.subs.map((t, i) => <div key={i} className="mt-1 flex items-start gap-1.5 text-xs text-[#636879]"><Check size={13} className="text-emerald-700" />{t}</div>)}
+                  </div>
+                  <time className="text-xs text-[#636879]">{when(it)}</time>
+                </div>)}
+              </div>)}
+              {s.notes.some(([date]) => !mine || date !== editor?.date) && <h3>Что ещё сделано</h3>}
+              {s.notes.map(([date, value]) => mine && editor?.date === date ? null : <div key={date} className="flex items-start gap-2 py-1">
+                {mode !== "day" && <span className="text-xs text-[#636879]">{dm(date)}</span>}
+                <span className="whitespace-pre-wrap">{value}</span>
+                {canEdit && <button aria-label={"Изменить заметку за " + dm(date)} onClick={() => editNote(date)}><Pencil size={14} /></button>}
+              </div>)}
+              {canEdit && (editor ? <div className="mt-2 grid gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="report-note" className="font-semibold">Что ещё сделано</label>
+                  <input aria-label="Дата заметки" disabled={saving} type="date" min={fromS} max={toS} value={editor.date} onChange={e => editNote(e.target.value)} />
+                </div>
+                <textarea autoFocus id="report-note" rows={3} disabled={saving} value={editor.text} onChange={e => setEditor({ ...editor, text: e.target.value })} placeholder="Напишите о работе вне задач…" />
+                <div className="flex flex-wrap items-center gap-2">
+                  {saveError && <span role="alert" className="text-xs text-red-600">Не удалось сохранить. Попробуйте ещё раз.</span>}
+                  <button disabled={saving} className="ml-auto" onClick={() => { setEditor(null); setSaveError(false); }}>Отмена</button>
+                  <button className="report-save" disabled={saving || (!editor.text.trim() && !notes[noteKey(editor.date)])} onClick={saveNote}>{saving ? "Сохраняется…" : "Сохранить"}</button>
+                </div>
+              </div> : (mode !== "day" || !s.notes.length) && <button className="mt-1" onClick={() => editNote(isoYMD(anchor))}><Plus size={14} />Добавить заметку</button>)}
+            </div>}
+          </section>;
+        })}
+        <div className="report-footer">
+          {visible.length > 0 && <button onClick={() => {
+            if (allOpen && !leaveEditor()) return;
+            setExpanded(new Set(allOpen ? [] : visible));
+          }}>{allOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}{allOpen ? "Свернуть все" : "Раскрыть все"}</button>}
+          <button className="ml-auto" onClick={() => { if (leaveEditor()) setShowEmpty(!showEmpty); }}>
+            {showEmpty ? <EyeOff size={15} /> : <Eye size={15} />}{showEmpty ? "Скрыть пустые" : "Показать всех"}
+          </button>
+        </div>
       </div>
     </div>
   );
+}
+
+function ReportNumbers({ tasks, subs, late }) {
+  return [tasks, subs, tasks - late, late].map((n, i) =>
+    <span key={i} className={!n ? "font-medium text-[#848C9D]" : i === 2 ? "text-emerald-700" : i === 3 ? "text-red-600" : ""}>{n}</span>);
 }
 
 function TaskToolbarButton({ icon: Icon, label, title = label, active, onClick, expanded }) {
