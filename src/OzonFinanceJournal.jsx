@@ -1,5 +1,6 @@
 import React, {useEffect,useId,useMemo,useRef,useState} from "react";
-import {X,ChevronRight,Image as ImageIcon,Wallet,TrendingUp,Percent,ShoppingBag,Truck,TriangleAlert,Layers,Package,Store,ListChecks,Filter} from "lucide-react";
+import {X,ChevronRight,Image as ImageIcon,Wallet,TrendingUp,Percent,ShoppingBag,Megaphone,PieChart,Truck,TriangleAlert,Layers,Package,Store,ListChecks,Filter} from "lucide-react";
+import {advertisingMetrics,categoryOf} from "./lib/ozonJournalAds";
 import {journalWarnings} from "./lib/ozonJournalWarnings";
 import {historyDay} from "./lib/historyPolicy";
 import OzonOrderStats,{useOrderHistory} from "./OzonOrderStats";
@@ -25,11 +26,6 @@ const categories = [
   ["other","Компенсации и прочее"],
   ["internal",internalTitle],
 ];
-const categoryByKind = {
-  sale:"sales",refund:"sales",realization:"sales",buyout:"buyouts",buyoutReturn:"buyouts",commission:"fees",
-  acquiring:"fees",logistics:"logistics",advertising:"ads",account:"services",
-};
-const categoryOf = row => row.category??categoryByKind[row.kind]??"other";
 const filterKey = (category,title=null) => JSON.stringify([category,title]);
 const costTitle = "Себестоимость", taxTitle = "Налог";
 const rubles = new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB",maximumFractionDigits:2});
@@ -74,8 +70,10 @@ function recentPeriod() {
 }
 
 const dashboards = [
-  ["profit","Чистая прибыль"],["roi","ROI"],["margin","Маржинальность"],
-  ["realization","Реализация"],["logistics","Средняя логистика"],["penalties","Штрафы"],
+  ["profit","Чистая прибыль"],["realization","Реализация"],
+  ["roi","ROI"],["margin","Маржинальность"],
+  ["adSpend","Расходы на рекламу"],["adRatio","ДРР от реализации"],
+  ["logistics","Средняя логистика"],["penalties","Штрафы"],
 ];
 
 const dashboardOptions=[...dashboards,["statistics","Статистика заказов"]];
@@ -85,6 +83,8 @@ const tileStyles = {
   roi: [TrendingUp,"bg-[#FEEEF0] text-[#AA354C]"],
   margin: [Percent,"bg-[#FDEFF4] text-[#AA354C]"],
   realization: [ShoppingBag,"bg-[#E8F1FC] text-[#3263AE]"],
+  adSpend: [Megaphone,"bg-[#FFF2E4] text-[#AD5618]"],
+  adRatio: [PieChart,"bg-[#FFF2E4] text-[#AD5618]"],
   logistics: [Truck,"bg-[#F1EDFC] text-[#714BB1]"],
   penalties: [TriangleAlert,"bg-[#FFF1E4] text-[#A65015]"],
 };
@@ -218,7 +218,7 @@ const rowForms={one:"строка",few:"строки",many:"строк"};
 const plural=new Intl.PluralRules("ru-RU");
 const rowCount=count=>count+" "+(rowForms[plural.select(count)]??"строк");
 
-function Efficiency({metric,scope,visible}) {
+function Efficiency({metric,scope,visible,ads,split}) {
   if(!visible.length)return null;
   const stats={
     profit:{value:tileMoney(metric.profitCents,true),amount:metric.profitCents,
@@ -231,14 +231,20 @@ function Efficiency({metric,scope,visible}) {
     realization:{value:tileMoney(metric.realizationCents),
       quantity:metric.realizationUnits==null?"—":metric.realizationUnits.toLocaleString("ru-RU"),
       tip:"Продажи и выкупы маркетплейсом по цене продавца за вычетом возвратов",caption:"За вычетом возвратов"},
+    adSpend:{value:money(ads.expenseCents),
+      tip:"Расходы по статье «Реклама и продвижение» с учётом корректировок Ozon"},
+    adRatio:{value:ads.ratio==null?"—":ads.ratio.toLocaleString("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2})+" %",
+      tip:ads.ratio==null?"Для расчёта нужны данные о рекламе и положительная реализация":
+        "Расходы на рекламу и продвижение / реализация за тот же период × 100 %"},
     logistics:{value:tileMoney(metric.averageLogisticsCents),
       tip:"Расходы на логистику за период / количество проданных единиц за вычетом возвратов",caption:"На чистую продажу"},
     penalties:{value:tileMoney(metric.penaltyCents,true),amount:metric.penaltyCents,tip:"Штрафы с учётом корректировок Ozon"},
   };
-  const columns=visible.length===1?"grid-cols-1":visible.length===2||visible.length===4?"grid-cols-2":"grid-cols-2 sm:grid-cols-3";
-  return <section className="space-y-1.5 px-3 pt-1 sm:px-4"
+  const columns=visible.length===1?"grid-cols-1":split||visible.length<=2?"grid-cols-2":
+    visible.length%3===0?"grid-cols-2 md:grid-cols-3":"grid-cols-2 md:grid-cols-4";
+  return <section className="mb-3 min-w-0"
     aria-label={"Эффективность "+scope+" за период"}>
-    <dl className={`grid gap-2 sm:gap-[9px] ${columns}`}>
+    <dl className={`grid auto-rows-fr gap-2 ${columns}`}>
       {visible.map(([id,label])=><DashboardTile key={id} id={id} label={label} stat={stats[id]}/>)}
     </dl>
   </section>;
@@ -380,7 +386,7 @@ function OperationBreakdown({rows,byCode,showScope}) {
 }
 
 function Disclosure({title,amount,group=false,summary=false,amountHint,children}) {
-  const [open,setOpen]=useState(false);
+  const [open,setOpen]=useState(summary);
   return <div className={summary?"border-t border-[#E1E4EA]":group?"rounded-lg":"border-t border-[#E1E4EA]"}>
     <button type="button" onClick={()=>setOpen(value=>!value)} aria-expanded={open}
       className={`${button} flex w-full items-center gap-2 text-left ${summary?"py-2.5 font-semibold hover:bg-[#F4F5F7]":group?"bg-[#F4F5F7] font-semibold hover:bg-[#EDF0F4]":"pl-5 hover:bg-[#F4F5F7]"}`}>
@@ -411,10 +417,10 @@ function Journal({rows,cost,tax,scope,byCode,filtered}) {
       })}
     </Disclosure>}
     {showInternal&&<Disclosure summary title="Внутренний учёт" amount={cost?.amount==null&&!tax?null:(cost?.amount??0)+(tax?.amount??0)}>
-        {cost&&<Disclosure title={costTitle} amount={cost.amount} amountHint="Сумма, учтённая в ЧП">
+        {cost&&<Disclosure group title={costTitle} amount={cost.amount} amountHint="Сумма, учтённая в ЧП">
           <CostBreakdown parts={cost.parts} byCode={byCode}/>
         </Disclosure>}
-        {tax&&<Disclosure title={taxTitle} amount={tax.amount} amountHint="Налог, учтённый в ЧП">
+        {tax&&<Disclosure group title={taxTitle} amount={tax.amount} amountHint="Налог, учтённый в ЧП">
           <DailyBreakdown rows={tax.parts} amountOf={operationAmount}
             renderEntries={rows=><OperationBreakdown rows={rows} byCode={byCode} showScope/>}/>
         </Disclosure>}
@@ -461,6 +467,8 @@ export default function OzonFinanceJournal({ozData,project,accountId,products,us
   const history=response?.report&&String(response.report.accountId)===String(accountId)?response.report:null;
   const product=scope==="item"&&code?(report?.products.find(row=>row.code===code)??{code,name:code}):null;
   const metric=product?(product.metrics??emptyMetric):scope==="item"?report?.metrics.items:report?.metrics.all;
+  const ads=useMemo(()=>advertisingMetrics(report,metric?.realizationCents,scope==="item",product?.code),
+    [report,metric,scope,product?.code]);
   const byCode=useMemo(()=>{
     const byCode=new Map((report?.products??[]).map(row=>[row.code,row]));
     for(const row of products) {
@@ -553,19 +561,22 @@ export default function OzonFinanceJournal({ozData,project,accountId,products,us
     {current?.error&&<div className="p-4" role="alert">Не удалось загрузить начисления.
       <button type="button" className={`${button} ml-1 text-[#275D9C]`} onClick={()=>setRetry(n=>n+1)}>Повторить</button></div>}
     {current&&!current.error&&!report&&<p className="p-4 text-[#626879]">Начисления для этого кабинета пока недоступны</p>}
-    {report&&<>
-      <Efficiency visible={dashboards.filter(([id])=>isVisible(id))} metric={metric} scope={product?`товара ${product.code}`:scope==="item"?"всех товаров":"кабинета"}/>
-      <div className={`grid items-start gap-3 px-3 py-2.5 sm:px-4 ${scope==="item"?"lg:grid-cols-[220px_minmax(0,1fr)]":""}`}>
-        {scope==="item"&&<ProductPicker products={choices}
-          byCode={byCode} query={query} onQuery={setQuery} selected={product?.code??""} onSelect={setCode}/>}
-        <div className="min-w-0">
-          {product&&<h3 className="break-words font-semibold">{product.code}{selectedName&&" · "+selectedName}</h3>}
+    {report&&<div className={`grid items-start gap-3 px-3 pb-4 pt-1 sm:px-4 ${scope==="item"?"lg:grid-cols-[220px_minmax(0,1fr)]":""}`}>
+      {scope==="item"&&<ProductPicker products={choices}
+        byCode={byCode} query={query} onQuery={setQuery} selected={product?.code??""} onSelect={setCode}/>}
+      <div className="min-w-0">
+        {product&&<h3 className="mb-2 break-words font-semibold">{product.code}{selectedName&&" · "+selectedName}</h3>}
+        <div className={showStats?"grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,1.04fr)_minmax(0,1fr)]":"min-w-0"}>
+          <div className="min-w-0">
+            <Efficiency visible={dashboards.filter(([id])=>isVisible(id))} metric={metric} ads={ads} split={showStats}
+              scope={product?`товара ${product.code}`:scope==="item"?"всех товаров":"кабинета"}/>
+            <Journal key={`${responseKey}:${scope}:${code}:${type}`} rows={rows} cost={cost} tax={tax} scope={scope}
+              byCode={byCode} filtered={!!type}/>
+          </div>
           {showStats&&<OzonOrderStats ozData={ozData} key={responseKey+":"+scope+":"+code} report={report} history={orderHistory}
             code={product?.code} itemsOnly={scope==="item"} byCode={byCode}/>}
-          <Journal key={`${responseKey}:${scope}:${code}:${type}`} rows={rows} cost={cost} tax={tax} scope={scope}
-            byCode={byCode} filtered={!!type}/>
         </div>
       </div>
-    </>}
+    </div>}
   </div>;
 }

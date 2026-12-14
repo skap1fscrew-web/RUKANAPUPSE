@@ -78,7 +78,10 @@ function DailyChart({days,money}) {
   const spacing=span/Math.max(1,days.length-1);
   const x=i=>11+(days.length===1?span/2:spacing*i);
   const y=value=>158-140*value/(step*3);
-  const labels=Math.min(days.length,Math.max(2,Math.floor(span/24)+1));
+  const stride=Math.max(1,Math.ceil(24/spacing));
+  const labels=[];
+  for(let i=0;i<days.length-stride;i+=stride)labels.push(i);
+  labels.push(days.length-1);
   const point=days[active];
   function inspect(event) {
     const rect=event.currentTarget.getBoundingClientRect();
@@ -95,8 +98,7 @@ function DailyChart({days,money}) {
         <line x1="0" x2={width} y1={y(i*step)} y2={y(i*step)} stroke="#DCE2ED" strokeDasharray={i?"2 5":undefined}/>
         {i>0&&<text x={width-1} y={y(i*step)-5} textAnchor="end" fill="#626879">{axis(i*step)}</text>}
       </g>)}
-      {Array.from({length:labels},(_,i)=>{
-        const index=Math.round(i*(days.length-1)/Math.max(1,labels-1));
+      {labels.map(index=>{
         const day=days[index].day;
         const weekend=({0:"вс",6:"сб"})[new Date(day).getUTCDay()];
         return <g key={day} textAnchor="middle" fill="#626879">
@@ -146,7 +148,7 @@ export default function OzonOrderStats({ozData,report,history,byCode,code,itemsO
   const {days,top,other,orders}=stats;
   const loading=!history.days&&!history.error;
   const coverage=stat=>stat.count>0&&stat.count<days.length?" ("+stat.count+" из "+days.length+" дн.)":"";
-  return <section aria-label="Статистика заказов" className="grid min-w-0 gap-4 py-2 text-xs tabular-nums md:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+  return <section aria-label="Статистика заказов" className="grid min-w-0 gap-4 border-t border-[#E1E4EA] pt-4 text-xs tabular-nums md:border-l md:border-t-0 md:pl-4 md:pt-0">
     <div className="min-w-0">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">Заказы и выкупы</h3>
@@ -165,19 +167,19 @@ export default function OzonOrderStats({ozData,report,history,byCode,code,itemsO
           (orders.count||stats.sales.count)?"Нет данных о цене до СПП. Переключитесь на штуки.":"Нет данных по дням"}</p>}
       <p className={caption}>Заказы без отмен · Выкупы покупателей по дате начисления Ozon, без вычета возвратов</p>
     </div>
-    <div className="min-w-0 border-t border-[#E1E4EA] pt-3 md:border-l md:border-t-0 md:pl-4 md:pt-0">
+    <div className="min-w-0 border-t border-[#E1E4EA] pt-3">
       <h3 className={title}>Заказанные товары<span className={caption}>{!code&&"Топ-7 · "}шт.</span></h3>
       {loading?<p role="status" className="mt-3">Загружаем заказы…</p>:history.error?
         <p className="mt-3">Не удалось загрузить заказы. <button type="button" className="text-[#275D9C]" onClick={history.retry}>Повторить</button></p>:
         !top.length?<p className="mt-3 text-[#626879]">{!orders.count?"Нет данных о заказах за период":"Нет заказов"+coverage(orders)}</p>:<>
-        <ol className="mt-2.5 space-y-2.5 text-[11px] font-semibold">
+        <ol className="mt-2.5 space-y-3 text-xs font-semibold">
           {top.map(({code,units:n})=>{
             const name=byCode.get(code)?.name;
             const label=name&&name!==code?code+" · "+name:code;
             return <li key={code}>
               <div className="flex justify-between gap-2"><span className="truncate" title={label}>{label}</span><b>{n.toLocaleString("ru-RU")}</b></div>
               <div className="mt-1 h-1.5 rounded-full bg-[#F4F5F7]">
-                <div className="h-full rounded-full bg-[#2F61B4]" style={{width:100*n/top[0].units+"%"}}/>
+                <div className="h-full rounded-full bg-[#166BD3]" style={{width:100*n/top[0].units+"%"}}/>
               </div>
             </li>;
           })}
