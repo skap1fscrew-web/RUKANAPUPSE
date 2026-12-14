@@ -1,5 +1,5 @@
 import React, {useEffect,useId,useMemo,useRef,useState} from "react";
-import {X,ChevronRight,Wallet,TrendingUp,Percent,ShoppingBag,Megaphone,PieChart,Truck,TriangleAlert,Layers,Store,ListChecks,Filter} from "lucide-react";
+import {X,ChevronRight,Wallet,TrendingUp,Percent,ShoppingBag,Megaphone,PieChart,Truck,TriangleAlert,Layers,Store,ListChecks} from "lucide-react";
 import {advertisingMetrics,categoryOf} from "./lib/ozonJournalAds";
 import {journalWarnings} from "./lib/ozonJournalWarnings";
 import {historyDay} from "./lib/historyPolicy";
@@ -17,7 +17,6 @@ const kinds = {
   logistics:"Логистика",advertising:"Реклама",acquiring:"Эквайринг",compensation:"Компенсации",
   account:"Услуги кабинета",other:"Прочие операции",cost:"Себестоимость",
 };
-const internalTitle = "Себестоимость и налоги";
 const categories = [
   ["sales","Продажи и возвраты"],
   ["buyouts","Выкупы маркетплейсом"],
@@ -26,9 +25,7 @@ const categories = [
   ["ads","Реклама и продвижение"],
   ["services","Услуги кабинета"],
   ["other","Компенсации и прочее"],
-  ["internal",internalTitle],
 ];
-const filterKey = (category,title=null) => JSON.stringify([category,title]);
 const costTitle = "Себестоимость", taxTitle = "Налог";
 const rubles = new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB",maximumFractionDigits:2});
 const tenths = new Intl.NumberFormat("ru-RU",{maximumFractionDigits:1,minimumFractionDigits:1});
@@ -374,12 +371,12 @@ function Disclosure({title,amount,group=false,summary=false,amountHint,children}
   </div>;
 }
 
-function Journal({rows,cost,tax,scope,byCode,filtered}) {
+function Journal({rows,cost,tax,scope,byCode}) {
   const groups=useMemo(()=>groupOperations(rows),[rows]);
   const subtotal=rows.reduce((sum,row)=>sum+row.cents,0);
   const showInternal=!!(cost||tax);
   return <section className="min-w-0 mt-1" aria-label="Журнал начислений">
-    {rows.length>0&&<Disclosure summary title={scope==="all"&&!filtered?"Начисления Ozon":"Начисления Ozon по выборке"} amount={subtotal}>
+    {rows.length>0&&<Disclosure summary title={scope==="all"?"Начисления Ozon":"Начисления Ozon по выборке"} amount={subtotal}>
       {categories.map(([id,label])=>{
         const articles=groups.get(id);
         if(!articles?.length)return null;
@@ -420,11 +417,8 @@ export default function OzonFinanceJournal({ozData,project,accountId,products,us
   const [period,setPeriod]=useState(recentPeriod);
   const [scope,setScope]=useState("all");
   const [selected,setSelected]=useState([]);
-  const [type,setType]=useState("");
   const [retry,setRetry]=useState(0);
   const [response,setResponse]=useState(null);
-  const [selectedCategory,selectedArticle]=type?JSON.parse(type):[];
-  const operationLabel=selectedArticle || categories.find(([id])=>id===selectedCategory)?.[1] || "Все операции";
   const params=new URLSearchParams({project,...period}).toString();
   const showStats=isVisible("statistics")&&scope==="all";
   const orderHistory=useOrderHistory(scope==="all"?params:null);
@@ -473,32 +467,19 @@ export default function OzonFinanceJournal({ozData,project,accountId,products,us
       return {code,name:displayName(row?.name,code),image:row?.image};
     });
   },[rawReport,scope,orderHistory.days,accountId,selected,byCode]);
-  const rows=useMemo(()=>(report?.rows??[]).filter(row=>(scope==="all"||scope===row.scope)&&
-      (!selectedCategory||categoryOf(row)===selectedCategory)&&(!selectedArticle||row.title===selectedArticle)),
-    [report,scope,selectedCategory,selectedArticle]);
-  const options=useMemo(()=>{
-    const articles=new Map();
-    for(const row of report?.rows??[]) {
-      const category=categoryOf(row);
-      if(!articles.has(category))articles.set(category,new Set());
-      articles.get(category).add(row.title);
-    }
-    articles.set("internal",new Set([costTitle,taxTitle]));
-    if(selectedCategory&&selectedArticle) {
-      if(!articles.has(selectedCategory))articles.set(selectedCategory,new Set());
-      articles.get(selectedCategory).add(selectedArticle);
-    }
-    return articles;
-  },[report,selectedCategory,selectedArticle]);
+  const rows=useMemo(()=>{
+    const operations=report?.rows??[];
+    return scope==="all"?operations:operations.filter(row=>scope===row.scope);
+  },[report,scope]);
   const {cost,tax}=useMemo(()=>{
-    if(!report||!metric||scope!=="all"||selectedCategory&&selectedCategory!=="internal")return {};
-    const costs=selectedArticle===taxTitle?[]:report.costParts;
-    const taxes=selectedArticle===costTitle?[]:(report.taxParts??[]);
+    if(!report||!metric||scope!=="all")return {};
+    const costs=report.costParts;
+    const taxes=report.taxParts??[];
     return {
       cost:costs.length?{parts:costs,amount:costs.some(row=>row.included)?-metric.costCents:null}:null,
       tax:taxes.length?{parts:taxes,amount:taxes.reduce((sum,row)=>sum+row.cents,0)}:null,
     };
-  },[report,metric,scope,selectedCategory,selectedArticle]);
+  },[report,metric,scope]);
   return <div className="rounded-2xl bg-white text-sm text-[#1E2024]">
     <header className="relative flex flex-wrap items-center gap-x-6 gap-y-2 px-3 py-3 sm:px-4 lg:flex-nowrap lg:py-3.5">
       <div className="flex items-center gap-3 whitespace-nowrap">
@@ -520,18 +501,6 @@ export default function OzonFinanceJournal({ozData,project,accountId,products,us
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
         {report&&<JournalWarnings key={`${scope}:${selectionKey}`} report={report} metric={metric} itemsOnly={codes.size>0}/>}
-        <label data-active={!!type} className="task-action-icon relative rounded-[9px] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[#477AB1]">
-          <Filter size={16} aria-hidden="true"/>
-          {type&&<span aria-hidden="true" className="pointer-events-none absolute -right-0.5 -top-0.5 inline-flex h-[14px] min-w-[14px] items-center justify-center rounded-full bg-neutral-900 px-1 text-[9px] font-bold text-white">1</span>}
-          <select aria-label="Тип операции" title={operationLabel} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" value={type} onChange={event=>setType(event.target.value)}>
-            <option value="">Все операции</option>
-            {categories.map(([id,label])=><optgroup key={id} label={label}>
-              <option value={filterKey(id)}>{label} · все статьи</option>
-              {[...options.get(id)??[]].sort((a,b)=>a.localeCompare(b,"ru")).map(title=>
-                <option key={title} value={filterKey(id,title)}>{title}</option>)}
-            </optgroup>)}
-          </select>
-        </label>
         <DashboardMenu toolbar options={dashboardOptions} isVisible={isVisible} onToggle={toggleDashboard}
           hint="Для сводки проекта в этом браузере"/>
       </div>
@@ -545,8 +514,8 @@ export default function OzonFinanceJournal({ozData,project,accountId,products,us
         <div className="min-w-0">
           <Efficiency visible={dashboards.filter(([id])=>isVisible(id))} metric={metric} ads={ads} split={showStats}
             scope={codes.size===1?`товара ${selected[0]}`:codes.size?"выбранных товаров":"кабинета"}/>
-          <Journal key={`${responseKey}:${scope}:${selectionKey}:${type}`} rows={rows} cost={cost} tax={tax} scope={codes.size?"item":scope}
-            byCode={byCode} filtered={!!type}/>
+          <Journal key={`${responseKey}:${scope}:${selectionKey}`} rows={rows} cost={cost} tax={tax} scope={codes.size?"item":scope}
+            byCode={byCode}/>
         </div>
         {showStats&&<OzonOrderStats ozData={ozData} key={responseKey+":"+selectionKey} report={rawReport} history={orderHistory}
           codes={codes} byCode={byCode}/>}

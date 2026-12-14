@@ -5,7 +5,6 @@ const categoryByKind = {
 export const categoryOf = row => row.category??categoryByKind[row.kind]??"other";
 
 // Как и реализация, обе плитки относятся к выбранному периоду и товару.
-// Фильтр статей сужает только детализацию журнала.
 export function advertisingMetrics(report,realizationCents,itemsOnly=false,code="") {
   const unknown={expenseCents:null,ratio:null};
   if(!report)return unknown;
