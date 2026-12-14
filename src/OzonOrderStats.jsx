@@ -1,5 +1,6 @@
 import React,{useEffect,useMemo,useRef,useState} from "react";
-import {ozonOrderStats} from "./lib/ozonOrderStats";
+import OzonOrderedProducts from "./OzonOrderedProducts";
+import {ozonOrderStats,ORDER_PREVIEW_LIMIT} from "./lib/ozonOrderStats";
 
 const series=[
   {key:"orders",label:"Заказано",color:"#166bd3",background:"#ecf3fc"},
@@ -145,7 +146,7 @@ function SummaryCard({seriesItem,stat,money,length,loading}) {
 export default function OzonOrderStats({ozData,report,history,byCode,codes}) {
   const [money,setMoney]=useState(true);
   const stats=useMemo(()=>ozonOrderStats(report,history.days,{codes,ozData}),[ozData,report,history.days,codes]);
-  const {days,top,other,orders}=stats;
+  const {days,top,remaining,other,orders}=stats;
   const loading=!history.days&&!history.error;
   const coverage=stat=>stat.count>0&&stat.count<days.length?" ("+stat.count+" из "+days.length+" дн.)":"";
   return <section aria-label="Статистика заказов" className="grid min-w-0 gap-4 border-t border-[#E1E4EA] pt-4 text-xs tabular-nums md:border-l md:border-t-0 md:pl-4 md:pt-0">
@@ -168,24 +169,11 @@ export default function OzonOrderStats({ozData,report,history,byCode,codes}) {
       <p className={caption}>Заказы без отмен · Выкупы покупателей по дате начисления Ozon, без вычета возвратов</p>
     </div>
     <div className="min-w-0 border-t border-[#E1E4EA] pt-3">
-      <h3 className={title}>Заказанные товары<span className={caption}>{codes.size!==1&&"Топ-7 · "}шт.</span></h3>
+      <h3 className={title}>Заказанные товары<span className={caption}>{codes.size!==1&&"Топ-"+ORDER_PREVIEW_LIMIT+" · "}шт.</span></h3>
       {loading?<p role="status" className="mt-3">Загружаем заказы…</p>:history.error?
         <p className="mt-3">Не удалось загрузить заказы. <button type="button" className="text-[#275D9C]" onClick={history.retry}>Повторить</button></p>:
-        !top.length?<p className="mt-3 text-[#626879]">{!orders.count?"Нет данных о заказах за период":"Нет заказов"+coverage(orders)}</p>:<>
-        <ol className="mt-2.5 space-y-3 text-xs font-semibold">
-          {top.map(({code,units:n})=>{
-            const name=byCode.get(code)?.name;
-            const label=name&&name!==code?code+" · "+name:code;
-            return <li key={code}>
-              <div className="flex justify-between gap-2"><span className="truncate" title={label}>{label}</span><b>{n.toLocaleString("ru-RU")}</b></div>
-              <div className="mt-1 h-1.5 rounded-full bg-[#F4F5F7]">
-                <div className="h-full rounded-full bg-[#166BD3]" style={{width:100*n/top[0].units+"%"}}/>
-              </div>
-            </li>;
-          })}
-        </ol>
-        {other>0&&<div className="mt-3 flex justify-between font-semibold text-[#626879]">Остальные товары<b className="text-[#1E2024]">{units(other)}</b></div>}
-      </>}
+        !top.length?<p className="mt-3 text-[#626879]">{!orders.count?"Нет данных о заказах за период":"Нет заказов"+coverage(orders)}</p>:
+        <OzonOrderedProducts top={top} remaining={remaining} other={other} total={orders.units} byCode={byCode}/>}
     </div>
   </section>;
 }

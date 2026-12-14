@@ -1,3 +1,5 @@
+export const ORDER_PREVIEW_LIMIT=10;
+
 const valid = n => Number.isSafeInteger(n) && n >= 0;
 
 function orderLines(snapshot,day,accountId) {
@@ -65,6 +67,7 @@ export function ozonOrderStats(report,snapshots,{code="",codes,itemsOnly=false,o
   const days = [...daily.values()];
   const ranked = [...products].map(([code,units]) => ({code,units}))
     .sort((a,b) => b.units-a.units || a.code.localeCompare(b.code,"ru"));
+  const remaining=ranked.slice(ORDER_PREVIEW_LIMIT);
   return {days,orders:totals(days,"orders"),sales:totals(days,"sales"),
-    top:ranked.slice(0,7),other:ranked.slice(7).reduce((sum,item) => sum+item.units,0)};
+    top:ranked.slice(0,ORDER_PREVIEW_LIMIT),remaining,other:remaining.reduce((sum,item) => sum+item.units,0)};
 }

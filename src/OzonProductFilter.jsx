@@ -2,7 +2,7 @@ import React,{useEffect,useId,useLayoutEffect,useRef,useState} from "react";
 import {ChevronDown,Image as ImageIcon,Package,Search,X} from "lucide-react";
 
 export default function OzonProductFilter({products,selected,onApply,loading}) {
-  const root=useRef(null),trigger=useRef(null),panel=useRef(null);
+  const root=useRef(null),trigger=useRef(null),panel=useRef(null),search=useRef(null);
   const id=useId();
   const [draft,setDraft]=useState(null);
   const [query,setQuery]=useState("");
@@ -67,7 +67,7 @@ export default function OzonProductFilter({products,selected,onApply,loading}) {
       className="absolute left-0 top-full z-50 mt-1.5 flex w-[345px] max-w-[calc(100vw-16px)] flex-col rounded-[14px] border border-[#E1E5ED] bg-white p-[11px] text-xs text-[#1E2023] shadow-[0_8px_32px_rgba(29,38,57,0.14)]">
       <label className="flex h-9 shrink-0 items-center gap-2 rounded-[9px] bg-[#F5F6F8] px-2.5 text-[#626879] focus-within:ring-1 focus-within:ring-[#B8C6DA]">
         <Search size={15} aria-hidden="true"/>
-        <input autoFocus type="search" aria-label="Поиск товара" placeholder="Название или артикул"
+        <input ref={search} autoFocus type="search" aria-label="Поиск товара" placeholder="Название или артикул"
           className="min-w-0 flex-1 bg-transparent font-medium text-[#1E2023] outline-none" value={query}
           onChange={event=>setQuery(event.target.value)} onKeyDown={event=>{
             if(event.key==="Enter"&&!event.nativeEvent.isComposing&&matches.length===1&&!loading){
@@ -90,7 +90,7 @@ export default function OzonProductFilter({products,selected,onApply,loading}) {
       </div>
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-t border-[#E1E5ED] pt-2">
         <span className="text-[#626879]" aria-live="polite">{draft.size?"Выбрано "+draft.size:"Все товары"}</span>
-        <button type="button" className="ml-auto px-1.5 py-2 text-[#626879] hover:text-black disabled:opacity-50" disabled={!draft.size} onClick={()=>setDraft(new Set())}>Сбросить</button>
+        <button type="button" className="ml-auto px-1.5 py-2 text-[#626879] hover:text-black disabled:opacity-50" disabled={!draft.size} onClick={()=>{setDraft(new Set());search.current?.focus({preventScroll:true});}}>Сбросить</button>
         <button type="button" className="rounded-[9px] bg-[#1E2023] px-3 py-2 text-white hover:bg-black" onClick={()=>apply(draft)}>Применить</button>
       </div>
     </div>}

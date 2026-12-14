@@ -35,13 +35,29 @@ test("Пропуски, чужие кабинеты и некорректные 
   assert.equal(partial.sales.units,null);
 });
 
-test("Сумма топ-7 и остальных равна заказам за один день",()=>{
-  const items=Object.fromEntries(Array.from({length:10},(_,i)=>["0"+i,{units:i+1}]));
+test("Сумма топ-10 и остальных равна заказам за один день",()=>{
+  const items=Object.fromEntries(Array.from({length:13},(_,i)=>["0"+i,{units:i+1}]));
   const stats=ozonOrderStats({...report,to:from},{[from]:day(from,items)});
-  assert.equal(stats.top.length,7);
+  assert.equal(stats.top.length,10);
+  assert.deepEqual(stats.remaining,[{code:"02",units:3},{code:"01",units:2},{code:"00",units:1}]);
   assert.equal(stats.other,6);
   assert.equal(stats.top.reduce((n,x)=>n+x.units,stats.other),stats.orders.units);
-  assert.equal(stats.orders.units,55);
+  assert.equal(stats.orders.units,91);
+});
+
+test("После выбора товаров граница топ-10 и остаток пересчитываются по артикулу за весь период",()=>{
+  const items=Object.fromEntries(Array.from({length:14},(_,i)=>[String(i).padStart(3,"0"),{units:1}]));
+  const snapshots={[from]:day(from,items),[to]:day(to,{"013":{units:4},"010":{units:3}})};
+  const codes=new Set(Object.keys(items).slice(3));
+  const stats=ozonOrderStats(report,snapshots,{codes});
+  assert.deepEqual(stats.top.slice(0,2),[{code:"013",units:5},{code:"010",units:4}]);
+  assert.deepEqual(stats.remaining,[{code:"012",units:1}]);
+  assert.equal(stats.orders.units,18);
+  codes.delete("013");
+  const ten=ozonOrderStats(report,snapshots,{codes});
+  assert.equal(ten.top.length,10);
+  assert.deepEqual(ten.remaining,[]);
+  assert.equal(ten.other,0);
 });
 
 test("Суммы до СПП по дням и артикулу берутся за все единицы ровно один раз",()=>{
