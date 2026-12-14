@@ -43,7 +43,7 @@ export default function OperationsGantt({ operations, done = {}, today, onToggle
   const anchor = selected ?? new Date(today + "T00:00:00");
   const dates = operationPeriod(anchor, length);
   const move = offset => setSelected(operationPeriod(anchor, length, offset)[0]);
-  const { rows, keys, planned, completed, plannedToday, completedToday } = operationGrid(operations, done, dates, today);
+  const { rows, keys, planned, completed } = operationGrid(operations, done, dates);
   const columns = dates.map((date, i) => ({
     key: keys[i],
     label: shortDate.format(date),
@@ -55,22 +55,12 @@ export default function OperationsGantt({ operations, done = {}, today, onToggle
 
   return <section className="op-gantt" ref={ref} aria-label="Гант операционных задач">
     <div className="op-period">
-      <div className="flex items-center gap-2">
-        <div className="op-nav">
-          <button type="button" aria-label="Предыдущий период" onClick={() => move(-1)}><ChevronLeft size={16} /></button>
-          <span aria-live="polite">{title}</span>
-          <button type="button" aria-label="Следующий период" onClick={() => move(1)}><ChevronRight size={16} /></button>
-        </div>
-        <button type="button" onClick={() => setSelected(null)}>Сегодня</button>
+      <div className="op-nav">
+        <button type="button" aria-label="Предыдущий период" onClick={() => move(-1)}><ChevronLeft size={16} /></button>
+        <span aria-live="polite">{title}</span>
+        <button type="button" aria-label="Следующий период" onClick={() => move(1)}><ChevronRight size={16} /></button>
       </div>
-      <div className="op-progress" aria-live="polite">
-        <span>Сегодня выполнено <b>{completedToday} из {plannedToday}</b></span>
-        {plannedToday > 0 && <span aria-hidden="true" className="op-track">
-          {plannedToday <= 20
-            ? Array.from({ length: plannedToday }, (_, i) => <i key={i} data-filled={i < completedToday} />)
-            : <i data-filled="true" style={{ flex: "0 0 " + 100 * completedToday / plannedToday + "%" }} />}
-        </span>}
-      </div>
+      <button type="button" onClick={() => setSelected(null)}>Сегодня</button>
     </div>
     <table aria-label={"Операционные задачи · " + title}>
       <thead><tr>

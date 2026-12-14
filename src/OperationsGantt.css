@@ -9,7 +9,7 @@
   --op-muted: #636879;
   --ap-check-size: 15px;
 }
-.op-period, .op-legend, .op-progress, .op-nav, .op-period button, .op-legend span {
+.op-period, .op-legend, .op-nav, .op-period button, .op-legend span {
   display: flex;
   align-items: center;
 }
@@ -18,18 +18,12 @@
   gap: 10px 20px;
   color: var(--op-muted);
 }
-.op-period { justify-content: space-between; padding: 3px 0 12px; }
+.op-period { gap: 8px; padding: 3px 0 12px; }
 .op-period button, .op-nav { background: var(--op-header); border-radius: 9px; }
 .op-period button { height: 31px; padding: 0 10px; }
 .op-nav button { padding: 0 8px; }
 .op-period button:hover { color: #1e2023; background: #edf0f4; }
 .op-nav span { min-width: 109px; text-align: center; color: #1e2023; font-weight: 700; }
-.op-progress { gap: 10px; }
-.op-progress b { color: #1e2023; font-weight: 800; }
-.op-track { width: 96px; display: flex; gap: 2px; background: var(--op-line); border-radius: 2px; }
-.op-track:has(i + i) { background: transparent; }
-.op-track i { height: 6px; flex: 1; background: var(--op-line); border-radius: 2px; }
-.op-track i[data-filled=true] { background: #1e2023; }
 .op-gantt table {
   width: 100%;
   table-layout: fixed;
@@ -86,7 +80,6 @@
 }
 @container (max-width: 619px) {
   .op-gantt th:first-child { width: 39%; }
-  .op-progress { justify-content: space-between; width: 100%; }
   .op-legend { gap: 9px 12px; }
 }
 @media (pointer: coarse) {

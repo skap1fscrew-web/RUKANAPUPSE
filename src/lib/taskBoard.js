@@ -79,10 +79,9 @@ export function operationPeriod(anchor, length, offset = 0) {
     new Date(first.getFullYear(), first.getMonth(), first.getDate() + i));
 }
 
-export function operationGrid(operations, done, dates, today) {
+export function operationGrid(operations, done, dates) {
   const keys = dates.map(isoYMD);
-  const [y, m, d] = today.split("-").map(Number);
-  let planned = 0, completed = 0, plannedToday = 0, completedToday = 0;
+  let planned = 0, completed = 0;
   const rows = operations.map(op => {
     const months = new Map();
     const occurs = (year, month, day) => {
@@ -91,10 +90,6 @@ export function operationGrid(operations, done, dates, today) {
       return months.get(key).includes(day);
     };
     const marks = done[op.id] || {};
-    if (occurs(y, m - 1, d)) {
-      plannedToday++;
-      if (marks[today]) completedToday++;
-    }
     const cells = dates.map((date, i) => {
       if (!occurs(date.getFullYear(), date.getMonth(), date.getDate())) return null;
       planned++;
@@ -103,5 +98,5 @@ export function operationGrid(operations, done, dates, today) {
     });
     return { op, cells };
   });
-  return { rows, keys, planned, completed, plannedToday, completedToday };
+  return { rows, keys, planned, completed };
 }

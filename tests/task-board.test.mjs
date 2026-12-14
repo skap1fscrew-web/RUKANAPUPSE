@@ -75,10 +75,10 @@ test("Отметки и итоги учитывают только дни гра
     ({id:String(ordinal), recur:{mode:"monthly", ordinal, weekday:1}}))];
   const done = {weekly:{"2026-12-28":true,"2027-01-01":true}, 1:{"2027-01-04":true}};
   const dates = operationPeriod(new Date(2026,11,28), 14);
-  const grid = operationGrid(ops,done,dates,"2027-01-04");
+  const grid = operationGrid(ops, done, dates);
   assert.deepEqual(grid.rows.map(r => r.cells[0]), [true,null,false]);
   assert.deepEqual(grid.rows.map(r => r.cells[7]), [false,true,null]);
-  assert.deepEqual([grid.completed,grid.planned,grid.completedToday,grid.plannedToday],[2,4,1,2]);
-  const prev = operationGrid(ops,done,dates.slice(0,7),"2027-01-04");
-  assert.deepEqual([prev.completed,prev.planned,prev.completedToday,prev.plannedToday],[1,2,1,2]);
+  assert.deepEqual([grid.completed, grid.planned], [2, 4]);
+  const prev = operationGrid(ops, done, dates.slice(0, 7));
+  assert.deepEqual([prev.completed, prev.planned], [1, 2]);
 });
