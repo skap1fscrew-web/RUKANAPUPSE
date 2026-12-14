@@ -861,3 +861,70 @@ body { margin: 0; }
   .report-detail { padding-left: 10px; }
   .team-report .report-copy { padding: 0; }
 }
+
+/* Общий чекбокс AllPlugs. Тумблеры сохраняют собственный вид. */
+table { --ap-check-size: 15px; }
+:is(input[type="checkbox"]:not([role="switch"]), .ap-check) {
+  flex: none;
+  width: var(--ap-check-size, 17px);
+  height: var(--ap-check-size, 17px);
+  vertical-align: middle;
+  accent-color: #1e2023;
+}
+input[type="checkbox"]:not([role="switch"]):enabled { cursor: pointer; }
+input[type="checkbox"]:not([role="switch"]):focus-visible {
+  outline: 2px solid #4566b8;
+  outline-offset: 2px;
+}
+@media (forced-colors: none) {
+  :is(input[type="checkbox"]:not([role="switch"]), .ap-check) {
+    appearance: none;
+    display: inline-grid;
+    place-items: center;
+    border-radius: 4px;
+    background: white;
+    padding: 0;
+    border: 1.4px solid #a6adbc;
+  }
+  :is(input[type="checkbox"], .ap-check)[data-missed=true] {
+    border-color: #e59693;
+    background: #fdf5f5;
+  }
+  :is(input[type="checkbox"], .ap-check)[data-missed=true]::before {
+    content: "";
+    background: #d25b57;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+  }
+  :is(input[type="checkbox"]:not([role="switch"]):is(:checked, :indeterminate), .ap-check:is([data-checked=true], [data-mixed=true])) {
+    background: #1e2023;
+    border-color: #1e2023;
+  }
+  :is(input[type="checkbox"]:not([role="switch"]):checked, .ap-check[data-checked=true])::before {
+    content: "";
+    width: calc(var(--ap-check-size, 17px) * .3);
+    height: calc(var(--ap-check-size, 17px) * .55);
+    border: solid white;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-1px) rotate(45deg);
+  }
+  :is(input[type="checkbox"]:not([role="switch"]):indeterminate, .ap-check[data-mixed=true])::before {
+    content: "";
+    width: 60%;
+    height: 2px;
+    border-radius: 2px;
+    background: white;
+  }
+  input[type="checkbox"]:not([role="switch"]):disabled { opacity: .48; cursor: default; }
+  input[type="checkbox"]:not([role="switch"]):enabled:hover {
+    border-color: #1e2023;
+    box-shadow: 0 0 0 3px #1e202314;
+  }
+}
+@media (forced-colors: active) {
+  .ap-check { display: inline-grid; place-items: center; border: 1px solid CanvasText; }
+  .ap-check[data-checked=true]::before { content: "✓"; }
+  .ap-check[data-mixed=true]::before { content: "−"; }
+  .ap-check[data-missed=true]::before { content: "•"; }
+}

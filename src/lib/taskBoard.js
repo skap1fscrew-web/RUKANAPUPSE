@@ -44,3 +44,64 @@ export function focusProductGroups(jobs, productsById, search, stripSuffix) {
   }
   return [...groups].map(([title, list]) => ({ title, list }));
 }
+
+export const isoYMD = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+export const normRecur = (r) => ({
+  mode: r && r.mode === "monthly" ? "monthly" : "weekly",
+  weekdays: r && Array.isArray(r.weekdays) ? r.weekdays : [1, 2, 3, 4, 5],
+  ordinal: r && r.ordinal != null ? r.ordinal : 1,
+  weekday: r && r.weekday != null ? r.weekday : 1,
+});
+export function occurrenceDays(recur, y, m) {
+  const r = normRecur(recur);
+  const dim = new Date(y, m + 1, 0).getDate();
+  const out = [];
+  if (r.mode === "weekly") {
+    for (let d = 1; d <= dim; d++) if (r.weekdays.includes(new Date(y, m, d).getDay())) out.push(d);
+  } else {
+    const matches = [];
+    for (let d = 1; d <= dim; d++) if (new Date(y, m, d).getDay() === r.weekday) matches.push(d);
+    if (matches.length) {
+      if (r.ordinal === -1) out.push(matches[matches.length - 1]);
+      else if (matches[r.ordinal - 1]) out.push(matches[r.ordinal - 1]);
+    }
+  }
+  return out;
+}
+
+// Ноль означает календарный месяц. На узком экране листаем соседние отрезки без пропусков.
+export function operationPeriod(anchor, length, offset = 0) {
+  const y = anchor.getFullYear(), m = anchor.getMonth();
+  const first = length ? new Date(y, m, anchor.getDate() + offset * length) : new Date(y, m + offset, 1);
+  const count = length || new Date(y, m + offset + 1, 0).getDate();
+  return Array.from({ length: count }, (_, i) =>
+    new Date(first.getFullYear(), first.getMonth(), first.getDate() + i));
+}
+
+export function operationGrid(operations, done, dates, today) {
+  const keys = dates.map(isoYMD);
+  const [y, m, d] = today.split("-").map(Number);
+  let planned = 0, completed = 0, plannedToday = 0, completedToday = 0;
+  const rows = operations.map(op => {
+    const months = new Map();
+    const occurs = (year, month, day) => {
+      const key = year * 12 + month;
+      if (!months.has(key)) months.set(key, occurrenceDays(op.recur, year, month));
+      return months.get(key).includes(day);
+    };
+    const marks = done[op.id] || {};
+    if (occurs(y, m - 1, d)) {
+      plannedToday++;
+      if (marks[today]) completedToday++;
+    }
+    const cells = dates.map((date, i) => {
+      if (!occurs(date.getFullYear(), date.getMonth(), date.getDate())) return null;
+      planned++;
+      if (marks[keys[i]]) completed++;
+      return !!marks[keys[i]];
+    });
+    return { op, cells };
+  });
+  return { rows, keys, planned, completed, plannedToday, completedToday };
+}

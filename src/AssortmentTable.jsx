@@ -31,7 +31,8 @@ import ProductCardCalculator from "./ProductCardCalculator";
 import { calculatorDraftKey } from "./lib/useCalculatorDraft";
 import { createProjectCloud } from "./lib/cloud";
 import { applyStage, mkLog, stageOf, STAGES, STAGE_ORDER, uid, withJobHistory } from "./lib/jobState";
-import { filterOperations, focusDeadlines, focusProductGroups, ganttDayAt, kanbanCount } from "./lib/taskBoard";
+import OperationsGantt from "./OperationsGantt";
+import { isoYMD, normRecur, occurrenceDays, filterOperations, focusDeadlines, focusProductGroups, ganttDayAt, kanbanCount } from "./lib/taskBoard";
 import { stableJson } from "./lib/stableJson";
 import { usePurchaseBatches } from "./lib/usePurchaseBatches";
 import ProjectSwitch from "./ProjectSwitch";
@@ -2894,8 +2895,8 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
                             <div className="max-h-56 overflow-auto">
                               <div className="mb-1 px-1 text-[10px] font-bold uppercase tracking-wide text-neutral-400">Статусы</div>
                               {statuses.map((s) => { const on = statusFilter.includes(s.name); return (
-                                <button key={s.name} onClick={() => setStatusFilter((arr) => (on ? arr.filter((x) => x !== s.name) : [...arr, s.name]))} className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-sm normal-case hover:bg-neutral-50">
-                                  <span className="flex h-3.5 w-3.5 items-center justify-center rounded border" style={{ background: on ? "#1E2023" : "#fff", borderColor: on ? "#1E2023" : "#CBCFD8", color: "#fff" }}>{on && <Check size={9} strokeWidth={3} />}</span>
+                                <button aria-pressed={!!on} key={s.name} onClick={() => setStatusFilter((arr) => (on ? arr.filter((x) => x !== s.name) : [...arr, s.name]))} className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-sm normal-case hover:bg-neutral-50">
+                                  <span className="ap-check" data-checked={!!on} aria-hidden="true" />
                                   <span className="text-neutral-700">{s.name}</span>
                                 </button>
                               ); })}
@@ -4736,14 +4737,12 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
                   <td className="purchase-line-flag text-center"><label className="inline-flex min-h-7 cursor-pointer items-center gap-1.5">
                     <span className="purchase-flag relative grid place-items-center">
                       <input type="checkbox" aria-label={`Заказан ${productLabel}`} checked={!!it.ordered} onChange={(e) => setItem(it.id, "ordered", e.target.checked)} className="h-4 w-4 cursor-pointer" />
-                      <Check size={12} aria-hidden="true" className="purchase-flag-check pointer-events-none absolute" />
                     </span>
                     <span className="purchase-line-flag-label text-xs text-[#636877]">Заказан</span>
                   </label></td>
                   <td className="purchase-line-flag text-center"><label className="inline-flex min-h-7 cursor-pointer items-center gap-1.5">
                     <span className="purchase-flag relative grid place-items-center">
                       <input type="checkbox" aria-label={`Сертификат ${productLabel}`} checked={!!it.cert} onChange={(e) => setItem(it.id, "cert", e.target.checked)} className="h-4 w-4 cursor-pointer" />
-                      <Check size={12} aria-hidden="true" className="purchase-flag-check pointer-events-none absolute" />
                     </span>
                     <span className="purchase-line-flag-label text-xs text-[#636877]">Сертификат</span>
                   </label></td>
@@ -6108,8 +6107,8 @@ function RefDB({ embedded, title, typeId, fields, rows, setRows, types = [], act
     </div>
   );
   const Opt = ({ on, onClick, children }) => (
-    <button onClick={onClick} className={"flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-neutral-50 " + (on ? "font-semibold text-neutral-900" : "text-neutral-600")}>
-      <span className={"flex h-4 w-4 shrink-0 items-center justify-center rounded border " + (on ? "border-orange-500 bg-orange-500 text-white" : "border-neutral-300")}>{on && <Check size={11} strokeWidth={3.4} />}</span><span className="min-w-0 flex-1 truncate">{children}</span>
+    <button aria-pressed={!!on} onClick={onClick} className={"flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-neutral-50 " + (on ? "font-semibold text-neutral-900" : "text-neutral-600")}>
+      <span className="ap-check" data-checked={!!on} aria-hidden="true" /><span className="min-w-0 flex-1 truncate">{children}</span>
     </button>
   );
   const selOpt = (f, r) => (f.options || []).find((o) => o.value === r[f.id]) || (f.options || [])[0];
@@ -6229,7 +6228,7 @@ function RefDB({ embedded, title, typeId, fields, rows, setRows, types = [], act
                 <table className="text-sm" style={{ borderCollapse: "separate", borderSpacing: 0, minWidth: "100%" }}>
                   <thead>
                     <tr>
-                      <th className="sticky top-0 z-[5] w-8 border-b border-neutral-200 bg-white px-2 py-2"><input type="checkbox" checked={allSel} onChange={() => setSel(allSel ? [] : list.map((r) => r.id))} className="h-4 w-4 accent-orange-500" /></th>
+                      <th className="sticky top-0 z-[5] w-8 border-b border-neutral-200 bg-white px-2 py-2"><input type="checkbox" aria-label="Выбрать все строки" ref={el => { if (el) el.indeterminate = !allSel && list.some(r => sel.includes(r.id)); }} checked={allSel} onChange={() => setSel(allSel ? [] : list.map((r) => r.id))} className="h-4 w-4 accent-orange-500" /></th>
                       {vis.map((f) => (
                         <th key={f.id} onClick={() => f.type !== "image" && clickSort(f.id)} className={"sticky top-0 z-[5] border-b border-neutral-200 bg-white px-2 py-2 text-left text-[10px] font-extrabold uppercase tracking-wider " + (f.type !== "image" ? "cursor-pointer select-none hover:text-neutral-800 " : "") + (sort.id === f.id ? "text-neutral-900" : "text-neutral-400")} style={{ minWidth: colW(f) }}>{f.label}{sort.id === f.id ? (sort.dir === 1 ? " ↑" : " ↓") : ""}</th>
                       ))}
@@ -7258,8 +7257,8 @@ function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], 
                         </div>
                         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                           {CONTENT_ITEMS.map((it) => { const on = !!contentDone[it.id]; return (
-                            <button key={it.id} onClick={() => toggleContent(it.id)} className={"flex items-center gap-3 rounded-xl border px-3.5 py-3 text-left text-sm transition " + (on ? "border-emerald-200 bg-emerald-50/50 text-neutral-500" : "border-neutral-200 text-neutral-700 hover:border-emerald-200 hover:bg-emerald-50/40")}>
-                              <span className={"flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-2 " + (on ? "border-emerald-600 bg-emerald-600 text-white" : "border-neutral-300")}>{on && <Check size={13} strokeWidth={3} />}</span>
+                            <button aria-pressed={!!on} key={it.id} onClick={() => toggleContent(it.id)} className={"flex items-center gap-3 rounded-xl border px-3.5 py-3 text-left text-sm transition " + (on ? "border-emerald-200 bg-emerald-50/50 text-neutral-500" : "border-neutral-200 text-neutral-700 hover:border-emerald-200 hover:bg-emerald-50/40")}>
+                              <span className="ap-check" data-checked={!!on} aria-hidden="true" />
                               <span className={on ? "line-through" : ""}>{it.label}</span>
                             </button>
                           ); })}
@@ -7312,7 +7311,6 @@ function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], 
 const MONTHS_FULL = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
 const WD_SHORT = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 const pad2 = (n) => String(n).padStart(2, "0");
-const isoYMD = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 
 const parseISO = (s) => { const [y, m, d] = String(s).split("-").map(Number); return new Date(y, m - 1, d); };
 
@@ -7321,28 +7319,6 @@ const WD_ORDER = [1, 2, 3, 4, 5, 6, 0]; // Пн..Вс в терминах getDay
 const WD_LABEL = { 1: "Пн", 2: "Вт", 3: "Ср", 4: "Чт", 5: "Пт", 6: "Сб", 0: "Вс" };
 const WD_FULL = { 1: "понедельник", 2: "вторник", 3: "среда", 4: "четверг", 5: "пятница", 6: "суббота", 0: "воскресенье" };
 const ORD_LABEL = { 1: "Первый", 2: "Второй", 3: "Третий", 4: "Четвёртый", "-1": "Последний" };
-const normRecur = (r) => ({
-  mode: r && r.mode === "monthly" ? "monthly" : "weekly",
-  weekdays: r && Array.isArray(r.weekdays) ? r.weekdays : [1, 2, 3, 4, 5],
-  ordinal: r && r.ordinal != null ? r.ordinal : 1,
-  weekday: r && r.weekday != null ? r.weekday : 1,
-});
-function occurrenceDays(recur, y, m) {
-  const r = normRecur(recur);
-  const dim = new Date(y, m + 1, 0).getDate();
-  const out = [];
-  if (r.mode === "weekly") {
-    for (let d = 1; d <= dim; d++) if (r.weekdays.includes(new Date(y, m, d).getDay())) out.push(d);
-  } else {
-    const matches = [];
-    for (let d = 1; d <= dim; d++) if (new Date(y, m, d).getDay() === r.weekday) matches.push(d);
-    if (matches.length) {
-      if (r.ordinal === -1) out.push(matches[matches.length - 1]);
-      else if (matches[r.ordinal - 1]) out.push(matches[r.ordinal - 1]);
-    }
-  }
-  return out;
-}
 function describeRecur(recur) {
   const r = normRecur(recur);
   if (r.mode === "monthly") return `${ORD_LABEL[r.ordinal] || "Первый"} ${WD_FULL[r.weekday] || ""} месяца`.trim();
@@ -7459,8 +7435,8 @@ function ContentBoard({ products = [], batches = [], statuses = [], onToggle, on
     </div>
   );
   const Opt = ({ on, onClick, children, right }) => (
-    <button onClick={onClick} className={"flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-neutral-50 " + (on ? "font-semibold text-neutral-900" : "text-neutral-600")}>
-      <span className={"flex h-4 w-4 shrink-0 items-center justify-center rounded border " + (on ? "border-orange-500 bg-orange-500 text-white" : "border-neutral-300")}>{on && <Check size={11} strokeWidth={3.4} />}</span>
+    <button aria-pressed={!!on} onClick={onClick} className={"flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-neutral-50 " + (on ? "font-semibold text-neutral-900" : "text-neutral-600")}>
+      <span className="ap-check" data-checked={!!on} aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate">{children}</span>{right != null && <span className="text-[11px] text-neutral-400">{right}</span>}
     </button>
   );
@@ -7510,7 +7486,7 @@ function ContentBoard({ products = [], batches = [], statuses = [], onToggle, on
                 </td>
                 {CONTENT_ITEMS.map((it) => (
                   <td key={it.id} className="px-1 py-2 text-center">
-                    <button onClick={() => onToggle && onToggle(p.id, it.id)} title={it.label} className={"inline-flex h-5 w-5 items-center justify-center rounded-[7px] border-[1.5px] transition " + (d[it.id] ? "border-green-500 bg-green-500 text-white" : "border-neutral-300 bg-white text-transparent hover:border-green-400")}><Check size={12} strokeWidth={3.4} /></button>
+                    <input type="checkbox" checked={!!d[it.id]} onChange={() => onToggle?.(p.id, it.id)} title={it.label} aria-label={it.label} />
                   </td>
                 ))}
                 <td className="py-2 pl-1 pr-4"><div className="flex min-w-[120px] items-center gap-2"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-neutral-100"><div className="h-full rounded-full" style={{ width: pc + "%", background: colOf(pc) }} /></div><b className="w-9 text-right text-xs font-extrabold" style={{ color: colOf(pc) === "#d4d4d8" ? "#a3a3a3" : colOf(pc) }}>{pc}%</b></div></td>
@@ -8013,7 +7989,9 @@ function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, tas
           : view === "kanban" ? <KanbanBoard jobs={fJobs} groupBy={groupBy} sortBy={kanbanSort} wide={kanbanWide} selectedPriorities={fltPrio} selectedStages={fltStatus} tags={taskTags} taskLabels={taskLabels} people={people} products={products} onOpen={onOpen} onAddJob={addForType} onUpdateJob={onUpdateJob} />
           : view === "prod" ? <ProductTasksView jobs={fJobs} products={products} onOpen={onOpen} />
           : view === "today" ? <OpTodayView searching={searchingOps} opTypes={opTypesF} opDone={opDone} onToggleDone={onToggleDone} people={people} now={now} onEditOp={onEditOp} />
-          : <GanttBoard searchingOps={searchingOps} onPrevM={prevM} onNextM={nextM} jobs={fJobs} products={products} batches={batches} people={people} opTypes={opTypesF} opDone={opDone} onToggleDone={onToggleDone} onEditOp={onEditOp} ym={ym} todayStr={todayStr} labelColor={labelColor} onAddJob={onAddJob} onOpen={onOpen} onUpdateJob={onUpdateJob} onlyType={fltType} secDone={secDone} toggleSecDone={toggleSecDone} />}
+          : fltType === "op" ? <OperationsGantt operations={opTypesF} searching={searchingOps} done={opDone}
+              today={todayStr} onToggle={onToggleDone} onEdit={onEditOp} />
+          : <GanttBoard onPrevM={prevM} onNextM={nextM} jobs={fJobs} products={products} batches={batches} people={people} ym={ym} todayStr={todayStr} labelColor={labelColor} onAddJob={onAddJob} onOpen={onOpen} onUpdateJob={onUpdateJob} onlyType={fltType} secDone={secDone} toggleSecDone={toggleSecDone} />}
       </div>
     </div>
   );
@@ -8335,7 +8313,7 @@ function FocusView({ hidden, setHidden, jobs = [], opTypes = [], opDone = {}, on
         {!myOpsToday.length && <p>На сегодня операционных нет</p>}
         {myOpsToday.sort((a, b) => Number(opIsDone(a)) - Number(opIsDone(b))).map(op =>
           <div className="focus-row" key={op.id}>
-            <input type="checkbox" className="h-4 w-4 shrink-0 cursor-pointer accent-emerald-700" checked={opIsDone(op)} aria-label={op.name} onChange={() => onToggleDone(op.id, todayStr)} />
+            <input type="checkbox" checked={opIsDone(op)} aria-label={op.name} onChange={() => onToggleDone(op.id, todayStr)} />
             <button className={"min-w-0 flex-1 text-left " + (opIsDone(op) ? "text-neutral-400 line-through" : "")} onClick={() => onEditOp?.(op)}>{op.name}</button>
             {op.ai && <AiMarker />}
           </div>)}
@@ -8458,12 +8436,7 @@ function OpTodayView({ searching, opTypes = [], opDone = {}, onToggleDone, peopl
             const done = isDone(op);
             return (
               <div key={op.id} className="flex items-center gap-3 border-b border-neutral-100 px-4 py-2.5 last:border-b-0 hover:bg-neutral-50">
-                <button
-                  onClick={() => onToggleDone(op.id, todayStr)}
-                  title={done ? "Выполнено — снять отметку" : "Отметить выполнено"}
-                  className="flex shrink-0 items-center justify-center transition hover:scale-110"
-                  style={{ width: 22, height: 22, borderRadius: 7, background: done ? "#16a34a" : "#fff7f0", border: done ? "2px solid #16a34a" : "2px solid #f6b98a", color: "#fff" }}
-                >{done && <Check size={13} strokeWidth={3} />}</button>
+                <input type="checkbox" checked={done} aria-label={op.name} onChange={() => onToggleDone(op.id, todayStr)} />
                 <button onClick={() => onEditOp && onEditOp(op)} className="flex min-w-0 flex-1 items-center gap-2 text-left" title="Настроить график">
                   <span className={"block truncate text-[13.5px] font-medium " + (done ? "text-neutral-400 line-through" : "text-neutral-800")}>{op.name}</span>{op.ai && <AiMarker />}
                 </button>
@@ -8779,7 +8752,7 @@ function JobsListView({ jobs, tags, taskLabels, people = [], products, onOpen, o
           {sorted.length === 0 && <tr><td colSpan={7} className="px-3 py-8 text-center text-sm text-neutral-400">Задач нет</td></tr>}
           {sorted.map((j) => { const lb = label(j.labelId); const prod = prodById[j.productId]; const jtags = (Array.isArray(j.tags) ? j.tags : []).map((id) => tagById[id]).filter(Boolean); const done = stageOf(j) === "done"; return (
             <tr key={j.id} className="border-t border-neutral-100 hover:bg-neutral-50/60">
-              <td className="px-2 py-2 text-center"><button onClick={() => onUpdateJob(applyStage(j, done ? "wait" : "done"))} className="flex h-4 w-4 items-center justify-center rounded border" style={{ background: done ? "#16a34a" : "#fff", borderColor: done ? "#16a34a" : "#d4d4d4", color: "#fff" }}>{done && <Check size={10} strokeWidth={3} />}</button></td>
+              <td className="px-2 py-2 text-center"><input type="checkbox" checked={done} aria-label={j.title || "Выполнено"} onChange={() => onUpdateJob(applyStage(j, done ? "wait" : "done"))} /></td>
               <td className="px-3 py-2"><button onClick={() => onOpen(j)} className={"text-left font-medium hover:text-orange-700 " + (done ? "text-neutral-400 line-through" : "text-neutral-800")}>{(markIcon(j.mark) ? markIcon(j.mark) + " " : "") + (stripProdSuffix(j.title, prod && prod.name) || "Без названия")}</button></td>
               <td className="px-3 py-2"><StageIcon j={j} size={16} /></td>
               <td className="px-3 py-2"><PrioChip p={j.priority} /></td>
@@ -8840,7 +8813,7 @@ function CalendarGrid({ jobs, products, ym, todayStr, labelColor, onAddOnDay, on
   );
 }
 
-function GanttBoard({ searchingOps, onPrevM, onNextM, jobs, products, batches = [], people = [], opTypes, opDone, onToggleDone, onEditOp, ym, todayStr, labelColor, onAddJob, onOpen, onUpdateJob, onlyType = null, secDone = {}, toggleSecDone = () => {} }) {
+function GanttBoard({ onPrevM, onNextM, jobs, products, batches = [], people = [], ym, todayStr, labelColor, onAddJob, onOpen, onUpdateJob, onlyType = null, secDone = {}, toggleSecDone = () => {} }) {
   const productOnly = onlyType === "product";
   const personById = Object.fromEntries((people || []).map((p) => [p.id, p]));
   const LW = 320;      // ширина колонки с подписями
@@ -9076,57 +9049,13 @@ function GanttBoard({ searchingOps, onPrevM, onNextM, jobs, products, batches = 
     );
   };
 
-  // строка операционной задачи — чек-боксы по графику регулярности
-  const OpRow = ({ op }) => {
-    const days = occurrenceDays(op.recur, ym.y, ym.m);
-    const doneMap = (opDone && opDone[op.id]) || {};
-    const daySet = new Set(days);
-    return (
-      <div className="flex border-t border-neutral-100">
-        <button
-          onClick={() => onEditOp(op)}
-          className="group flex shrink-0 items-center py-1 pl-2 pr-2 text-left hover:bg-neutral-50"
-          style={{ width: LW }}
-          title="Настроить график"
-        >
-          <span className="min-w-0 flex-1 truncate text-[12px] text-neutral-700 group-hover:text-neutral-900">{op.name}</span>{op.ai && <AiMarker />}
-        </button>
-        <div className="relative flex shrink-0 items-center" style={{ width: timelineW, height: TRACK_H + 6 }}>
-          {Array.from({ length: daysInMonth }, (_, i) => {
-            const d = i + 1;
-            if (!daySet.has(d)) return <div key={i} style={{ width: DW }} />;
-            const ds = isoYMD(new Date(ym.y, ym.m, d));
-            const done = !!doneMap[ds];
-            const overdue = !done && d < todayCol;
-            return (
-              <div key={i} className="flex items-center justify-center" style={{ width: DW }}>
-                <button
-                  onClick={() => onToggleDone(op.id, ds)}
-                  title={done ? "Выполнено — снять отметку" : "Отметить выполнено"}
-                  className="flex items-center justify-center transition hover:scale-110"
-                  style={{
-                    width: 18, height: 18, borderRadius: 5,
-                    background: done ? "#16a34a" : overdue ? "#fef2f2" : "#fff",
-                    border: done ? "2px solid #16a34a" : overdue ? "2px solid #fca5a5" : "2px solid #d4d4d4",
-                    color: "#fff",
-                  }}
-                >{done && <Check size={12} strokeWidth={3} />}</button>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    );
-  };
-
   const Section = ({ id, title, count, doneCount = 0, children }) => {
-    const isOp = id === "op"; // операционные: единственный раздел в своём виде — без заголовка и сворачивания
-    const bare = !isOp && (onlyType === "purchase" || onlyType === "project"); // единственный раздел вида: без названия и стрелки раскрытия
-    const open = isOp || bare || !collapsed[id];
+    const bare = onlyType === "purchase" || onlyType === "project";
+    const open = bare || !collapsed[id];
     const showDone = !!secDone[id];
     return (
       <div className="mt-2 first:mt-0">
-        {!isOp && !bare && <div className="flex items-center gap-1.5 bg-neutral-50 px-2 py-1" style={{ width: LW + timelineW }}>
+        {!bare && <div className="flex items-center gap-1.5 bg-neutral-50 px-2 py-1" style={{ width: LW + timelineW }}>
           {!bare && <button onClick={() => toggleSection(id)} className="flex items-center gap-1.5 text-left transition hover:opacity-70">
             <ChevronDown size={13} className="shrink-0 text-neutral-400 transition-transform" style={{ transform: open ? "none" : "rotate(-90deg)" }} />
             <span className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">{title}</span>
@@ -9200,13 +9129,6 @@ function GanttBoard({ searchingOps, onPrevM, onNextM, jobs, products, batches = 
         </div>
 
         <div className="relative">
-          {(!onlyType || onlyType === "op") && (
-          <Section id="op" title="Операционные задачи" count={(opTypes || []).length}>
-            {(opTypes || []).length === 0
-              ? <div className="border-t border-neutral-100 px-2 py-2 text-[11px] text-neutral-400" style={{ width: LW + timelineW }}>{searchingOps ? "Операционных задач по запросу не найдено" : "Добавьте операционные задачи в настройках"}</div>
-              : (opTypes || []).map((op) => <OpRow key={op.id} op={op} />)}
-          </Section>
-          )}
           {(!onlyType || onlyType === "project") && (
           <Section id="gen" title="Проектные" count={projItems.length} doneCount={projDone.length}>
             {projItems.length === 0
@@ -9376,7 +9298,7 @@ function TaskTableEditor({ table, people = [], onChange, onClose, onDelete, inli
     if (cell.k === "check") {
       body = (
         <div className="flex h-[38px] items-center px-3">
-          <button type="button" onClick={() => setCell(r.id, c.id, { k: "check", v: !cell.v })} className={"flex h-[18px] w-[18px] items-center justify-center rounded-[5px] border-[1.5px] transition " + (cell.v ? "border-green-500 bg-green-500 text-white" : "border-neutral-300 bg-white hover:border-neutral-400")}>{cell.v && <Check size={12} strokeWidth={3} />}</button>
+          <input type="checkbox" checked={!!cell.v} aria-label={c.title || "Отметка"} onChange={() => setCell(r.id, c.id, { k: "check", v: !cell.v })} />
         </div>
       );
     } else if (cell.k === "list") {
@@ -9386,7 +9308,7 @@ function TaskTableEditor({ table, people = [], onChange, onClose, onDelete, inli
         <div className="px-3 py-[7px] pr-7">
           {arr.map((it, ii) => (
             <div key={it.id} className="flex items-center gap-2 py-[1px]">
-              <button type="button" onClick={() => setArr(arr.map((x) => (x.id === it.id ? { ...x, done: !x.done } : x)))} className={"flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded-[5px] border-[1.5px] " + (it.done ? "border-green-500 bg-green-500 text-white" : "border-neutral-300 bg-white")}>{it.done && <Check size={11} strokeWidth={3} />}</button>
+              <input type="checkbox" checked={!!it.done} aria-label={it.text || "Пункт"} onChange={() => setArr(arr.map(x => x.id === it.id ? { ...x, done: !x.done } : x))} />
               <input data-cell={key + ":" + it.id} value={it.text} placeholder="Пункт"
                 onChange={(e) => setArr(arr.map((x) => (x.id === it.id ? { ...x, text: e.target.value } : x)))}
                 onKeyDown={(e) => {
@@ -9652,7 +9574,7 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
   const cdone = checklist.filter((c) => c.done).length;
   const renderSubRow = (c) => (
     <div key={c.id} className="group flex items-start gap-2.5 py-1">
-      <button onClick={() => toggleCheck(c.id)} className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border" style={{ background: c.done ? "#16a34a" : "#fff", borderColor: c.done ? "#16a34a" : "#d4d4d8", color: "#fff" }}>{c.done && <Check size={10} strokeWidth={3} />}</button>
+      <input type="checkbox" className="mt-0.5" checked={!!c.done} aria-label={c.text || "Подзадача"} onChange={() => toggleCheck(c.id)} />
       <textarea value={c.text} rows={1}
         ref={(el) => { checkRefs.current[c.id] = el; }}
         onChange={(e) => setCheckText(c.id, e.target.value)}
@@ -11250,7 +11172,7 @@ function StrategyDoc({ strategy, rootId, onChange }) {
         <div key={cid}>
           <div className="group/li flex items-center gap-2.5 py-1">
             {checkable
-              ? <button onClick={() => setNode(cid, { done: !c.done })} className="flex h-[17px] w-[17px] shrink-0 items-center justify-center rounded-[5px] border-[1.6px]" style={c.done ? { background: accent, borderColor: accent, color: "#fff" } : { borderColor: "#d2d2d8", color: "transparent" }}><Check size={11} strokeWidth={3} /></button>
+              ? <input type="checkbox" checked={!!c.done} aria-label={c.title || "Пункт"} onChange={() => setNode(cid, { done: !c.done })} />
               : <span className="h-[6px] w-[6px] shrink-0 rounded-full" style={{ background: bul }} />}
             <input ref={(el) => (titleRefs.current[cid] = el)} value={c.title} placeholder="Пункт…"
               onChange={(e) => setNode(cid, { title: e.target.value })}
@@ -11271,7 +11193,7 @@ function StrategyDoc({ strategy, rootId, onChange }) {
     <div className="mb-2 mt-1 max-w-[640px]">
       {cl.map((c) => (
         <div key={c.id} className="group/ci flex items-center gap-2.5 py-1">
-          <button onClick={() => toggleCheck(id, c.id)} className={"flex h-[17px] w-[17px] shrink-0 items-center justify-center rounded-[5px] border-[1.6px] " + (c.done ? "border-green-600 bg-green-600 text-white" : "border-neutral-300 text-transparent hover:border-neutral-400")}><Check size={11} strokeWidth={3} /></button>
+          <input type="checkbox" checked={!!c.done} aria-label={c.text || "Пункт"} onChange={() => toggleCheck(id, c.id)} />
           <input value={c.text} placeholder="Пункт…" onChange={(e) => setCheckText(id, c.id, e.target.value)} className={"min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-neutral-300 " + (c.done ? "text-neutral-400 line-through" : "text-neutral-700")} />
           <button onClick={() => removeCheck(id, c.id)} className="shrink-0 rounded p-0.5 text-neutral-300 opacity-0 transition hover:bg-red-50 hover:text-red-500 group-hover/ci:opacity-100" title="Удалить пункт"><X size={13} /></button>
         </div>
@@ -11611,9 +11533,9 @@ function StrategyBoard({ strategy, onChange, onCreateTask, onOpenTask, template,
                 )}
                 <div className={"relative flex items-start gap-1.5 pt-2.5 pl-2.5 " + ((kids > 0 && n.collapsed) ? "pr-9" : "pr-2.5")}>
                   {cnt && (hasCl ? (
-                    <span title="Прогресс по подзадачам" className="mt-0.5 flex shrink-0 items-center justify-center" style={{ width: 18, height: 18, borderRadius: 6, background: done ? "#16a34a" : "#fff", border: done ? "2px solid #16a34a" : "2px solid #d4d4d4", color: "#fff" }}>{done ? <Check size={12} strokeWidth={3} /> : (cdone > 0 && <Minus size={12} strokeWidth={3} style={{ color: "#a3a3a3" }} />)}</span>
+                    <span title="Прогресс по подзадачам" className="ap-check mt-0.5" data-checked={!!done} data-mixed={!done && cdone > 0} />
                   ) : (
-                    <button onPointerDown={stop} onClick={() => patchNode(n.id, { done: !n.done })} className="mt-0.5 flex shrink-0 items-center justify-center" style={{ width: 18, height: 18, borderRadius: 6, background: n.done ? "#16a34a" : "#fff", border: n.done ? "2px solid #16a34a" : "2px solid #d4d4d4", color: "#fff" }} title={n.done ? "Выполнено" : "Отметить"}>{n.done && <Check size={12} strokeWidth={3} />}</button>
+                    <input type="checkbox" className="mt-0.5" checked={!!n.done} onPointerDown={stop} aria-label={n.title || "Выполнено"} onChange={() => patchNode(n.id, { done: !n.done })} />
                   ))}
                   <textarea value={n.title} rows={1} ref={(el) => { if (el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; if (focusRef.current === n.id) { focusRef.current = null; setTimeout(() => el.focus(), 0); } } }} onPointerDown={(e) => { e.stopPropagation(); setSel([n.id]); }} onFocus={pushHist} onChange={(e) => patchLive(n.id, { title: e.target.value })} onInput={(e) => { e.target.style.height = "auto"; e.target.style.height = e.target.scrollHeight + "px"; }} placeholder={isRoot ? "Тема…" : "Блок…"} className="strategy-node-title min-w-0 flex-1 resize-none overflow-hidden break-words bg-transparent text-sm font-semibold leading-snug text-neutral-800 focus:outline-none" style={showDone ? { textDecoration: "line-through", color: "#737373" } : undefined} />
                   <div className="strategy-node-tools absolute right-1.5 top-1.5 flex items-start gap-0.5">
@@ -11651,7 +11573,7 @@ function StrategyBoard({ strategy, onChange, onCreateTask, onOpenTask, template,
                         <label onPointerDown={stop} className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-neutral-200 text-neutral-500 transition hover:bg-neutral-50 hover:text-neutral-700" title="Прикрепить картинку"><ImagePlus size={14} /><input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files && e.target.files[0]; if (f) attachImage(n.id, f); e.target.value = ""; }} /></label>
                       )}
                       <button onPointerDown={stop} onClick={() => patchNode(n.id, { hasCheck: !cnt })} title={cnt ? "Убрать чекбокс выполнения" : "Добавить чекбокс выполнения"} className={"inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition " + (cnt ? "border-green-200 bg-green-50" : "border-neutral-200 hover:bg-neutral-50")}>
-                        <span className="flex h-4 w-4 items-center justify-center rounded" style={{ background: cnt ? "#16a34a" : "#fff", border: cnt ? "2px solid #16a34a" : "2px solid #d4d4d4", color: "#fff" }}>{cnt && <Check size={10} strokeWidth={3} />}</span>
+                        <span className="ap-check" data-checked={!!cnt} aria-hidden="true" />
                       </button>
                       {cnt && (
                         <button onPointerDown={stop} onClick={() => sendToTask(n)} title={n.jobId ? "Перейти к задаче" : "Перенести в Задачи"} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-sky-200 bg-sky-50 text-sky-600 transition hover:bg-sky-100">

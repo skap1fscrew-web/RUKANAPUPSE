@@ -149,33 +149,6 @@
   opacity: 1;
 }
 
-.purchase-lines input[type="checkbox"] {
-  accent-color: var(--purchase-green);
-}
-
-.purchase-flag-check {
-  display: none;
-}
-
-@media (forced-colors: none) {
-  .purchase-flag input[type="checkbox"] {
-    appearance: none;
-    border: 1px solid var(--purchase-border);
-    border-radius: 4px;
-    background-color: #fff;
-  }
-
-  .purchase-flag input:checked {
-    border-color: transparent;
-    background-color: #e8f6f0;
-  }
-
-  .purchase-flag input:checked + .purchase-flag-check {
-    display: block;
-    color: var(--purchase-green);
-  }
-}
-
 .purchase-line-flag-label,
 .purchase-mobile-status {
   display: none;

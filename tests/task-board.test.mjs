@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filterOperations, focusDeadlines, focusProductGroups, ganttDayAt, kanbanCount } from "../src/lib/taskBoard.js";
+import { isoYMD, operationGrid, operationPeriod, filterOperations, focusDeadlines, focusProductGroups, ganttDayAt, kanbanCount } from "../src/lib/taskBoard.js";
 
 test("Операционные задачи фильтруются по названию и исполнителю одновременно", () => {
   const ops = [
@@ -59,4 +59,26 @@ test("Поиск по коду, названию товара и задаче о
   assert.deepEqual(find("фото"), [{ title: "Фото", list: jobs.slice(0, 2) }]);
   assert.deepEqual(find("цена"), [{ title: "Цена", list: [jobs[2]] }]);
   assert.deepEqual(find("zz"), []);
+});
+
+test("Операционный Гант листает целые месяцы и короткие периоды через границу года", () => {
+  const end = new Date(2026, 11, 31);
+  assert.equal(operationPeriod(end, 0).length, 31);
+  assert.equal(isoYMD(operationPeriod(end, 0, 1)[0]), "2027-01-01");
+  assert.equal(operationPeriod(new Date(2028, 2, 31), 0, -1).length, 29);
+  assert.deepEqual(operationPeriod(end, 3).map(isoYMD), ["2026-12-31","2027-01-01","2027-01-02"]);
+  assert.equal(isoYMD(operationPeriod(end, 7, 1)[0]), "2027-01-07");
+});
+
+test("Отметки и итоги учитывают только дни графика, включая первый и последний понедельники", () => {
+  const ops = [{id:"weekly", recur:{weekdays:[1]}}, ...[1,-1].map(ordinal =>
+    ({id:String(ordinal), recur:{mode:"monthly", ordinal, weekday:1}}))];
+  const done = {weekly:{"2026-12-28":true,"2027-01-01":true}, 1:{"2027-01-04":true}};
+  const dates = operationPeriod(new Date(2026,11,28), 14);
+  const grid = operationGrid(ops,done,dates,"2027-01-04");
+  assert.deepEqual(grid.rows.map(r => r.cells[0]), [true,null,false]);
+  assert.deepEqual(grid.rows.map(r => r.cells[7]), [false,true,null]);
+  assert.deepEqual([grid.completed,grid.planned,grid.completedToday,grid.plannedToday],[2,4,1,2]);
+  const prev = operationGrid(ops,done,dates.slice(0,7),"2027-01-04");
+  assert.deepEqual([prev.completed,prev.planned,prev.completedToday,prev.plannedToday],[1,2,1,2]);
 });
