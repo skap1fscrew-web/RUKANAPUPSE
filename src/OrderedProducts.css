@@ -1,0 +1,29 @@
+.order-showcase {
+  container-type: inline-size;
+}
+
+.order-showcase > ol {
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  column-gap: 8px;
+}
+
+.order-showcase button:is(:hover, [aria-expanded="true"]) .showcase-photo {
+  box-shadow: 0 0 0 2px #166bd3;
+}
+
+.order-showcase button[aria-expanded="true"] b {
+  color: #166bd3;
+}
+
+@container (max-width: 610px) {
+  .order-showcase > ol {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    column-gap: 6px;
+  }
+}
+
+@container (max-width: 310px) {
+  .order-showcase > ol b {
+    font-size: 11px;
+  }
+}
