@@ -70,6 +70,7 @@ test('Сводка · WB отдельно по ИП, без повторного
       assert.equal(all.rows.find(r=>r.scope==='pending').code,'WB 99');
       assert.equal(one.stats.sales.units,1);
       assert.equal(one.stats.orders.cents,240000);
+      assert.deepEqual(one.stats.byAmount.top,[{code:project,cents:240000}]);
       assert.equal(one.metrics.all.partialProfit,false);
       assert.equal(one.metrics.all.averageLogisticsCents,10000);
       assert.equal(one.metrics.all.profitCents,project==='melori'?27000:29000);
@@ -98,9 +99,11 @@ test('ЯМ · только три магазина, заказы до скидк
   await assert.rejects(loadMarketSummary(db,'melori','ym',day,day),/MARKET_SCOPE/);
   const raw=await loadMarketSummary(db,'droprise','ym',day,day);
   assert.equal(marketSummary(raw).stats.orders.cents,null);
+  assert.deepEqual(marketSummary(raw).stats.byAmount.top,[{code:'x',cents:20000},{code:'y',cents:null}]);
   assert.equal(marketSummary(raw).rows.find(r=>r.scope==="pending").cents,null);
   const one=marketSummary(raw,new Set(['x']));
   assert.equal(one.stats.orders.cents,20000);
+  assert.deepEqual(one.stats.byAmount.top,[{code:'x',cents:20000}]);
   assert.equal(one.stats.sales.units,1);
   assert.equal(one.stats.sales.cents,null);
   assert.equal(one.metrics.all.profitCents,null);

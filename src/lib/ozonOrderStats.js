@@ -22,6 +22,11 @@ function addAmount(previous,amount) {
   return previous !== null && valid(amount) && valid(previous+amount) ? previous+amount : null;
 }
 
+export function addOrderedProduct(products,code,units,cents) {
+  const prior = products.get(code) ?? {units:0,cents:0};
+  products.set(code,{units:prior.units+units,cents:addAmount(prior.cents,cents)});
+}
+
 function totals(days,key) {
   const values = days.map(row => row[key]).filter(valid);
   const amounts = days.map(row => row[key+"Cents"]).filter(valid);
@@ -45,8 +50,9 @@ export function ozonOrderStats(report,snapshots,{code="",codes,itemsOnly=false,o
       const {units} = item;
       if (!units || !selected(offer)) continue;
       orders += units;
-      ordersCents = addAmount(ordersCents,sellerAmount(item,metrics?.[day]?.[offer]));
-      products.set(offer,(products.get(offer) ?? 0)+units);
+      const cents = sellerAmount(item,metrics?.[day]?.[offer]);
+      ordersCents = addAmount(ordersCents,cents);
+      addOrderedProduct(products,offer,units,cents);
     }
     const sales = missing.has(day) ? null : 0;
     daily.set(day,{day,orders,ordersCents,sales,salesCents:sales});
@@ -67,10 +73,17 @@ export function ozonOrderStats(report,snapshots,{code="",codes,itemsOnly=false,o
   return orderStats([...daily.values()],products);
 }
 
+function rankProducts(products,key) {
+  const ranked = [...products].map(([code,item]) => ({code,[key]:item[key]}))
+    .sort((a,b) => (b[key]??-1)-(a[key]??-1) || a.code.localeCompare(b.code,"ru"));
+  const remaining = ranked.slice(ORDER_PREVIEW_LIMIT);
+  return {top:ranked.slice(0,ORDER_PREVIEW_LIMIT),remaining,
+    other:remaining.reduce((sum,item) => addAmount(sum,item[key]),0)};
+}
+
 export function orderStats(days,products) {
-  const ranked = [...products].map(([code,units]) => ({code,units}))
-    .sort((a,b) => b.units-a.units || a.code.localeCompare(b.code,"ru"));
-  const remaining=ranked.slice(ORDER_PREVIEW_LIMIT);
+  const byAmount = rankProducts(products,"cents");
+  byAmount.unpriced = [...products.values()].filter(item=>item.cents==null).length;
   return {days,orders:totals(days,"orders"),sales:totals(days,"sales"),
-    top:ranked.slice(0,ORDER_PREVIEW_LIMIT),remaining,other:remaining.reduce((sum,item) => sum+item.units,0)};
+    ...rankProducts(products,"units"),byAmount};
 }

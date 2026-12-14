@@ -73,6 +73,7 @@ test("Суммы до СПП по дням и артикулу берутся з
   const ozData={dailyProducts:{[from]:{A:{orders:3,orderSum:99},B:{orders:2,orderSum:13.12}},[to]:{B:{orders:4,orderSum:26}}}};
   const all=ozonOrderStats({...report,costParts},snapshots,{ozData});
   assert.deepEqual(all.orders,{units:9,cents:5412,count:2,pricedDays:2});
+  assert.deepEqual(all.byAmount.top,[{code:"B",cents:3912},{code:"A",cents:1500}]);
   assert.deepEqual(all.sales,{units:6,cents:3150,count:2,pricedDays:2});
   const one=ozonOrderStats({...report,costParts},snapshots,{ozData,code:"A"});
   assert.equal(one.orders.cents,1500);
@@ -89,4 +90,22 @@ test("Не подменяем цену продавца ценой покупа�
   assert.equal(ozonOrderStats(report,orders,{ozData:{accountId:"99",dailyProducts}}).orders.cents,null);
   const bad={[from]:day(from,{A:{units:3,sumCents:555,sellerSumCents:null}})};
   assert.equal(ozonOrderStats(report,bad,{ozData:{dailyProducts}}).orders.cents,null);
+});
+
+test("Рейтинг по сумме выбирает свою десятку из всех артикулов и пересчитывает остаток",()=>{
+  const items=Object.fromEntries(Array.from({length:12},(_,i)=>[String(i).padStart(2,"0"),
+    {units:i+1,sellerSumCents:i===0?99999:10000}]));
+  const snapshots={[from]:day(from,items),[to]:day(to,{"01":{units:1,sellerSumCents:735}})};
+  const {top,remaining,byAmount,orders}=ozonOrderStats(report,snapshots);
+  assert.equal(top[0].code,"11");
+  assert.equal(remaining.at(-1).code,"00");
+  assert.deepEqual(byAmount.top.slice(0,2),[{code:"00",cents:99999},{code:"01",cents:10735}]);
+  assert.deepEqual(byAmount.remaining,[{code:"10",cents:10000},{code:"11",cents:10000}]);
+  assert.equal(byAmount.other,20000);
+  assert.equal(byAmount.top.reduce((sum,item)=>sum+item.cents,byAmount.other),orders.cents);
+  items["01"].sellerSumCents=null;
+  const partial=ozonOrderStats(report,snapshots).byAmount;
+  assert.equal(partial.unpriced,1);
+  assert.deepEqual(partial.remaining.at(-1),{code:"01",cents:null});
+  assert.equal(partial.other,null);
 });

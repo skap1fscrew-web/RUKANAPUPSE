@@ -10,7 +10,6 @@ const rub=n=>n==null?"—":(n/100).toLocaleString("ru-RU",{maximumFractionDigits
 const units=n=>n==null?"—":n.toLocaleString("ru-RU")+" шт.";
 const date=day=>day.slice(8)+"."+day.slice(5,7);
 const caption="text-[11px] font-medium text-[#626879]";
-const title="flex items-baseline justify-between gap-2 text-sm font-semibold";
 
 export function useOrderHistory(params) {
   const [response,setResponse]=useState(null);
@@ -149,7 +148,10 @@ export default function OzonOrderStats({ozData,report,history,byCode,codes,marke
   const series=baseSeries.map(item=>({...item,label:item.key==="orders"?
     (ym?"Заказано до скидки":"Заказано до СПП"):(ym?"Выкуплено":wb?"Выкуплено по отчёту":"Выкуплено до СПП")}));
   const stats=useMemo(()=>provided??ozonOrderStats(report,history.days,{codes,ozData}),[ozData,report,history.days,codes,provided]);
-  const {days,top,remaining,other,orders}=stats;
+  const [rankMoney,setRankMoney]=useState(false);
+  const {days,orders,byAmount}=stats;
+  const ranking=rankMoney?byAmount:stats;
+  const amountLabel=ym?"По сумме заказов до скидки":"По сумме заказов до СПП";
   const loading=!provided&&!history.days&&!history.error;
   const coverage=stat=>stat.count>0&&stat.count<days.length?" ("+stat.count+" из "+days.length+" дн.)":"";
   return <section aria-label="Статистика заказов" className="grid min-w-0 gap-4 border-t border-[#E1E4EA] pt-4 text-xs tabular-nums md:border-l md:border-t-0 md:pl-4 md:pt-0">
@@ -173,11 +175,31 @@ export default function OzonOrderStats({ozData,report,history,byCode,codes,marke
         "Выкупы по дате отчёта WB, без вычета возвратов":"Выкупы покупателей по дате начисления Ozon, без вычета возвратов"}</p>
     </div>
     <div className="min-w-0 border-t border-[#E1E4EA] pt-3">
-      <h3 className={title}>Заказанные товары<span className={caption}>{codes.size!==1&&"Топ-"+ORDER_PREVIEW_LIMIT+" · "}шт.</span></h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">Заказанные товары</h3>
+        <div className="ml-auto flex items-center gap-2">
+          {codes.size!==1&&<span className={caption}>Топ-{ORDER_PREVIEW_LIMIT}</span>}
+          <div role="group" aria-label="Сортировка заказанных товаров" className="flex rounded-[10px] bg-[#F4F5F7] font-semibold">
+            {[false,true].map(value=>{
+              const label=value?amountLabel:"По количеству заказанных товаров";
+              return <button type="button" key={label} aria-label={label} title={label} aria-pressed={rankMoney===value}
+                className={"h-[30px] w-[42px] rounded-[10px] "+(rankMoney===value?"bg-[#1E2024] text-white":"text-[#626879] hover:text-black")}
+                onClick={()=>setRankMoney(value)}>{value?"₽":"шт."}</button>;
+            })}
+          </div>
+        </div>
+      </div>
       {loading?<p role="status" className="mt-3">Загружаем заказы…</p>:history.error?
         <p className="mt-3">Не удалось загрузить заказы. <button type="button" className="text-[#275D9C]" onClick={history.retry}>Повторить</button></p>:
-        !top.length?<p className="mt-3 text-[#626879]">{!orders.count?"Нет данных о заказах за период":"Нет заказов"+coverage(orders)}</p>:
-        <OzonOrderedProducts top={top} remaining={remaining} other={other} total={orders.units} byCode={byCode}/>}
+        !ranking.top.length?<p className="mt-3 text-[#626879]">{!orders.count?"Нет данных о заказах за период":"Нет заказов"+coverage(orders)}</p>:
+        <>
+          {(orders.count<days.length||ranking.unpriced>0)&&<p className={caption+" mt-1"}>
+            {[orders.count<days.length&&"Данные за "+orders.count+" из "+days.length+" дн.",
+              ranking.unpriced>0&&"Нет полной суммы по артикулам: "+ranking.unpriced].filter(Boolean).join(" · ")}
+          </p>}
+          <OzonOrderedProducts ranking={ranking} byCode={byCode} metric={rankMoney?"cents":"units"}
+            format={rankMoney?rub:units} total={rankMoney?(byAmount.unpriced?null:orders.cents):orders.units}/>
+        </>}
     </div>
   </section>;
 }

@@ -1,4 +1,4 @@
-import {orderStats} from "./ozonOrderStats.js";
+import {addOrderedProduct,orderStats} from "./ozonOrderStats.js";
 
 const serviceTitles = {
   "delivery.json":"Доставка покупателю",
@@ -19,7 +19,7 @@ function dailyStats(raw,selected) {
       if (!selected(code) || !item.units) continue;
       orders = add(orders,item.units);
       ordersCents = add(ordersCents,item.cents);
-      products.set(code,(products.get(code)??0)+item.units);
+      addOrderedProduct(products,code,item.units,item.cents);
     }
     for (const [code,item] of Object.entries(data.items??{})) {
       if (!selected(code)) continue;
