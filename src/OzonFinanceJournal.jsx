@@ -2,6 +2,7 @@ import React, {useEffect,useId,useMemo,useRef,useState} from "react";
 import {X,ChevronRight,Image as ImageIcon,Wallet,TrendingUp,Percent,ShoppingBag,Truck,TriangleAlert,Layers,Package,Store,ListChecks,Filter} from "lucide-react";
 import {journalWarnings} from "./lib/ozonJournalWarnings";
 import {historyDay} from "./lib/historyPolicy";
+import OzonOrderStats,{useOrderHistory} from "./OzonOrderStats";
 import DashboardMenu from "./DashboardMenu";
 import OzonJournalPeriod,{shiftDay} from "./OzonJournalPeriod";
 
@@ -77,6 +78,8 @@ const dashboards = [
   ["realization","Реализация"],["logistics","Средняя логистика"],["penalties","Штрафы"],
 ];
 
+const dashboardOptions=[...dashboards,["statistics","Статистика заказов"]];
+
 const tileStyles = {
   profit: [Wallet,"bg-[#FEE8EE] text-[#AA354C]"],
   roi: [TrendingUp,"bg-[#FEEEF0] text-[#AA354C]"],
@@ -100,24 +103,24 @@ function DashboardTile({id,label,stat}) {
     document.addEventListener("keydown",dismiss);
     return ()=>document.removeEventListener("keydown",dismiss);
   },[open]);
-  return <div className={`relative flex min-w-0 flex-col justify-center rounded-[17px] px-3 py-2.5 sm:min-h-[100px] sm:px-4 sm:py-3 ${palette}`}
+  return <div className={`relative flex min-w-0 flex-col justify-center rounded-[10px] px-2 py-2 sm:px-3 sm:py-[9px] ${palette}`}
     onPointerEnter={event=>{if(event.pointerType==="mouse")setOpen(true);}}
     onPointerLeave={event=>{if(event.pointerType==="mouse")setOpen(false);}}>
     <dt>
       <button type="button" aria-describedby={hintId}
-        className="flex w-full items-center gap-[7px] text-left text-sm font-semibold tracking-[-0.02em] after:absolute after:inset-0 after:rounded-[17px] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-[#477AB1]"
+        className="flex w-full items-center gap-1.5 text-left text-xs font-semibold tracking-[-0.02em] after:absolute after:inset-0 after:rounded-[10px] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-[#477AB1]"
         onFocus={event=>{if(event.currentTarget.matches(":focus-visible"))setOpen(true);}}
         onBlur={()=>setOpen(false)}
         onClick={event=>{event.currentTarget.focus({preventScroll:true});setOpen(true);}}>
-        <Icon size={16} className="shrink-0" aria-hidden="true"/>
+        <Icon size={14} className="hidden shrink-0 sm:block" aria-hidden="true"/>
         <span className="mr-auto text-[#1E2024]">{label}</span>
       </button>
     </dt>
-    <dd className="mt-[7px] flex flex-wrap items-center gap-x-2.5 gap-y-1 tabular-nums [container-type:inline-size]">
-      <strong className="min-w-0 break-words text-[clamp(16px,12cqi,34px)] font-bold leading-[1.15] tracking-[-0.035em]">
+    <dd className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 tabular-nums [container-type:inline-size]">
+      <strong className="min-w-0 break-words text-[clamp(14px,12cqi,20px)] font-bold leading-[1.15] tracking-[-0.035em]">
         {decimal<0?value:<>{value.slice(0,decimal)}<span className="text-[0.65em] tracking-[-0.02em]">{value.slice(decimal)}</span></>}
       </strong>
-      {quantity!=null&&<span className="ml-auto rounded-[9px] bg-white px-[9px] py-1 text-[13px] font-semibold"><b className="font-bold">{quantity}</b> шт.</span>}
+      {quantity!=null&&<span className="ml-auto rounded-md bg-white px-1.5 py-0.5 text-[11px] font-semibold"><b className="font-bold">{quantity}</b> шт.</span>}
     </dd>
     <dd id={hintId} role="tooltip" hidden={!open}
       className="pointer-events-none absolute left-0 top-full z-10 mt-1 w-full max-w-sm rounded-xl bg-[#1E2024] px-3 py-2 text-left text-xs font-normal text-white shadow-lg">
@@ -250,7 +253,7 @@ function ProductPicker({products,byCode,query,onQuery,selected,onSelect}) {
   return <aside className="min-w-0 rounded-xl border border-[#D9DDE6] p-2" aria-label="Выбор товара">
     <p className="mb-1 font-semibold">Товары</p>
     <input className={`${input} w-full`} type="search" aria-label="Поиск товара" placeholder="Название или артикул" value={query} onChange={event=>onQuery(event.target.value)} />
-    <div className="mt-1 space-y-0.5 sm:max-h-[65vh] sm:overflow-y-auto">
+    <div className="mt-1 max-h-44 space-y-0.5 overflow-y-auto lg:max-h-[65vh]">
       {[{code:"",name:"Все товары"},...matching].map(row=><button type="button" key={row.code} aria-pressed={selected===row.code} onClick={()=>onSelect(row.code)}
         className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-[#EDF0F4] ${selected===row.code?"bg-[#EAF2FE]":""}`}>
         {row.code&&(row.photo?<img alt="" src={row.photo} loading="lazy" decoding="async" className="h-[43px] w-8 shrink-0 rounded-md bg-[#F4F5F7] object-contain"/>
@@ -376,31 +379,25 @@ function OperationBreakdown({rows,byCode,showScope}) {
   </div>;
 }
 
-function Disclosure({title,amount,group=false,amountHint,children}) {
+function Disclosure({title,amount,group=false,summary=false,amountHint,children}) {
   const [open,setOpen]=useState(false);
-  return <div className={group?"rounded-lg":"border-t border-[#E1E4EA]"}>
+  return <div className={summary?"border-t border-[#E1E4EA]":group?"rounded-lg":"border-t border-[#E1E4EA]"}>
     <button type="button" onClick={()=>setOpen(value=>!value)} aria-expanded={open}
-      className={`${button} flex w-full items-center gap-2 text-left ${group?"bg-[#F4F5F7] font-semibold hover:bg-[#EDF0F4]":"pl-5 hover:bg-[#F4F5F7]"}`}>
+      className={`${button} flex w-full items-center gap-2 text-left ${summary?"py-2.5 font-semibold hover:bg-[#F4F5F7]":group?"bg-[#F4F5F7] font-semibold hover:bg-[#EDF0F4]":"pl-5 hover:bg-[#F4F5F7]"}`}>
       <ChevronRight className={`shrink-0 text-[#626879] ${open?"rotate-90":""}`} size={14} aria-hidden="true"/>
       <span className="min-w-0 flex-1 break-words">{title}</span>
       <span title={amountHint} className={`${numbers} ${tone(amount)}`}>{money(amount,true)}</span>
     </button>
-    {open&&children}
+    {open&&(summary?<div className="space-y-1.5 pb-2">{children}</div>:children)}
   </div>;
 }
 
-function Journal({rows,cost,tax,scope,product,byCode,filtered}) {
+function Journal({rows,cost,tax,scope,byCode,filtered}) {
   const groups=useMemo(()=>groupOperations(rows),[rows]);
   const subtotal=rows.reduce((sum,row)=>sum+row.cents,0);
   const showInternal=!!(cost||tax);
-  const name=product&&displayName(byCode.get(product.code)?.name||product.name,product.code);
-  return <section className="min-w-0 space-y-2" aria-label="Журнал начислений">
-    {product&&<h3 className="break-words font-semibold">{product.code}{name&&` · ${name}`}</h3>}
-    {rows.length>0&&<>
-      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        <h3 className="font-semibold">{scope==="all"&&!filtered?"Начисления Ozon":"Начисления Ozon по выборке"}</h3>
-        <span className={`font-semibold tabular-nums ${tone(subtotal)}`}>{money(subtotal,true)}</span>
-      </div>
+  return <section className="min-w-0 mt-1" aria-label="Журнал начислений">
+    {rows.length>0&&<Disclosure summary title={scope==="all"&&!filtered?"Начисления Ozon":"Начисления Ozon по выборке"} amount={subtotal}>
       {categories.map(([id,label])=>{
         const articles=groups.get(id);
         if(!articles?.length)return null;
@@ -412,10 +409,8 @@ function Journal({rows,cost,tax,scope,product,byCode,filtered}) {
           </Disclosure>)}
         </Disclosure>;
       })}
-    </>}
-    {showInternal&&<section aria-label="Внутренний учёт" className="space-y-2 pt-1">
-      <h3 className="font-semibold">Внутренний учёт</h3>
-      <Disclosure title={internalTitle} amount={cost?.amount==null&&!tax?null:(cost?.amount??0)+(tax?.amount??0)} group>
+    </Disclosure>}
+    {showInternal&&<Disclosure summary title="Внутренний учёт" amount={cost?.amount==null&&!tax?null:(cost?.amount??0)+(tax?.amount??0)}>
         {cost&&<Disclosure title={costTitle} amount={cost.amount} amountHint="Сумма, учтённая в ЧП">
           <CostBreakdown parts={cost.parts} byCode={byCode}/>
         </Disclosure>}
@@ -423,8 +418,7 @@ function Journal({rows,cost,tax,scope,product,byCode,filtered}) {
           <DailyBreakdown rows={tax.parts} amountOf={operationAmount}
             renderEntries={rows=><OperationBreakdown rows={rows} byCode={byCode} showScope/>}/>
         </Disclosure>}
-      </Disclosure>
-    </section>}
+    </Disclosure>}
     {!rows.length&&!showInternal&&<p className="py-2 text-[#626879]">За выбранный период операций нет</p>}
   </section>;
 }
@@ -451,6 +445,8 @@ export default function OzonFinanceJournal({project,accountId,products,userId}) 
   const [selectedCategory,selectedArticle]=type?JSON.parse(type):[];
   const operationLabel=selectedArticle || categories.find(([id])=>id===selectedCategory)?.[1] || "Все операции";
   const params=new URLSearchParams({project,...period}).toString();
+  const showStats=isVisible("statistics")&&(scope==="all"||scope==="item");
+  const orderHistory=useOrderHistory(showStats||scope==="item"?params:null);
   const responseKey=`${accountId}:${params}:${retry}`;
   useEffect(()=>{
     const controller=new AbortController();
@@ -480,6 +476,17 @@ export default function OzonFinanceJournal({project,accountId,products,userId}) 
     }
     return byCode;
   },[products,report]);
+  const choices=useMemo(()=>{
+    if(!report||scope!=="item")return [];
+    const list=new Map(report.products.map(row=>[row.code,row]));
+    for(const snapshot of Object.values(orderHistory.days??{})) {
+      if(snapshot.accountId!==String(accountId))continue;
+      for(const offer of Object.keys(snapshot.items??{}))if(!list.has(offer))list.set(offer,{code:offer});
+    }
+    if(code&&!list.has(code))list.set(code,{code});
+    return [...list.values()].sort((a,b)=>a.code.localeCompare(b.code,"ru",{numeric:true}));
+  },[report,scope,orderHistory.days,accountId,code]);
+  const selectedName=product&&displayName(byCode.get(product.code)?.name||product.name,product.code);
   const rows=useMemo(()=>(report?.rows??[]).filter(row=>(scope==="all"||scope===row.scope)&&(!product||row.code===product.code)&&
       (!selectedCategory||categoryOf(row)===selectedCategory)&&(!selectedArticle||row.title===selectedArticle)),
     [report,scope,product,selectedCategory,selectedArticle]);
@@ -538,7 +545,7 @@ export default function OzonFinanceJournal({project,accountId,products,userId}) 
             </optgroup>)}
           </select>
         </label>
-        <DashboardMenu toolbar options={dashboards} isVisible={isVisible} onToggle={toggleDashboard}
+        <DashboardMenu toolbar options={dashboardOptions} isVisible={isVisible} onToggle={toggleDashboard}
           hint="Для сводки проекта в этом браузере"/>
       </div>
     </header>
@@ -549,10 +556,15 @@ export default function OzonFinanceJournal({project,accountId,products,userId}) 
     {report&&<>
       <Efficiency visible={dashboards.filter(([id])=>isVisible(id))} metric={metric} scope={product?`товара ${product.code}`:scope==="item"?"всех товаров":"кабинета"}/>
       <div className={`grid items-start gap-3 px-3 py-2.5 sm:px-4 ${scope==="item"?"lg:grid-cols-[220px_minmax(0,1fr)]":""}`}>
-        {scope==="item"&&<ProductPicker products={product&&!product.metrics?[product,...report.products]:report.products}
+        {scope==="item"&&<ProductPicker products={choices}
           byCode={byCode} query={query} onQuery={setQuery} selected={product?.code??""} onSelect={setCode}/>}
-        <Journal key={`${responseKey}:${scope}:${code}:${type}`} rows={rows} cost={cost} tax={tax} scope={scope} product={product}
-          byCode={byCode} filtered={!!type}/>
+        <div className="min-w-0">
+          {product&&<h3 className="break-words font-semibold">{product.code}{selectedName&&" · "+selectedName}</h3>}
+          {showStats&&<OzonOrderStats key={responseKey+":"+scope+":"+code} report={report} history={orderHistory}
+            code={product?.code} itemsOnly={scope==="item"} byCode={byCode}/>}
+          <Journal key={`${responseKey}:${scope}:${code}:${type}`} rows={rows} cost={cost} tax={tax} scope={scope}
+            byCode={byCode} filtered={!!type}/>
+        </div>
       </div>
     </>}
   </div>;
