@@ -110,6 +110,7 @@ test('ЯМ · только три магазина, заказы до скидк
   const raw=await loadMarketSummary(db,'droprise','ym',day,day);
   assert.equal(marketSummary(raw).stats.orders.cents,null);
   assert.deepEqual(marketSummary(raw).stats.byAmount.top,[{code:'x',cents:20000},{code:'y',cents:null}]);
+  assert.deepEqual(marketSummary(raw).stats.byAmount.gaps,[{code:'y',days:[{day,units:1}]}]);
   assert.equal(marketSummary(raw).rows.find(r=>r.scope==="pending").cents,null);
   const one=marketSummary(raw,new Set(['x']));
   assert.equal(one.stats.orders.cents,20000);

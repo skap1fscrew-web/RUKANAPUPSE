@@ -1,5 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import {historyDay,historyCutoff,mergeMetricSetting} from './history-policy.mjs';
+import {sellerAmount} from './ozon-order-amount.mjs';
 const shift=(day,n)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
 const tableFor=project=>project==='melori'?'settings':'droprise_settings';
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -43,6 +44,45 @@ export function buyerDay(postings,{day,capturedAt=new Date().toISOString()}={}){
  for(const x of Object.values(items)){x.complete=x.units===x.pricedUnits;x.priceAfter=x.complete&&x.units>0?x.sumCents/100/x.units:null;}
  return {version:1,day,capturedAt,complete:Object.values(items).every(x=>x.complete),postings:postings.length,items,source:'Ozon: FBO /v2/posting/fbo/get, FBS /v4/posting/fbs/list; financial_data.products.customer_price, products.price; RUB'};
 }
+// В старых дневных снимках complete подтверждает только цену покупателя.
+// Дозагрузка использует ту же очередь и лимит запросов, что и обычная синхронизация.
+async function sellerRepair(pool,table,days,accountId,cutoff,now){
+ const last=await read(pool,table,'ozSellerAttempts');
+ const attempts=last?.accountId===accountId?last.days:{};
+ const dates=[...days.keys()].filter(day=>{
+  const saved=days.get(day);
+  return day<cutoff&&saved?.version===1&&saved.day===day&&saved.accountId===accountId&&
+   now-(attempts[day]??0)>=86400000&&Object.values(saved.items||{}).some(x=>x.units>0&&x.sellerSumCents==null);
+ }).sort().reverse();
+ if(!dates.length)return;
+ const {rows}=await pool.query(`select value->'dailyProducts' as metrics,coalesce(value->>'accountId',value->>'clientId') as account from ${table} where key='ozSum'`);
+ const metrics=rows[0]?.account==null||rows[0].account===accountId?rows[0]?.metrics:null;
+ for(const day of dates){
+  const codes=Object.entries(days.get(day).items)
+   .filter(([code,item])=>item.units>0&&sellerAmount(item,metrics?.[day]?.[code])==null)
+   .map(([code])=>code);
+  if(!codes.length)continue;
+  await save(pool,table,'ozSellerAttempts',{accountId,days:{...attempts,[day]:now}});
+  return {day,codes};
+ }
+}
+
+export function withSellerAmounts(saved,fresh,codes){
+ if(!saved||saved.accountId!==fresh.accountId||saved.day!==fresh.day||saved.version!==1)return saved;
+ const items={...saved.items};
+ let changed=false;
+ for(const code of codes){
+  const old=items[code],candidate=fresh.items[code];
+  if(!old||old.sellerSumCents!=null||!candidate||candidate.units!==old.units||
+    !Number.isSafeInteger(candidate.sellerSumCents)||candidate.sellerSumCents<0)continue;
+  if(!old.schemas||['fbo','fbs'].some(k=>(old.schemas[k]??0)!==(candidate.schemas[k]??0)))continue;
+  if(old.complete&&(!candidate.complete||candidate.sumCents!==old.sumCents))continue;
+  items[code]={...old,sellerSumCents:candidate.sellerSumCents};
+  changed=true;
+ }
+ return changed?{...saved,items}:saved;
+}
+
 export async function buyerPriceTick(pool,project,{fetcher=fetch,pause=wait,maxRequests=50,now=new Date()}={}){
  const table=tableFor(project),today=historyDay(now),cfg=(await pool.query(`select value from ${table} where key='ozCfg'`)).rows[0]?.value;if(!cfg?.clientId||!cfg?.apiKey)return;
  let job=await read(pool,table,'ozBuyerSync');
@@ -61,8 +101,11 @@ export async function buyerPriceTick(pool,project,{fetcher=fetch,pause=wait,maxR
     const stored=(await pool.query("select key,payload as value from app_private.ozon_buyer_price_cache where project=$1 and key like 'ozBuyerDay:%'",[project])).rows;
     const days=new Map(stored.map(x=>[x.key.slice(11),x.value]));let day;
     for(let i=0;i<31;i++){const d=shift(today,-i),saved=days.get(d);if(saved?.accountId===String(cfg.clientId)&&((d<historyCutoff(today)&&saved.complete)||(Date.now()-Date.parse(saved.capturedAt)<(d===today?3600000:6*3600000))))continue;day=d;break;}
-    if(!day){job={phase:'done',accountId:String(cfg.clientId),nextAt:Date.now()+3600000};break;}
-    job={accountId:String(cfg.clientId),day,phase:'fbo',cursor:'',postings:[],results:[],index:0,startedAt:new Date().toISOString()};
+    const accountId=String(cfg.clientId);
+    const repair=(!day||day<historyCutoff(today))&&await sellerRepair(pool,table,days,accountId,historyCutoff(today),now.getTime());
+    if(repair)day=repair.day;
+    if(!day){job={phase:'done',accountId,nextAt:Date.now()+3600000};break;}
+    job={accountId,day,repairCodes:repair?.codes,phase:'fbo',cursor:'',postings:[],results:[],index:0,startedAt:new Date().toISOString()};
    }
    if(job.phase==='fbo'||job.phase==='fbs'){
     const schema=job.phase,body={dir:'ASC',filter:{since:shift(job.day,-1)+'T21:00:00.000Z',to:new Date(Math.min(Date.parse(job.day+'T20:59:59.999Z'),now.getTime())).toISOString()},limit:100,with:{financial_data:schema==='fbs',analytics_data:false},...(job.cursor?{cursor:job.cursor}:{})};
@@ -74,30 +117,44 @@ export async function buyerPriceTick(pool,project,{fetcher=fetch,pause=wait,maxR
      if(po.status==='cancelled')continue;
      const created=po.created_at||po.in_process_at;if(!created||!Number.isFinite(Date.parse(created)))throw Error('BUYER_ORDER_DATE');
      if(historyDay(new Date(created))!==job.day)continue;
-     const lines=buyerLines(po);job.postings.push({schema,number,lines});
+     const lines=buyerLines(po);
+     if(job.repairCodes&&!lines.some(line=>job.repairCodes.includes(line.code)))continue;
+     job.postings.push({schema,number,lines});
     }
     if(response.has_next){if(!rows.length||!response.cursor||response.cursor===job.cursor)throw Error('BUYER_CURSOR');job.cursor=response.cursor;}
     else{job.phase=schema==='fbo'?'fbs':'details';job.cursor='';}
    }else if(job.phase==='details'){
     if(job.index>=job.postings.length){job.phase='commit';continue;}
     const po=job.postings[job.index];let lines=po.lines;
-    if(po.schema==='fbo'||lines.some(x=>x.cents==null)){
-     const cached=await read(pool,table,priceKey(po.schema,po.number));
-     const usable=cached?.accountId===String(cfg.clientId)&&Date.now()-Date.parse(cached.capturedAt)<24*3600000;
+    if(job.repairCodes||po.schema==='fbo'||lines.some(x=>x.cents==null||x.sellerCents==null)){
+     const cached=job.repairCodes?null:await read(pool,table,priceKey(po.schema,po.number));
+     const usable=cached?.accountId===String(cfg.clientId)&&cached.lines?.every(x=>x.sellerCents!=null)&&Date.now()-Date.parse(cached.capturedAt)<24*3600000;
      if(usable)lines=cached.lines;
      else{
       const data=await call(po.schema==='fbo'?'/v2/posting/fbo/get':'/v3/posting/fbs/get',{posting_number:po.number,with:{financial_data:true,analytics_data:false}});if(!data)break;
       const detail=data.result||data;if(String(detail.posting_number)!==po.number)throw Error('BUYER_DETAIL_ID');lines=buyerLines(detail);
-      
+      if(job.repairCodes&&detail.status==='cancelled')throw Error('BUYER_DETAIL_QUANTITY');
      }
      const signature=list=>JSON.stringify(list.map(x=>[x.sku,x.code,x.quantity]).sort((a,b)=>a[0].localeCompare(b[0])));
      if(signature(lines)!==signature(po.lines))throw Error('BUYER_DETAIL_QUANTITY');
-     if(!usable&&lines.every(x=>x.cents!=null))await save(pool,table,priceKey(po.schema,po.number),{accountId:String(cfg.clientId),capturedAt:new Date().toISOString(),lines});
+     if(job.repairCodes){
+      for(const line of lines){
+       const source=po.lines.find(x=>x.sku===line.sku&&x.code===line.code);
+       if(source?.sellerCents!=null&&source.sellerCents!==line.sellerCents)line.sellerCents=null;
+      }
+     }
+     if(!job.repairCodes&&!usable&&lines.every(x=>x.cents!=null))await save(pool,table,priceKey(po.schema,po.number),{accountId:String(cfg.clientId),capturedAt:new Date().toISOString(),lines});
     }
     job.results.push({schema:po.schema,number:po.number,lines});job.index++;
    }else if(job.phase==='commit'){
     if(job.results.length!==job.postings.length)throw Error('BUYER_INCOMPLETE');
     const value={...buyerDay(job.results,{day:job.day}),accountId:String(cfg.clientId)},old=await read(pool,table,'ozBuyerDay:'+job.day);
+    if(job.repairCodes){
+     const updated=withSellerAmounts(old,value,job.repairCodes);
+     if(updated!==old)await save(pool,table,'ozBuyerDay:'+job.day,updated);
+     job={phase:'done',accountId:String(cfg.clientId)};
+     break;
+    }
     if(old?.accountId===String(cfg.clientId)&&job.day<historyCutoff(today)){
      for(const [code,item] of Object.entries(old.items||{}))if(item.complete)value.items[code]=item;
      value.complete=Object.values(value.items).every(x=>x.complete);
@@ -113,7 +170,7 @@ export async function buyerPriceTick(pool,project,{fetcher=fetch,pause=wait,maxR
    job.error=null;job.nextAt=0;await save(pool,table,'ozBuyerSync',job);
   }
   job.nextAt=Math.max(job.nextAt||0,Date.now()+60000);
- }catch(error){job||={phase:'done',accountId:String(cfg.clientId)};job.error=/^BUYER_[A-Z_0-9]+$/.test(error.message)?error.message:'BUYER_SYNC_FAILED';job.nextAt=Date.now()+Math.max(error.retryAfter||300000,60000);if(['BUYER_DETAIL_QUANTITY','BUYER_CURSOR','BUYER_LIST_DUPLICATE','BUYER_LIST_RESPONSE'].includes(job.error))job={phase:'done',accountId:String(cfg.clientId),error:job.error,nextAt:job.nextAt};}
+ }catch(error){job||={phase:'done',accountId:String(cfg.clientId)};job.error=/^BUYER_[A-Z_0-9]+$/.test(error.message)?error.message:'BUYER_SYNC_FAILED';job.nextAt=Date.now()+Math.max(error.retryAfter||300000,60000);if(job.repairCodes||['BUYER_DETAIL_QUANTITY','BUYER_CURSOR','BUYER_LIST_DUPLICATE','BUYER_LIST_RESPONSE'].includes(job.error))job={phase:'done',accountId:String(cfg.clientId),error:job.error,nextAt:job.nextAt};}
  await save(pool,table,'ozBuyerSync',job);
  return {project,phase:job.phase,day:job.day,index:job.index,total:job.postings?.length,error:job.error||null,requests};
 }

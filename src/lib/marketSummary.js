@@ -27,7 +27,7 @@ function dailyStats(raw,selected) {
       if (!selected(code) || !item.units) continue;
       orders = add(orders,item.units);
       ordersCents = add(ordersCents,item.cents);
-      addOrderedProduct(products,code,item.units,item.cents);
+      addOrderedProduct(products,code,item.units,item.cents,day);
     }
     for (const [code,item] of Object.entries(data.items??{})) {
       if (!selected(code)) continue;

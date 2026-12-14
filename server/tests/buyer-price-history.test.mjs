@@ -1,7 +1,53 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buyerLines,buyerDay,buyerPriceTick,buyerOrderDay} from '../buyer-price-history.mjs';
+import {buyerLines,buyerDay,buyerPriceTick,buyerOrderDay,withSellerAmounts} from '../buyer-price-history.mjs';
 const posting=(quantity=2,customer_price=100.25,currency='RUB')=>({posting_number:'a',products:[{sku:1,offer_id:'05589_XL',quantity}],financial_data:{products:[{product_id:1,customer_price,customer_currency_code:currency}]}});
+test('Дозагрузка затрагивает только пропуск в том же кабинете, дне и составе заказов',()=>{
+ const item={units:1,schemas:{fbo:1},complete:true,sumCents:50000};
+ const saved={version:1,day:'2026-11-30',accountId:'42',items:{A:item,B:{...item,sellerSumCents:20000}}};
+ const fresh={...saved,items:{A:{...item,sellerSumCents:770000},B:{...item,sellerSumCents:88888}}};
+ const merged=withSellerAmounts(saved,fresh,['A','B']);
+ assert.deepEqual(merged.items.A,{...item,sellerSumCents:770000});
+ assert.equal(merged.items.B,saved.items.B);
+ assert.equal(withSellerAmounts(merged,fresh,['A']),merged);
+ for(const changes of [{accountId:'43'},{day:'2026-12-01'}])
+  assert.equal(withSellerAmounts(saved,{...fresh,...changes},['A']),saved);
+ for(const changes of [{units:2},{schemas:{fbs:1}},{sumCents:0},{complete:false},{sellerSumCents:null},{sellerSumCents:-1}])
+  assert.equal(withSellerAmounts(saved,{...fresh,items:{A:{...fresh.items.A,...changes}}},['A']),saved);
+});
+
+test('Старый полный день: загружается только недостающая сумма, с продолжением и без записи в РНП',async()=>{
+ const now=new Date('2026-12-14T11:00:00Z'),day='2026-11-30',key='ozBuyerDay:'+day;
+ const values=new Map(),calls=[];
+ for(let i=0;i<31;i++){
+  const d=new Date(now-i*86400000).toISOString().slice(0,10);
+  values.set('ozBuyerDay:'+d,{day:d,accountId:'1',version:1,complete:true,items:{},capturedAt:new Date().toISOString()});
+ }
+ const old=values.get(key),item={units:1,schemas:{fbo:1},sumCents:10025,complete:true};
+ old.items={'05589':item,other:item};
+ const pool={query:async(sql,params)=>{
+  if(sql.includes("key='ozCfg'"))return {rows:[{value:{clientId:'1',apiKey:'test'}}]};
+  if(sql.includes("key='ozSum'"))return {rows:[{metrics:{[day]:{'05589':{orders:3,orderSum:21500},other:{orders:1,orderSum:900}}}}]};
+  if(sql.startsWith('select payload as value'))return {rows:[{value:structuredClone(values.get(params[1]))}]};
+  if(sql.startsWith('select key,payload'))return {rows:[...values].filter(([k])=>k.startsWith('ozBuyerDay:')).map(([key,value])=>({key,value}))};
+  if(sql.startsWith('insert into app_private.ozon_buyer_price_cache')){values.set(params[1],JSON.parse(params[2]));return {rows:[]};}
+  throw Error(sql);
+ }};
+ const po={...posting(1),created_at:day+'T08:00:00Z',status:'delivered'};po.products[0].price='7700';
+ const other={...po,posting_number:'b',products:[{...po.products[0],offer_id:'other'}]};
+ const fetcher=async(url,params)=>{
+  calls.push(url);
+  if(url.endsWith('/get')){assert.equal(JSON.parse(params.body).posting_number,'a');return Response.json({result:po});}
+  return Response.json({postings:url.includes('/fbo/list')?[po,other,{...po,posting_number:'c',status:'cancelled'}]:[],has_next:false});
+ };
+ const tick=()=>buyerPriceTick(pool,'droprise',{now,fetcher,pause:async()=>{},maxRequests:2});
+ await tick();assert.deepEqual(values.get('ozBuyerSync').repairCodes,['05589']);
+ values.get('ozBuyerSync').nextAt=0;await tick();
+ assert.deepEqual(values.get(key),{...old,items:{...old.items,'05589':{...item,sellerSumCents:770000}}});
+ assert.equal(calls.length,3);
+ values.set(key,old);values.get('ozBuyerSync').nextAt=0;await tick();
+ assert.equal(calls.length,3);
+});
 test('Поддерживаются цена FBO числом и цена FBS объектом; валюта проверяется',()=>{
  assert.equal(buyerLines(posting())[0].cents,10025);
  assert.equal(buyerLines(posting(1,{amount:'42.50',currency:'RUB'}))[0].cents,4250);

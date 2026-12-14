@@ -1,4 +1,5 @@
 import React,{useEffect,useMemo,useRef,useState} from "react";
+import {ChevronRight} from "lucide-react";
 import OzonOrderedProducts from "./OzonOrderedProducts";
 import {ozonOrderStats,ORDER_PREVIEW_LIMIT} from "./lib/ozonOrderStats";
 
@@ -142,6 +143,29 @@ function SummaryCard({seriesItem,stat,money,length,loading}) {
   </div>;
 }
 
+function OrderAmountGaps({gaps,byCode,market}) {
+  const n=gaps.length;
+  const noun=n%100>=11&&n%100<=14?"артикулов":n%10===1?"артикул":n%10>=2&&n%10<=4?"артикула":"артикулов";
+  return <details className="group mt-1 text-[11px]">
+    <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-md py-1 font-semibold text-[#99510C] hover:underline [&::-webkit-details-marker]:hidden">
+      <ChevronRight className="group-open:rotate-90" size={14} aria-hidden="true"/>
+      Неполная сумма · {n} {noun}
+    </summary>
+    <div className="mt-1 max-h-56 divide-y divide-[#E1E4EA] overflow-y-auto rounded-[10px] bg-[#F5F6F8] px-3">
+      {gaps.map(({code,days})=>{
+        const name=byCode.get(code)?.name;
+        return <div key={code} className="py-2">
+          <div className="break-words text-xs font-semibold">{code}{name&&name!==code?" · "+name:""}</div>
+          {days.map(({day,units:count,rnpUnits})=><div key={day} className={caption+" mt-1"}>
+            {date(day)} · {units(count)} · {market==="ym"?"Нет полной суммы до скидки":"Нет полной суммы до СПП"}
+            {rnpUnits!=null&&<div>В РНП за этот день {units(rnpUnits)}, в заказах Ozon — {units(count)}</div>}
+          </div>)}
+        </div>;
+      })}
+    </div>
+  </details>;
+}
+
 export default function OzonOrderStats({ozData,report,history,byCode,codes,market="ozon",provided}) {
   const ym=market==="ym",wb=market==="wb";
   const [money,setMoney]=useState(!ym);
@@ -193,10 +217,8 @@ export default function OzonOrderStats({ozData,report,history,byCode,codes,marke
         <p className="mt-3">Не удалось загрузить заказы. <button type="button" className="text-[#275D9C]" onClick={history.retry}>Повторить</button></p>:
         !ranking.top.length?<p className="mt-3 text-[#626879]">{!orders.count?"Нет данных о заказах за период":"Нет заказов"+coverage(orders)}</p>:
         <>
-          {(orders.count<days.length||ranking.unpriced>0)&&<p className={caption+" mt-1"}>
-            {[orders.count<days.length&&"Данные за "+orders.count+" из "+days.length+" дн.",
-              ranking.unpriced>0&&"Нет полной суммы по артикулам: "+ranking.unpriced].filter(Boolean).join(" · ")}
-          </p>}
+          {orders.count<days.length&&<p className={caption+" mt-1"}>Данные за {orders.count} из {days.length} дн.</p>}
+          {ranking.unpriced>0&&<OrderAmountGaps gaps={ranking.gaps} byCode={byCode} market={market}/>}
           <OzonOrderedProducts ranking={ranking} byCode={byCode} metric={rankMoney?"cents":"units"}
             format={rankMoney?rub:units} total={rankMoney?(byAmount.unpriced?null:orders.cents):orders.units}/>
         </>}

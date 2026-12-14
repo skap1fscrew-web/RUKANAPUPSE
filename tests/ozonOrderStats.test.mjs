@@ -7,6 +7,17 @@ const report={from,to,accountId:"42",rows:[],costParts:[],missingDays:[]};
 const day=(date,items)=>({day:date,version:1,accountId:"42",complete:false,items});
 const orders={[from]:day(from,{A:{units:3},B:{units:2}}),[to]:day(to,{B:{units:4}})};
 
+test("Причины пропусков сгруппированы по артикулу и дню с учётом фильтра и кабинета",()=>{
+  const ozData={accountId:"42",dailyProducts:{[from]:{A:{orders:1,orderSum:200},B:{orders:2,orderSum:410}}}};
+  const data=ozonOrderStats(report,orders,{ozData});
+  assert.deepEqual(data.byAmount.gaps,[{code:"A",days:[{day:from,units:3,rnpUnits:1}]},{code:"B",days:[{day:to,units:4}]}]);
+  const one=ozonOrderStats(report,orders,{ozData:{...ozData,accountId:"88"},code:"B"});
+  assert.deepEqual(one.byAmount.gaps,[{code:"B",days:[{day:from,units:2},{day:to,units:4}]}]);
+  assert.equal(one.byAmount.unpriced,1);
+  const restored=ozonOrderStats(report,{[from]:day(from,{A:{units:3,sellerSumCents:0}})},{ozData});
+  assert.deepEqual(restored.byAmount.gaps,[]);
+});
+
 test("Сводка учитывает штуки без цены, продажи без себестоимости и архив отдельно от возвратов и выкупов Ozon",()=>{
   const costParts=[
     {day:from,archive:true,code:"A",sold:3,returned:5,cents:-200},

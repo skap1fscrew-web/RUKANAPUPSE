@@ -1,3 +1,5 @@
+import {sellerAmount} from "../../server/ozon-order-amount.mjs";
+
 export const ORDER_PREVIEW_LIMIT=10;
 
 const valid = n => Number.isSafeInteger(n) && n >= 0;
@@ -11,20 +13,18 @@ function orderLines(snapshot,day,accountId) {
   return lines.every(([code,item]) => code && valid(item?.units)) ? lines : null;
 }
 
-// В старых снимках sumCents — цена покупателя. Для них сверяем сумму продавца с РНП этого проекта.
-function sellerAmount(item,metric) {
-  if (Object.hasOwn(item,"sellerSumCents")) return item.sellerSumCents;
-  if (metric?.orders !== item.units || !Number.isFinite(metric.orderSum) || metric.orderSum <= 0) return null;
-  return Math.round(metric.orderSum*100);
-}
-
 function addAmount(previous,amount) {
   return previous !== null && valid(amount) && valid(previous+amount) ? previous+amount : null;
 }
 
-export function addOrderedProduct(products,code,units,cents) {
-  const prior = products.get(code) ?? {units:0,cents:0};
-  products.set(code,{units:prior.units+units,cents:addAmount(prior.cents,cents)});
+export function addOrderedProduct(products,code,units,cents,day,rnpUnits) {
+  const prior = products.get(code) ?? {units:0,cents:0,gaps:[]};
+  if (!valid(cents)) {
+    const gap={day,units};
+    if (valid(rnpUnits)&&rnpUnits!==units) gap.rnpUnits=rnpUnits;
+    prior.gaps.push(gap);
+  }
+  products.set(code,{units:prior.units+units,cents:addAmount(prior.cents,cents),gaps:prior.gaps});
 }
 
 function totals(days,key) {
@@ -50,9 +50,10 @@ export function ozonOrderStats(report,snapshots,{code="",codes,itemsOnly=false,o
       const {units} = item;
       if (!units || !selected(offer)) continue;
       orders += units;
-      const cents = sellerAmount(item,metrics?.[day]?.[offer]);
+      const metric = metrics?.[day]?.[offer];
+      const cents = sellerAmount(item,metric);
       ordersCents = addAmount(ordersCents,cents);
-      addOrderedProduct(products,offer,units,cents);
+      addOrderedProduct(products,offer,units,cents,day,metric?.orders);
     }
     const sales = missing.has(day) ? null : 0;
     daily.set(day,{day,orders,ordersCents,sales,salesCents:sales});
@@ -83,7 +84,8 @@ function rankProducts(products,key) {
 
 export function orderStats(days,products) {
   const byAmount = rankProducts(products,"cents");
-  byAmount.unpriced = [...products.values()].filter(item=>item.cents==null).length;
+  byAmount.gaps = [...products].filter(([,item])=>item.cents==null).map(([code,item])=>({code,days:item.gaps}));
+  byAmount.unpriced = byAmount.gaps.length;
   return {days,orders:totals(days,"orders"),sales:totals(days,"sales"),
     ...rankProducts(products,"units"),byAmount};
 }
