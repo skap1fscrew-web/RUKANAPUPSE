@@ -408,7 +408,18 @@ function Disclosure({title,amount,group=false,summary=false,amountHint,children}
   </div>;
 }
 
-function Journal({market,partial,rows,cost,tax,scope,byCode}) {
+function PeriodTile({title,amount,sales}) {
+  const share=amount!=null && sales>0 ? tenths.format(Math.abs(amount)/sales*100)+"% от продаж" : null;
+  return <span className="flex min-w-0 flex-col gap-1 rounded-[10px] bg-[#F4F5F7] px-3 py-2.5 group-hover:bg-[#EDF0F4]">
+    <span className="text-sm font-semibold tracking-[-0.02em]">{title}</span>
+    <span className={`break-words text-xl font-bold tracking-[-0.025em] tabular-nums ${tone(amount)}`}>
+      {money(amount,true)}
+    </span>
+    {share&&<span className="text-xs" title="Доля от суммы «Продажи и возвраты»">{share}</span>}
+  </span>;
+}
+
+function Journal({market,partial,missingDays,rows,cost,tax,scope,byCode}) {
   const groups=useMemo(()=>groupOperations(rows),[rows]);
   const heading=market==="ym"&&!groups.has("sales")?"Услуги ЯМ":"Начисления "+marketNames[market];
   const incomplete=(partial && (scope==="all"||scope==="item")) || rows.some(row=>row.cents==null);
@@ -419,7 +430,12 @@ function Journal({market,partial,rows,cost,tax,scope,byCode}) {
   const showInternal=!!(cost||tax);
   const partialInternal=market!=="ozon" && partial && cost?.amount!=null;
   const missingInternal=market==="ym" && !showInternal && !groups.has("sales") && (scope==="all"||scope==="item");
-  return <section className="min-w-0 mt-1" aria-label="Журнал начислений">
+  const internalTitle=partialInternal?"Внутренний учёт · частично":"Внутренний учёт";
+  const internalAmount=missingInternal || (partial&&!partialInternal) || (cost?.amount==null&&!tax)
+    ? null : (cost?.amount??0)+(tax?.amount??0);
+  const sales=incomplete || missingDays ? null : groups.get("sales")?.reduce((sum,article)=>sum+article.amount,0);
+  const hasDetails=rows.length>0 || showInternal || missingInternal;
+  const breakdown=<>
     {rows.length>0&&<Disclosure summary title={title} amount={subtotal}>
       {categories.map(([id,label])=>{
         const articles=groups.get(id);
@@ -435,7 +451,7 @@ function Journal({market,partial,rows,cost,tax,scope,byCode}) {
         </Disclosure>;
       })}
     </Disclosure>}
-    {showInternal&&<Disclosure summary title={partialInternal?"Внутренний учёт · частично":"Внутренний учёт"} amount={((partial&&!partialInternal) || (cost?.amount==null&&!tax))?null:(cost?.amount??0)+(tax?.amount??0)}>
+    {showInternal&&<Disclosure summary title={internalTitle} amount={internalAmount}>
         {cost&&<Disclosure group title={costTitle} amount={cost.amount} amountHint="Сумма, учтённая в ЧП">
           <CostBreakdown parts={cost.parts} byCode={byCode}/>
         </Disclosure>}
@@ -447,6 +463,18 @@ function Journal({market,partial,rows,cost,tax,scope,byCode}) {
     {missingInternal&&<Disclosure summary title="Внутренний учёт" amount={null}>
       <p className={subtle+" pl-5"}>Для себестоимости и налога нужны подтверждённые продажи и возвраты ЯМ.</p>
     </Disclosure>}
+  </>;
+  return <section className="min-w-0 mt-1" aria-label="Журнал начислений">
+    {hasDetails&&<details className="border-t border-[#E1E4EA] pt-3">
+      <summary className="group list-none cursor-pointer rounded-lg focus-visible:outline-[#477AB1] [&::-webkit-details-marker]:hidden">
+        <span className="block mb-2 pl-0.5 text-[15px] font-semibold tracking-[-0.02em]">Расчёт за период</span>
+        <span className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))]">
+          {rows.length>0&&<PeriodTile title={title} amount={subtotal} sales={sales}/>}
+          {(showInternal||missingInternal)&&<PeriodTile title={internalTitle} amount={internalAmount} sales={sales}/>}
+        </span>
+      </summary>
+      <div className="mt-2">{breakdown}</div>
+    </details>}
     {!rows.length&&!showInternal&&<p className="py-2 text-[#626879]">{scope==="pending"?"Нет операций к сверке":scope==="account"&&market==="ym"?"Общие расходы кабинета ЯМ пока недоступны":partial?"Нет подтверждённых операций за период":"За выбранный период операций нет"}</p>}
   </section>;
 }
@@ -584,7 +612,7 @@ function MarketJournal({ozData,project,accountId,products,userId,market,setMarke
           {(ozon||scope==="all")&&<Efficiency market={market} visible={dashboards.filter(([id])=>isVisible(id))} metric={metric} ads={ads} split={showStats}
             scope={codes.size===1?`товара ${selected[0]}`:codes.size?"выбранных товаров":"кабинета"}/>}
           {!ozon&&<p className={subtle+" mb-2"}>{[owner,...report.notices].join(" ")}</p>}
-          <Journal market={market} partial={report.partial} key={`${responseKey}:${scope}:${selectionKey}`} rows={rows} cost={cost} tax={tax} scope={codes.size?"item":scope}
+          <Journal market={market} partial={report.partial} missingDays={report.missingDays?.length} key={`${responseKey}:${scope}:${selectionKey}`} rows={rows} cost={cost} tax={tax} scope={codes.size?"item":scope}
             byCode={byCode}/>
         </div>
         {showStats&&<OzonOrderStats ozData={ozData} key={responseKey+":"+selectionKey} report={rawReport} history={orderHistory}
