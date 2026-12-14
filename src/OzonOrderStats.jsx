@@ -2,9 +2,10 @@ import React,{useEffect,useMemo,useRef,useState} from "react";
 import {ozonOrderStats} from "./lib/ozonOrderStats";
 
 const series=[
-  {key:"orders",label:"Заказано",color:"#2F61B4"},
-  {key:"sales",label:"Выкуплено",color:"#08775B",dash:"5 4"},
+  {key:"orders",label:"Заказано",color:"#166bd3",background:"#ecf3fc"},
+  {key:"sales",label:"Выкуплено",color:"#6db9f0",background:"#eff7fd"},
 ];
+const rub=n=>n==null?"—":(n/100).toLocaleString("ru-RU",{maximumFractionDigits:2})+" ₽";
 const units=n=>n==null?"—":n.toLocaleString("ru-RU")+" шт.";
 const date=day=>day.slice(8)+"."+day.slice(5,7);
 const caption="text-[11px] font-medium text-[#626879]";
@@ -29,7 +30,37 @@ export function useOrderHistory(params) {
   return {...(response?.key===key?response:null),retry:()=>setRetry(n=>n+1)};
 }
 
-function DailyChart({days}) {
+function curve(pts){
+ return pts.reduce((path,[x,y],i)=>{
+  if(!i)return "M"+x+" "+y;
+  const [px,py]=pts[i-1],prev=pts[i-2]||pts[i-1],next=pts[i+1]||pts[i];
+  const slope=(a,b)=>a*b<=0?0:2*a*b/(a+b);
+  const s=i===1?y-py:slope(py-prev[1],y-py);
+  const t=i===pts.length-1?y-py:slope(y-py,next[1]-y);
+  return path+" C"+(px+(x-px)/3)+" "+(py+s/3)+" "+(x-(x-px)/3)+" "+(y-t/3)+" "+x+" "+y;
+ },"");
+}
+
+function ChartLine({days,field,color,area,x,y,spacing,active}) {
+  const segments=[];
+  days.forEach((day,i)=>{
+    if (day[field]==null) return;
+    if (days[i-1]?.[field]==null) segments.push([]);
+    segments.at(-1).push([x(i),y(day[field]),i]);
+  });
+  return segments.map(points=>{
+    const line=curve(points);
+    return <g key={points[0][2]} stroke={color} fill="none">
+      {area&&<path d={line+" L"+points.at(-1)[0]+" "+y(0)+" L"+points[0][0]+" "+y(0)+" Z"}
+        fill={color} fillOpacity=".105" stroke="none"/>}
+      <path d={line} strokeWidth={area?1.9:2.35} strokeLinecap="round"/>
+      {points.map(([cx,cy,i])=>(points.length===1||active===i||(!area&&spacing>=12))&&
+        <circle key={i} cx={cx} cy={cy} r={active===i?4.5:spacing>25?3.2:2.2} strokeWidth="2" fill="white"/>)}
+    </g>;
+  });
+}
+
+function DailyChart({days,money}) {
   const chart=useRef(null);
   const [width,setWidth]=useState(500);
   const [active,setActive]=useState(null);
@@ -38,67 +69,100 @@ function DailyChart({days}) {
     observer.observe(chart.current);
     return ()=>observer.disconnect();
   },[]);
-  const peak=Math.max(4,...days.flatMap(day=>[day.orders,day.sales]));
-  const power=10**Math.floor(Math.log10(peak/4));
-  const step=Math.ceil(peak/(4*power))*power;
-  const left=String(step*4).length*7+15, span=width-left-20;
-  const x=i=>left+span*(days.length===1?0.5:i/(days.length-1));
-  const y=value=>192-182*value/(step*4);
-  const labels=Math.min(days.length,Math.max(2,Math.floor(span/54)+1));
+  const field=key=>money?key+"Cents":key;
+  const peak=Math.max(money?300:3,...days.flatMap(day=>series.map(({key})=>day[field(key)])));
+  const power=10**Math.floor(Math.log10(peak/3));
+  const step=Math.ceil(peak/(3*power))*power;
+  const axis=v=>money?(v>=100000?(v/100000).toLocaleString("ru-RU")+" тыс.":(v/100).toLocaleString("ru-RU")+" ₽"):units(v);
+  const span=width-11-Math.max(58,axis(step*3).length*6+10);
+  const spacing=span/Math.max(1,days.length-1);
+  const x=i=>11+(days.length===1?span/2:spacing*i);
+  const y=value=>158-140*value/(step*3);
+  const labels=Math.min(days.length,Math.max(2,Math.floor(span/24)+1));
   const point=days[active];
   function inspect(event) {
     const rect=event.currentTarget.getBoundingClientRect();
-    const offset=(event.clientX-rect.left)*width/rect.width-left;
+    const offset=(event.clientX-rect.left)*width/rect.width-11;
     setActive(Math.round(Math.min(1,Math.max(0,offset/span))*(days.length-1)));
   }
   const selected=point??days[0];
+  const tipWidth=Math.min(250,width);
   return <div ref={chart} className="relative my-2 rounded-md focus-within:ring-2 focus-within:ring-[#477AB1]">
-    <svg width="100%" height="218" aria-hidden="true" className="block overflow-visible text-[10px] tabular-nums"
-      onPointerMove={inspect} onPointerDown={inspect} onPointerLeave={event=>{if(event.pointerType==="mouse")setActive(null);}}>
-      {[0,1,2,3,4].map(i=><g key={i}>
-        <line x1={left} x2={width-20} y1={y(i*step)} y2={y(i*step)} stroke="#E3E7EF"/>
-        <text x={left-9} y={y(i*step)+4} textAnchor="end" fill="#626879">{i*step}</text>
+    <svg width="100%" height="199" aria-hidden="true" className="block cursor-crosshair text-[10px] tabular-nums"
+      onPointerMove={inspect} onPointerDown={inspect} onPointerCancel={()=>setActive(null)}
+      onPointerLeave={()=>setActive(null)}>
+      {[0,1,2,3].map(i=><g key={i}>
+        <line x1="0" x2={width} y1={y(i*step)} y2={y(i*step)} stroke="#DCE2ED" strokeDasharray={i?"2 5":undefined}/>
+        {i>0&&<text x={width-1} y={y(i*step)-5} textAnchor="end" fill="#626879">{axis(i*step)}</text>}
       </g>)}
       {Array.from({length:labels},(_,i)=>{
         const index=Math.round(i*(days.length-1)/Math.max(1,labels-1));
-        return <text key={i} x={x(index)} y="213" fill="#626879" textAnchor="middle">{date(days[index].day)}</text>;
+        const day=days[index].day;
+        const weekend=({0:"вс",6:"сб"})[new Date(day).getUTCDay()];
+        return <g key={day} textAnchor="middle" fill="#626879">
+          <text x={x(index)} y="175" fill={weekend?"#1E2024":undefined}>{day.slice(8)}</text>
+          {weekend&&<text x={x(index)} y="190">{weekend}</text>}
+        </g>;
       })}
-      {point&&<line x1={x(active)} x2={x(active)} y1="8" y2="192" stroke="#99A2B4"/>}
-      {series.map(({key,color,dash})=><g key={key} fill={color}>
-        <path stroke={color} fill="none" strokeWidth="2.2" strokeDasharray={dash} strokeLinejoin="round" strokeLinecap="round"
-          d={days.map((day,i)=>day[key]==null?"":(days[i-1]?.[key]==null?"M":"L")+x(i)+" "+y(day[key])).join(" ")}/>
-        {days.map((day,i)=>day[key]!=null&&<circle key={day.day} cx={x(i)} cy={y(day[key])} r={active===i?4.5:2.7}/>)}
-      </g>)}
+      {point&&<line x1={x(active)} x2={x(active)} y1="8" y2="158" stroke="#99A2B4"/>}
+      {[...series].reverse().map(({key,color})=><ChartLine key={key} days={days} field={field(key)}
+        color={color} area={key==="sales"} x={x} y={y} spacing={spacing} active={active}/>)}
     </svg>
     <input type="range" min="0" max={days.length-1} value={active??0}
       className="sr-only" aria-label="День на графике"
-      aria-valuetext={date(selected.day)+", заказано "+units(selected.orders)+", выкуплено "+units(selected.sales)}
+      aria-valuetext={[date(selected.day),...series.map(({key,label})=>label+" до СПП "+rub(selected[key+"Cents"])+", "+units(selected[key]))].join(", ")}
       onFocus={()=>setActive(0)} onBlur={()=>setActive(null)} onChange={event=>setActive(event.target.valueAsNumber)}
       onKeyDown={event=>{if(event.key==="Escape")event.currentTarget.blur();}}/>
-    {point&&<div className="pointer-events-none absolute top-0 w-36 rounded-lg bg-[#1E2023] p-2 text-xs text-white shadow-md"
-      style={{left:x(active)>width/2?Math.max(0,x(active)-155):Math.min(width-144,x(active)+11)}}>
-      <b>{date(point.day)}</b>
-      {series.map(({key,label})=><div key={key} className="mt-1 flex justify-between">{label}<b>{units(point[key])}</b></div>)}
+    {point&&<div className="pointer-events-none absolute top-0 rounded-xl bg-[#1E2023] p-3 text-[11px] text-white shadow-md"
+      style={{width:tipWidth,left:Math.max(0,Math.min(width-tipWidth,x(active)>width/2?x(active)-tipWidth-12:x(active)+12))}}>
+      <b>{date(point.day)}</b> · До СПП
+      {series.map(({key,label})=><div key={key} className="mt-1 flex flex-wrap justify-between gap-x-1">{label}
+        <b>{rub(point[key+"Cents"])} · {units(point[key])}</b></div>)}
     </div>}
   </div>;
 }
 
-export default function OzonOrderStats({report,history,byCode,code,itemsOnly}) {
-  const stats=useMemo(()=>ozonOrderStats(report,history.days,{code,itemsOnly}),[report,history.days,code,itemsOnly]);
+function SummaryCard({seriesItem,stat,money,length,loading}) {
+  const {color,label,background}=seriesItem;
+  const amount=loading?"…":stat.pricedDays<stat.count?"—":rub(stat.cents);
+  const quantity=loading?"…":units(stat.units);
+  return <div className="min-w-0 rounded-xl px-3 py-2.5" style={{background}}>
+    <div className="flex items-center gap-1.5 font-semibold text-[#626879]">
+      <span className="h-[3px] w-4 shrink-0 rounded-full" style={{background:color}}/>{label} до СПП
+    </div>
+    <div className="mt-1 flex flex-wrap items-center justify-between gap-x-1 gap-y-1">
+      <b className="text-xl leading-tight tracking-tight">{money?amount:quantity}</b>
+      <span className="rounded-md bg-white px-1.5 py-0.5 text-[11px] font-semibold text-[#626879]">{money?quantity:amount}</span>
+    </div>
+    {!loading&&stat.count>0&&(stat.count<length||stat.pricedDays<stat.count)&&
+      <div className={caption+" mt-1"}>{stat.pricedDays===stat.count?"Данные за "+stat.count+" из "+length+" дн.":
+        (stat.pricedDays?rub(stat.cents)+" за "+stat.pricedDays+" из "+length+" дн.":"Нет данных о цене до СПП")+(stat.count<length?" · шт. за "+stat.count+" дн.":"")}</div>}
+  </div>;
+}
+
+export default function OzonOrderStats({ozData,report,history,byCode,code,itemsOnly}) {
+  const [money,setMoney]=useState(true);
+  const stats=useMemo(()=>ozonOrderStats(report,history.days,{code,itemsOnly,ozData}),[ozData,report,history.days,code,itemsOnly]);
   const {days,top,other,orders}=stats;
   const loading=!history.days&&!history.error;
   const coverage=stat=>stat.count>0&&stat.count<days.length?" ("+stat.count+" из "+days.length+" дн.)":"";
   return <section aria-label="Статистика заказов" className="grid min-w-0 gap-4 py-2 text-xs tabular-nums md:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
     <div className="min-w-0">
-      <h3 className={title}>Заказы и выкупы<span className={caption}>По дням · шт.</span></h3>
-      <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1">
-        {series.map(({key,label,color,dash})=><div key={key} className="flex items-center gap-1.5 font-semibold text-[#626879]">
-          <span className="w-4 border-t-[3px]" style={{borderColor:color,borderStyle:dash?"dashed":"solid"}}/>{label}
-          <b className="text-[#1E2024]">{loading&&key==="orders"?"…":units(stats[key].units)}{coverage(stats[key])}</b>
-        </div>)}
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">Заказы и выкупы</h3>
+        <div role="group" aria-label="Единицы графика" className="flex rounded-[10px] bg-[#F4F5F7] font-semibold">
+          {[true,false].map(value=><button type="button" key={String(value)} aria-pressed={money===value}
+            className={"h-[30px] w-[42px] rounded-[10px] "+(money===value?"bg-[#1E2024] text-white":"text-[#626879] hover:text-black")}
+            onClick={()=>setMoney(value)}>{value?"₽":"шт."}</button>)}
+        </div>
       </div>
-      {orders.count||stats.sales.count?<DailyChart days={days}/>:
-        <p className="py-12 text-center text-[#626879]">{loading?"Загружаем заказы…":"Нет данных по дням"}</p>}
+      <div className="mt-3 grid grid-cols-1 gap-2.5 min-[440px]:grid-cols-2">
+        {series.map(item=><SummaryCard key={item.key} seriesItem={item} stat={stats[item.key]}
+          money={money} length={days.length} loading={loading&&item.key==="orders"}/>)}
+      </div>
+      {series.some(({key})=>stats[key][money?"pricedDays":"count"]>0)?<DailyChart days={days} money={money}/>:
+        <p className="py-12 text-center text-[#626879]">{loading?"Загружаем заказы…":money&&
+          (orders.count||stats.sales.count)?"Нет данных о цене до СПП. Переключитесь на штуки.":"Нет данных по дням"}</p>}
       <p className={caption}>Заказы без отмен · Выкупы покупателей по дате начисления Ozon, без вычета возвратов</p>
     </div>
     <div className="min-w-0 border-t border-[#E1E4EA] pt-3 md:border-l md:border-t-0 md:pl-4 md:pt-0">

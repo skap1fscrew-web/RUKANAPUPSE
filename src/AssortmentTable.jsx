@@ -3263,7 +3263,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           />
         )}
 
-        {activeTab === "summary" && <SummaryTab userId={myProfile?.id ?? userEmail} project={project} ozAccount={ozCfg?.clientId} products={products} loaded={loaded} />}
+        {activeTab === "summary" && <SummaryTab ozData={ozData} userId={myProfile?.id ?? userEmail} project={project} ozAccount={ozCfg?.clientId} products={products} loaded={loaded} />}
         {activeTab === "rnp" && <RnpOverview userEmail={userEmail} ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} wbOrdersMeta={wbOrdersMeta} wbOrdSumMeta={wbOrdSumMeta} purchaseBatches={purchaseBatches} onOpen={(id, options) => { setCardUnitOpen(!!options?.unit); setCardModal(id); }} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} productAbc={productAbcState?.value} comments={rnpComments} onSaveComment={setRnpCommentForMarket} bloggerDB={rnpBloggerOptions} onSaveDayEntries={canSaveRnpDayEntries ? commitRnpDayEntries : undefined} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
 
         {activeTab === "strategy" && blockEl("strategy")}
@@ -9987,9 +9987,9 @@ function nodeIsDone(n) { return (n.checklist && n.checklist.length) ? n.checklis
 
 // Обёртка: список карт-стратегий + переключатель. Новая карта создаётся по выбранному шаблону.
 // ---- Вкладка «РНП»: данные РНП из карточек по всем товарам (дни × строки) ----
-function SummaryTab({ userId, project, ozAccount, products, loaded }) {
+function SummaryTab({ ozData, userId, project, ozAccount, products, loaded }) {
   if (loaded && ozAccount && isTimeweb) {
-    return <OzonFinanceJournal key={`${project}:${ozAccount}:${userId}`} userId={userId} project={project} accountId={ozAccount} products={products} />;
+    return <OzonFinanceJournal ozData={ozData} key={`${project}:${ozAccount}:${userId}`} userId={userId} project={project} accountId={ozAccount} products={products} />;
   }
   return <section className="rounded-2xl bg-white px-4 py-3 text-[#1E2024]">
     <h2 className="text-lg font-semibold">Сводка начислений</h2>

@@ -17,18 +17,18 @@ test("Сводка учитывает штуки без цены, продажи
     {day:to,code:null,cents:100,units:1},
   ];
   const stats=ozonOrderStats({...report,costParts},orders);
-  assert.deepEqual(stats.days,[{day:from,orders:5,sales:3},{day:to,orders:4,sales:3}]);
+  assert.deepEqual(stats.days,[{day:from,orders:5,sales:3,ordersCents:null,salesCents:null},{day:to,orders:4,sales:3,ordersCents:null,salesCents:null}]);
   assert.deepEqual(stats.top,[{code:"B",units:6},{code:"A",units:3}]);
   assert.equal(ozonOrderStats({...report,costParts},orders,{itemsOnly:true}).sales.units,5);
   const one=ozonOrderStats({...report,costParts},orders,{code:"A"});
-  assert.deepEqual(one.days,[{day:from,orders:3,sales:3},{day:to,orders:0,sales:2}]);
+  assert.deepEqual(one.days,[{day:from,orders:3,sales:3,ordersCents:null,salesCents:null},{day:to,orders:0,sales:2,ordersCents:0,salesCents:null}]);
 });
 
 test("Пропуски, чужие кабинеты и некорректные данные отличаются от нулевых дней",()=>{
   for (const invalid of [undefined,day(to,{}),{...orders[from],accountId:"53"},day(from,{A:{units:null}})]) {
     const stats=ozonOrderStats({...report,missingDays:[to]},{[from]:invalid,[to]:day(to,{})});
-    assert.deepEqual(stats.days,[{day:from,orders:null,sales:0},{day:to,orders:0,sales:null}]);
-    assert.deepEqual(stats.orders,{count:1,units:0});
+    assert.deepEqual(stats.days,[{day:from,orders:null,sales:0,ordersCents:null,salesCents:0},{day:to,orders:0,sales:null,ordersCents:0,salesCents:null}]);
+    assert.deepEqual(stats.orders,{count:1,units:0,pricedDays:1,cents:0});
   }
   const partial=ozonOrderStats({...report,rows:[{day:from,unconfirmedTax:true}],costParts:[{day:to,cents:25,units:null}]},{});
   assert.equal(partial.orders.units,null);
@@ -42,4 +42,35 @@ test("Сумма топ-7 и остальных равна заказам за �
   assert.equal(stats.other,6);
   assert.equal(stats.top.reduce((n,x)=>n+x.units,stats.other),stats.orders.units);
   assert.equal(stats.orders.units,55);
+});
+
+test("Суммы до СПП по дням и артикулу берутся за все единицы ровно один раз",()=>{
+  const costParts=[
+    {day:from,code:"A",units:3,cents:900,beforeSppCents:1500},
+    {day:from,code:"B",units:1,cents:400,beforeSppCents:650},
+    {day:from,code:"B",units:1,cents:-400,beforeSppCents:-650},
+    {day:from,code:"A",kind:"buyout",units:1,cents:300,beforeSppCents:500},
+    {day:to,code:"A",archive:true,sold:2,returned:0,beforeSppCents:1000},
+    {day:to,code:"A",archive:true,sold:0,returned:1,beforeSppCents:-500}
+  ];
+  const snapshots={...orders,[from]:day(from,{A:{units:3,sumCents:900,sellerSumCents:1500},B:{units:2,sumCents:800}})};
+  const ozData={dailyProducts:{[from]:{A:{orders:3,orderSum:99},B:{orders:2,orderSum:13.12}},[to]:{B:{orders:4,orderSum:26}}}};
+  const all=ozonOrderStats({...report,costParts},snapshots,{ozData});
+  assert.deepEqual(all.orders,{units:9,cents:5412,count:2,pricedDays:2});
+  assert.deepEqual(all.sales,{units:6,cents:3150,count:2,pricedDays:2});
+  const one=ozonOrderStats({...report,costParts},snapshots,{ozData,code:"A"});
+  assert.equal(one.orders.cents,1500);
+  assert.equal(one.sales.cents,2500);
+});
+
+test("Не подменяем цену продавца ценой покупателя, чужим кабинетом или неполной суммой",()=>{
+  const costParts=[{day:from,code:"A",archive:true,sold:3,returned:1,beforeSppCents:500}];
+  const dailyProducts={[from]:{A:{orders:3,orderSum:15},B:{orders:1,orderSum:10}},[to]:{B:{orders:4,orderSum:16}}};
+  const stats=ozonOrderStats({...report,costParts},orders,{ozData:{dailyProducts}});
+  assert.equal(stats.days[0].ordersCents,null);
+  assert.equal(stats.days[0].salesCents,null);
+  assert.equal(stats.orders.pricedDays,1);
+  assert.equal(ozonOrderStats(report,orders,{ozData:{accountId:"99",dailyProducts}}).orders.cents,null);
+  const bad={[from]:day(from,{A:{units:3,sumCents:555,sellerSumCents:null}})};
+  assert.equal(ozonOrderStats(report,bad,{ozData:{dailyProducts}}).orders.cents,null);
 });

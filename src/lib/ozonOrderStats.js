@@ -9,12 +9,27 @@ function orderLines(snapshot,day,accountId) {
   return lines.every(([code,item]) => code && valid(item?.units)) ? lines : null;
 }
 
-function totals(days,key) {
-  const values = days.map(row => row[key]).filter(valid);
-  return {count:values.length, units:values.length ? values.reduce((sum,n) => sum+n,0) : null};
+// В старых снимках sumCents — цена покупателя. Для них сверяем сумму продавца с РНП этого проекта.
+function sellerAmount(item,metric) {
+  if (Object.hasOwn(item,"sellerSumCents")) return item.sellerSumCents;
+  if (metric?.orders !== item.units || !Number.isFinite(metric.orderSum) || metric.orderSum <= 0) return null;
+  return Math.round(metric.orderSum*100);
 }
 
-export function ozonOrderStats(report,snapshots,{code="",itemsOnly=false}={}) {
+function addAmount(previous,amount) {
+  return previous !== null && valid(amount) && valid(previous+amount) ? previous+amount : null;
+}
+
+function totals(days,key) {
+  const values = days.map(row => row[key]).filter(valid);
+  const amounts = days.map(row => row[key+"Cents"]).filter(valid);
+  const sum = numbers => numbers.length ? numbers.reduce((a,b) => a+b,0) : null;
+  return {count:values.length, units:sum(values), pricedDays:amounts.length, cents:sum(amounts)};
+}
+
+export function ozonOrderStats(report,snapshots,{code="",itemsOnly=false,ozData}={}) {
+  const account = ozData?.accountId ?? ozData?.clientId;
+  const metrics = account == null || String(account) === String(report.accountId) ? ozData?.dailyProducts : null;
   const missing = new Set(report.missingDays);
   for (const row of report.rows) if (row.unconfirmedTax) missing.add(row.day);
   const daily = new Map(), products = new Map();
@@ -22,12 +37,16 @@ export function ozonOrderStats(report,snapshots,{code="",itemsOnly=false}={}) {
     const day = new Date(t).toISOString().slice(0,10);
     const lines = orderLines(snapshots?.[day],day,report.accountId);
     let orders = lines ? 0 : null;
-    for (const [offer,{units}] of lines ?? []) {
+    let ordersCents = orders;
+    for (const [offer,item] of lines ?? []) {
+      const {units} = item;
       if (!units || (code && offer !== code)) continue;
       orders += units;
+      ordersCents = addAmount(ordersCents,sellerAmount(item,metrics?.[day]?.[offer]));
       products.set(offer,(products.get(offer) ?? 0)+units);
     }
-    daily.set(day,{day,orders,sales:missing.has(day) ? null : 0});
+    const sales = missing.has(day) ? null : 0;
+    daily.set(day,{day,orders,ordersCents,sales,salesCents:sales});
   }
   // Журнал сохраняет все продажи, в том числе без известной себестоимости.
   for (const sale of report.costParts) {
@@ -36,7 +55,11 @@ export function ozonOrderStats(report,snapshots,{code="",itemsOnly=false}={}) {
     if (sale.kind === "buyout" || sale.kind === "buyoutReturn") continue;
     if (!sale.archive && sale.cents <= 0) continue;
     const units = sale.archive ? sale.sold : sale.units;
+    if (units === 0 && sale.archive) continue;
     row.sales = valid(units) ? row.sales+units : null;
+    // В архиве при возвратах есть только нетто. В обычных строках сумма уже за все единицы.
+    const netOnly = sale.archive && sale.returned > 0;
+    row.salesCents = addAmount(row.salesCents,row.sales == null || netOnly ? null : sale.beforeSppCents);
   }
   const days = [...daily.values()];
   const ranked = [...products].map(([code,units]) => ({code,units}))

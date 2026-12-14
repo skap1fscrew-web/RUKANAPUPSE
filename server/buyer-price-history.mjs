@@ -35,12 +35,13 @@ export function buyerOrderDay(postings){
 export function buyerDay(postings,{day,capturedAt=new Date().toISOString()}={}){
  const items={},seen=new Set();for(const po of postings){
   const key=po.schema+':'+po.number;if(seen.has(key))throw Error('BUYER_DUPLICATE_POSTING');seen.add(key);
-  for(const line of po.lines){const x=items[line.code]||=( {units:0,pricedUnits:0,sumCents:0,schemas:{},missing:[]} );x.units+=line.quantity;x.schemas[po.schema]=(x.schemas[po.schema]||0)+line.quantity;
+  for(const line of po.lines){const x=items[line.code]||=( {units:0,pricedUnits:0,sumCents:0,sellerSumCents:0,schemas:{},missing:[]} );x.units+=line.quantity;x.schemas[po.schema]=(x.schemas[po.schema]||0)+line.quantity;
+   x.sellerSumCents=x.sellerSumCents==null||line.sellerCents==null?null:x.sellerSumCents+line.sellerCents*line.quantity;
    if(line.cents!=null){x.pricedUnits+=line.quantity;x.sumCents+=line.cents*line.quantity;}else x.missing.push({schema:po.schema,posting:po.number,sku:line.sku,currency:line.currency,quantity:line.quantity});
   }
  }
  for(const x of Object.values(items)){x.complete=x.units===x.pricedUnits;x.priceAfter=x.complete&&x.units>0?x.sumCents/100/x.units:null;}
- return {version:1,day,capturedAt,complete:Object.values(items).every(x=>x.complete),postings:postings.length,items,source:'Ozon: FBO /v2/posting/fbo/get, FBS /v4/posting/fbs/list; financial_data.products.customer_price; RUB'};
+ return {version:1,day,capturedAt,complete:Object.values(items).every(x=>x.complete),postings:postings.length,items,source:'Ozon: FBO /v2/posting/fbo/get, FBS /v4/posting/fbs/list; financial_data.products.customer_price, products.price; RUB'};
 }
 export async function buyerPriceTick(pool,project,{fetcher=fetch,pause=wait,maxRequests=50,now=new Date()}={}){
  const table=tableFor(project),today=historyDay(now),cfg=(await pool.query(`select value from ${table} where key='ozCfg'`)).rows[0]?.value;if(!cfg?.clientId||!cfg?.apiKey)return;

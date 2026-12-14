@@ -423,7 +423,7 @@ function Journal({rows,cost,tax,scope,byCode,filtered}) {
   </section>;
 }
 
-export default function OzonFinanceJournal({project,accountId,products,userId}) {
+export default function OzonFinanceJournal({ozData,project,accountId,products,userId}) {
   const storageKey=userId==null?null:`${project}:${accountId}:${userId}:ozonDashboards.v1`;
   const [hidden,setHidden]=useState(()=>readHidden(storageKey));
   const isVisible=id=>!hidden.includes(id);
@@ -560,7 +560,7 @@ export default function OzonFinanceJournal({project,accountId,products,userId}) 
           byCode={byCode} query={query} onQuery={setQuery} selected={product?.code??""} onSelect={setCode}/>}
         <div className="min-w-0">
           {product&&<h3 className="break-words font-semibold">{product.code}{selectedName&&" · "+selectedName}</h3>}
-          {showStats&&<OzonOrderStats key={responseKey+":"+scope+":"+code} report={report} history={orderHistory}
+          {showStats&&<OzonOrderStats ozData={ozData} key={responseKey+":"+scope+":"+code} report={report} history={orderHistory}
             code={product?.code} itemsOnly={scope==="item"} byCode={byCode}/>}
           <Journal key={`${responseKey}:${scope}:${code}:${type}`} rows={rows} cost={cost} tax={tax} scope={scope}
             byCode={byCode} filtered={!!type}/>

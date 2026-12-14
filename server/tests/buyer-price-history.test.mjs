@@ -11,7 +11,7 @@ test('Поддерживаются цена FBO числом и цена FBS о�
 });
 test('Средняя цена считается по единицам FBO+FBS, суммы хранятся в копейках',()=>{
  const result=buyerDay([{schema:'fbo',number:'1',lines:buyerLines(posting(2,100.25))},{schema:'fbs',number:'2',lines:buyerLines(posting(1,{amount:'200.50',currency:'RUB'}))}],{day:'2026-12-01'});
- const x=result.items['05589'];assert.equal(x.units,3);assert.equal(x.sumCents,40100);assert.equal(x.priceAfter,401/3);assert.deepEqual(x.schemas,{fbo:2,fbs:1});
+ const x=result.items['05589'];assert.equal(x.units,3);assert.equal(x.sumCents,40100);assert.equal(x.sellerSumCents,null);assert.equal(x.priceAfter,401/3);assert.deepEqual(x.schemas,{fbo:2,fbs:1});
 });
 test('Неполная цена не выдаётся за среднюю по всем заказам',()=>{
  const x=buyerDay([{schema:'fbo',number:'1',lines:buyerLines(posting(2,100))},{schema:'fbs',number:'2',lines:buyerLines(posting(1,null))}]).items['05589'];assert.equal(x.priceAfter,null);assert.equal(x.pricedUnits,2);assert.equal(x.units,3);
@@ -36,6 +36,7 @@ test('Очередь переживает остановку между загр
  values.get('ozBuyerSync').nextAt=0;
  await buyerPriceTick(pool,'droprise',{fetcher,pause:async()=>{},maxRequests:1});
  assert.equal(values.get('ozBuyerDay:'+today).items['05589'].priceAfter,100.25);
+ assert.equal(values.get('ozBuyerDay:'+today).items['05589'].sellerSumCents,40000);
  assert.equal(calls.filter(x=>x.endsWith('/get')).length,1);
  assert.deepEqual(values.get('ozSum').dailyProducts[today]['05589'],{orders:2,orderSum:400});
 });
