@@ -31,6 +31,22 @@ test('Вход сохраняет исходный bcrypt-пароль и выд
 test('WB: неправильный проект, период и окно не доходят до SQL; пустая история читается авторизованно',async()=>{
  assert.equal((await call('/api/wb-rnp?project=other&from=2026-12-01&to=2026-12-02')).status,400);assert.equal((await call('/api/wb-rnp?project=droprise&from=2026-99-01&to=2026-99-02')).status,400);assert.equal((await call('/api/wb-rnp?project=droprise&from=2026-12-01&to=2026-12-02&window=8')).status,400);const r=await call('/api/wb-rnp?project=droprise&from=2026-12-01&to=2026-12-02');assert.equal(r.status,200);assert.deepEqual((await r.json()).days,{});
 });
+test('Сводка доступна по сессии, только для подключённых площадок и периода до 31 дня',async()=>{
+ const path='/api/market-summary?from=2026-12-01&to=2026-12-02&';
+ assert.equal((await call(path+'project=droprise&market=wb',undefined,{cookie:''})).status,401);
+ for(const args of ['project=melori&market=ym','project=other&market=wb','project=droprise&market=other']){
+  assert.equal((await call(path+args)).status,400);
+ }
+ assert.equal((await call('/api/market-summary?project=droprise&market=ym&from=2026-11-01&to=2026-12-02')).status,400);
+ for(const [project,market] of [['droprise','wb'],['melori','wb'],['droprise','ym']]){
+  const response=await call(path+'project='+project+'&market='+market);
+  assert.equal(response.status,200);
+  const {report}=await response.json();
+  assert.equal(report.market,market);
+  assert.equal(report.project,project);
+  assert.deepEqual(Object.keys(report.days),['2026-12-01','2026-12-02']);
+ }
+});
 test('ЯМ: Мелори и неизвестные проекты не получают данные Москвина; некорректные даты отклоняются',async()=>{
  for(const project of ['melori','other'])assert.equal((await call('/api/yandex-rnp?project='+project+'&from=2026-12-01&to=2026-12-02')).status,400);
  assert.equal((await call('/api/yandex-calculator-context?project=melori&code=05532')).status,400);assert.equal((await call('/api/yandex-rnp?project=droprise&from=2026-99-01&to=2026-99-02')).status,400);

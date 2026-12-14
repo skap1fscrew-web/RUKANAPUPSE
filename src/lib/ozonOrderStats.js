@@ -64,7 +64,10 @@ export function ozonOrderStats(report,snapshots,{code="",codes,itemsOnly=false,o
     const netOnly = sale.archive && sale.returned > 0;
     row.salesCents = addAmount(row.salesCents,row.sales == null || netOnly ? null : sale.beforeSppCents);
   }
-  const days = [...daily.values()];
+  return orderStats([...daily.values()],products);
+}
+
+export function orderStats(days,products) {
   const ranked = [...products].map(([code,units]) => ({code,units}))
     .sort((a,b) => b.units-a.units || a.code.localeCompare(b.code,"ru"));
   const remaining=ranked.slice(ORDER_PREVIEW_LIMIT);

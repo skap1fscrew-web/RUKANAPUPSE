@@ -22,8 +22,9 @@ export function financeDays(rows){
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || row.currency !== 'RUB') continue;
   const entry = days[day] ??= {items:{},complete:true,source:'WB Finance daily · rrDate',accrualsVersion:WB_ACCRUALS_VERSION};
   if (!/^\d+$/.test(nm) || Number(nm) === 0) {
-    if (['forPay','deliveryService','paidStorage','deduction','paidAcceptance','penalty','additionalPayment'].some(field => Number(row[field]))) {
+    if (['forPay','deliveryService','paidStorage','deduction','paidAcceptance','penalty','additionalPayment','cashbackAmount','cashbackCommissionChange','cashbackDiscount'].some(field => Number(row[field]))) {
       entry.hasUnallocatedCharges = true;
+      addWbAccrualRow(entry.account ??= newWbAccrual(),row);
     }
     continue;
   }
@@ -80,7 +81,7 @@ async function saveDays(pool,table,prefix,incoming,today) {
   await save(pool,table,prefix+day,{...value,checkedAt:stamp()});
  }
 }
-async function loadWbProducts(pool,project) {
+export async function loadWbProducts(pool,project) {
  const table = project === 'melori' ? 'products' : 'droprise_products';
  const {rows} = await pool.query(`select data from ${table}`);
  return rows.map(({data}) => data).filter(p => !p.deletedAt && /^\d+$/.test(String(p.wb || '')));
@@ -95,12 +96,12 @@ export async function refreshWbRnp(pool,project,{fetcher=fetch,wait=pause,now=ne
  if(!token)throw Error('WB_CREDENTIALS');
  const products=await loadWbProducts(pool,project),ids=[...new Set(products.map(p=>Number(p.wb)))].filter(id=>Number.isSafeInteger(id)&&id>0);
  const closedDay=shift(today,-1);
- if(loadFunction && ids.length && sync.abcOrders?.to!==closedDay && (!sync.abcOrders?.nextAt || Date.now()>=sync.abcOrders.nextAt)){
+ if(loadFunction && ids.length && (sync.abcOrders?.to!==closedDay || !sync.abcOrders?.sellerAmounts) && (!sync.abcOrders?.nextAt || Date.now()>=sync.abcOrders.nextAt)){
   try{
    const snapshot=await collectWbAbcOrders(await loadFunction('wb-orders'),token,ids,today);
    const previous=await read(pool,table,WB_ABC_ORDERS_KEY);
    await save(pool,table,WB_ABC_ORDERS_KEY,mergeWbAbcHistory(previous,snapshot));
-   sync.abcOrders={to:snapshot.to,checkedAt:stamp()};
+   sync.abcOrders={to:snapshot.to,sellerAmounts:true,checkedAt:stamp()};
   }catch(error){
    sync.abcOrders={...sync.abcOrders,error:/^WB_ABC_[A-Z_0-9]+$/.test(error.message)?error.message:'WB_ABC_FAILED',nextAt:Date.now()+60*60000};
   }

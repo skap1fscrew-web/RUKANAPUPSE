@@ -1,3 +1,4 @@
+import {marketSummary} from "./lib/marketSummary";
 import React, {useEffect,useId,useMemo,useRef,useState} from "react";
 import {X,ChevronRight,Wallet,TrendingUp,Percent,ShoppingBag,Megaphone,PieChart,Truck,TriangleAlert,Layers,Store,ListChecks} from "lucide-react";
 import {advertisingMetrics,categoryOf} from "./lib/ozonJournalAds";
@@ -117,6 +118,7 @@ function DashboardTile({id,label,stat}) {
       <strong className="min-w-0 break-words text-[clamp(14px,12cqi,20px)] font-bold leading-[1.15] tracking-[-0.035em]">
         {decimal<0?value:<>{value.slice(0,decimal)}<span className="text-[0.65em] tracking-[-0.02em]">{value.slice(decimal)}</span></>}
       </strong>
+      {stat.reason&&<span className="text-[11px] font-medium">{stat.reason}</span>}
       {quantity!=null&&<span className="ml-auto rounded-md bg-white px-1.5 py-0.5 text-[11px] font-semibold"><b className="font-bold">{quantity}</b> шт.</span>}
     </dd>
     <dd id={hintId} role="tooltip" hidden={!open}
@@ -215,7 +217,7 @@ const rowForms={one:"строка",few:"строки",many:"строк"};
 const plural=new Intl.PluralRules("ru-RU");
 const rowCount=count=>count+" "+(rowForms[plural.select(count)]??"строк");
 
-function Efficiency({metric,scope,visible,ads,split}) {
+function Efficiency({market,metric,scope,visible,ads,split}) {
   if(!visible.length)return null;
   const stats={
     profit:{value:tileMoney(metric.profitCents,true),amount:metric.profitCents,
@@ -237,6 +239,27 @@ function Efficiency({metric,scope,visible,ads,split}) {
       tip:"Расходы на логистику за период / количество проданных единиц за вычетом возвратов",caption:"На чистую продажу"},
     penalties:{value:tileMoney(metric.penaltyCents,true),amount:metric.penaltyCents,tip:"Штрафы с учётом корректировок Ozon"},
   };
+  if(market!=="ozon") {
+    stats.logistics.tip="Стоимость доставки до зачёта баллов / количество единиц в отчёте о доставке";
+    stats.logistics.caption="На единицу доставки";
+    if(market==="wb") {
+      if(metric.partialProfit) for(const id of ["profit","roi","margin"]) stats[id].reason="Частично";
+      stats.logistics.tip="Доставка и возвраты / количество единиц по логистике WB";
+      stats.realization.tip="Розничная сумма продаж WB за вычетом возвратов";
+      stats.margin.caption="От реализации";
+      stats.margin.tip="Чистая прибыль / реализация WB за вычетом возвратов";
+      stats.adSpend.tip="Продвижение WB по отчёту или расходы кампаний, если нет списания по карточке";
+      stats.penalties.tip="Штрафы с учётом корректировок WB";
+    }
+    for(const [id,stat] of Object.entries(stats)) if(stat.value==="—") {
+      stat.amount=null;
+      stat.quantity=null;
+      stat.caption=null;
+      stat.reason=market==="ym" && ["adSpend","adRatio"].includes(id)?"Нет разбивки по ИП":
+        market==="ym" && id!=="logistics"?"Нет полного отчёта":"Недостаточно данных";
+      if(market==="ym" && id!=="logistics") stat.tip=stat.reason;
+    }
+  }
   const columns=visible.length===1?"grid-cols-1":split||visible.length<=2?"grid-cols-2":
     visible.length%3===0?"grid-cols-2 md:grid-cols-3":"grid-cols-2 md:grid-cols-4";
   return <section className="mb-3 min-w-0"
@@ -274,7 +297,7 @@ function CostEntries({parts,byCode}) {
           (part.kind&&kinds[part.kind])||(part.cents>0?"Продажа":"Возврат");
         const source=part.archive?"МойСклад · архив по дням":part.sourceDay&&
           `${part.costStatus==="earlier-snapshot"?"Более ранний снимок РНП":"РНП на дату продажи"}, ${dateLabel(part.sourceDay)} · ${part.units} шт. × ${money(part.unitCost*100)}`;
-        const details=amount==null?(costIssues[part.costStatus]??"Себестоимость не найдена"):
+        const details=amount==null?(part.reason??costIssues[part.costStatus]??"Себестоимость не найдена"):
           [source,exclusions[part.exclusion],part.approximate&&part.costStatus!=="earlier-snapshot"&&"Предварительно"].filter(Boolean).join(" · ");
         return <li key={part.id} className="flex items-start justify-between gap-2 py-1.5">
           <div className="min-w-0 break-words">
@@ -300,7 +323,7 @@ function groupOperations(rows) {
     const order=rank<0?groupOrder.length:rank;
     const article=byTitle.get(row.title)??{title:row.title,order,rows:[],amount:0};
     article.rows.push(row);
-    article.amount+=row.cents;
+    article.amount=article.amount==null || row.cents==null?null:article.amount+row.cents;
     article.order=Math.min(article.order,order);
     byTitle.set(row.title,article);
   }
@@ -371,16 +394,19 @@ function Disclosure({title,amount,group=false,summary=false,amountHint,children}
   </div>;
 }
 
-function Journal({rows,cost,tax,scope,byCode}) {
+function Journal({market,partial,rows,cost,tax,scope,byCode}) {
   const groups=useMemo(()=>groupOperations(rows),[rows]);
-  const subtotal=rows.reduce((sum,row)=>sum+row.cents,0);
+  const heading=market==="ym"?"Услуги ЯМ":"Начисления "+marketNames[market];
+  const incomplete=(partial && (scope==="all"||scope==="item")) || rows.some(row=>row.cents==null);
+  const subtotal=incomplete?null:rows.reduce((sum,row)=>sum+row.cents,0);
   const showInternal=!!(cost||tax);
+  const missingInternal=market==="ym" && (scope==="all"||scope==="item");
   return <section className="min-w-0 mt-1" aria-label="Журнал начислений">
-    {rows.length>0&&<Disclosure summary title={scope==="all"?"Начисления Ozon":"Начисления Ozon по выборке"} amount={subtotal}>
+    {rows.length>0&&<Disclosure summary title={scope==="all"?heading:heading+" по выборке"} amount={subtotal}>
       {categories.map(([id,label])=>{
         const articles=groups.get(id);
         if(!articles?.length)return null;
-        const amount=articles.reduce((sum,article)=>sum+article.amount,0);
+        const amount=articles.some(article=>article.amount==null)?null:articles.reduce((sum,article)=>sum+article.amount,0);
         return <Disclosure key={id} title={label} amount={amount} group>
           {articles.map(article=><Disclosure key={article.title} title={article.title} amount={article.amount}>
             <DailyBreakdown rows={article.rows} amountOf={operationAmount}
@@ -389,7 +415,7 @@ function Journal({rows,cost,tax,scope,byCode}) {
         </Disclosure>;
       })}
     </Disclosure>}
-    {showInternal&&<Disclosure summary title="Внутренний учёт" amount={cost?.amount==null&&!tax?null:(cost?.amount??0)+(tax?.amount??0)}>
+    {showInternal&&<Disclosure summary title="Внутренний учёт" amount={(partial || (cost?.amount==null&&!tax))?null:(cost?.amount??0)+(tax?.amount??0)}>
         {cost&&<Disclosure group title={costTitle} amount={cost.amount} amountHint="Сумма, учтённая в ЧП">
           <CostBreakdown parts={cost.parts} byCode={byCode}/>
         </Disclosure>}
@@ -398,12 +424,27 @@ function Journal({rows,cost,tax,scope,byCode}) {
             renderEntries={rows=><OperationBreakdown rows={rows} byCode={byCode} showScope/>}/>
         </Disclosure>}
     </Disclosure>}
-    {!rows.length&&!showInternal&&<p className="py-2 text-[#626879]">За выбранный период операций нет</p>}
+    {missingInternal&&<Disclosure summary title="Внутренний учёт" amount={null}>
+      <p className={subtle+" pl-5"}>Для себестоимости и налога нужны подтверждённые продажи и возвраты ЯМ.</p>
+    </Disclosure>}
+    {!rows.length&&!showInternal&&<p className="py-2 text-[#626879]">{scope==="pending"?"Нет операций к сверке":scope==="account"&&market==="ym"?"Общие расходы кабинета ЯМ пока недоступны":partial?"Нет подтверждённых операций за период":"За выбранный период операций нет"}</p>}
   </section>;
 }
 
-export default function OzonFinanceJournal({ozData,project,accountId,products,userId}) {
-  const storageKey=userId==null?null:`${project}:${accountId}:${userId}:ozonDashboards.v1`;
+const marketNames={ozon:"Ozon",wb:"WB",ym:"ЯМ"};
+
+export default function OzonFinanceJournal(props) {
+  const [period,setPeriod]=useState(recentPeriod);
+  const [market,setMarket]=useState(props.accountId?"ozon":"wb");
+  return <MarketJournal key={market} {...props} {...{market,setMarket,period,setPeriod}}/>;
+}
+
+function MarketJournal({ozData,project,accountId,products,userId,market,setMarket,period,setPeriod}) {
+  const ozon=market==="ozon";
+  const unavailable=ozon&&!accountId;
+  const owner=market==="ym"?"ИП Москвин · FBY, FBS и Экспресс. Для расчёта прибыли нужен полный отчёт о начислениях.":
+    (project==="droprise"?"ИП Капитин":"ИП Чатова")+" · Комиссия уже учтена в перечислении WB. Налог предварительный.";
+  const storageKey=userId==null?null:`${project}:${ozon?accountId:market}:${userId}:${market}Dashboards.v1`;
   const [hidden,setHidden]=useState(()=>readHidden(storageKey));
   const isVisible=id=>!hidden.includes(id);
   function toggleDashboard(id) {
@@ -414,31 +455,32 @@ export default function OzonFinanceJournal({ozData,project,accountId,products,us
       catch { /* При запрете записи выбор действует до закрытия сводки. */ }
     }
   }
-  const [period,setPeriod]=useState(recentPeriod);
   const [scope,setScope]=useState("all");
   const [selected,setSelected]=useState([]);
   const [retry,setRetry]=useState(0);
   const [response,setResponse]=useState(null);
-  const params=new URLSearchParams({project,...period}).toString();
+  const params=new URLSearchParams({project,...period,...(ozon?{}:{market})}).toString();
   const showStats=isVisible("statistics")&&scope==="all";
-  const orderHistory=useOrderHistory(scope==="all"?params:null);
+  const orderHistory=useOrderHistory(ozon&&accountId&&scope==="all"?params:null);
   const responseKey=`${accountId}:${params}:${retry}`;
   useEffect(()=>{
+    if(unavailable)return;
     const controller=new AbortController();
-    fetch(`/api/ozon-finance-journal?${params}`,{credentials:"same-origin",signal:controller.signal})
+    fetch(`/api/${ozon?"ozon-finance-journal":"market-summary"}?${params}`,{credentials:"same-origin",signal:controller.signal})
       .then(reply=>{if(!reply.ok)throw new Error();return reply.json();})
       .then(({report})=>{if(!controller.signal.aborted)setResponse({key:responseKey,report});})
       .catch(()=>{if(!controller.signal.aborted)setResponse({key:responseKey,error:true});});
     return ()=>controller.abort();
-  },[params,responseKey]);
-  const current=response?.key===responseKey?response:null;
-  const rawReport=current?.report&&String(current.report.accountId)===String(accountId)?current.report:null;
-  const history=response?.report&&String(response.report.accountId)===String(accountId)?response.report:null;
+  },[params,responseKey,ozon,unavailable]);
+  const current=unavailable?{}:response?.key===responseKey?response:null;
+  const rawReport=current?.report&&(ozon?String(current.report.accountId)===String(accountId):
+    current.report.market===market&&current.report.project===project&&current.report.from===period.from&&current.report.to===period.to)?current.report:null;
+  const history=ozon&&response?.report&&String(response.report.accountId)===String(accountId)?response.report:null;
   const codes=useMemo(()=>new Set(scope==="all"?selected:[]),[scope,selected]);
   const selectionKey=JSON.stringify([...codes]);
-  const report=useMemo(()=>filterOzonJournal(rawReport,codes),[rawReport,codes]);
+  const report=useMemo(()=>ozon?filterOzonJournal(rawReport,codes):marketSummary(rawReport,codes),[rawReport,codes,ozon]);
   const metric=report?.metrics.all;
-  const ads=useMemo(()=>advertisingMetrics(report,metric?.realizationCents),[report,metric]);
+  const ads=useMemo(()=>report?.ads??advertisingMetrics(report,metric?.realizationCents),[report,metric]);
   const byCode=useMemo(()=>{
     const byCode=new Map((rawReport?.products??[]).map(row=>[row.code,row]));
     for(const row of products) {
@@ -481,12 +523,19 @@ export default function OzonFinanceJournal({ozData,project,accountId,products,us
     };
   },[report,metric,scope]);
   return <div className="rounded-2xl bg-white text-sm text-[#1E2024]">
-    <header className="relative flex flex-wrap items-center gap-x-6 gap-y-2 px-3 py-3 sm:px-4 lg:flex-nowrap lg:py-3.5">
+    <header className="relative flex flex-wrap items-center gap-x-6 gap-y-2 px-3 py-3 sm:px-4 xl:flex-nowrap lg:py-3.5">
       <div className="flex items-center gap-3 whitespace-nowrap">
         <h2 aria-label="Сводка начислений" className="text-sm font-semibold tracking-[-0.03em]">СВОДКА</h2>
-        <p className="text-xs font-semibold text-[#626879]">{project==="droprise"?"Дропрайс":"Мелори"} · Ozon</p>
+        <p className="text-xs font-semibold text-[#626879]">{project==="droprise"?"Дропрайс":"Мелори"}</p>
       </div>
-      <div className="order-last flex w-full min-w-0 flex-wrap items-center gap-2 text-[12.5px] font-semibold text-[#626879] lg:order-none lg:w-auto lg:flex-nowrap">
+      <div className="order-last flex w-full min-w-0 flex-wrap items-center gap-2 text-[12.5px] font-semibold text-[#626879] xl:order-none xl:w-auto xl:flex-nowrap">
+        <div role="group" aria-label="Маркетплейс" className="flex shrink-0 rounded-[10px] bg-[#F5F6F8]">
+          {Object.entries(marketNames).filter(([id])=>id!=="ym"||project==="droprise").map(([id,label])=>
+            <button type="button" key={id} onClick={()=>setMarket(id)} aria-pressed={market===id}
+              className={"h-8 rounded-[10px] px-3 focus-visible:outline-[#477AB1] "+(market===id?"bg-[#1E2023] text-white":"hover:text-[#1E2023]")}>
+              {label}
+            </button>)}
+        </div>
         <div role="group" aria-label="Привязка" className="flex shrink-0 rounded-[10px] bg-[#F5F6F8]">
           {scopes.map(([id,label,Icon])=><button type="button" key={id} onClick={()=>setScope(id)} aria-pressed={scope===id}
             title={label} aria-label={label}
@@ -497,10 +546,10 @@ export default function OzonFinanceJournal({ozData,project,accountId,products,us
         <span aria-hidden="true" className="hidden h-5 w-px shrink-0 bg-[#DFE3EB] lg:block"/>
         <OzonJournalPeriod period={period} today={historyDay()} first={history?.first} latest={history?.latest} onChange={setPeriod}/>
         {scope==="all"&&<OzonProductFilter products={choices} selected={selected} onApply={setSelected}
-          loading={!current||(!orderHistory.days&&!orderHistory.error)}/>}
+          loading={!current||(ozon&&!orderHistory.days&&!orderHistory.error)}/>}
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
-        {report&&<JournalWarnings key={`${scope}:${selectionKey}`} report={report} metric={metric} itemsOnly={codes.size>0}/>}
+        {ozon&&report&&<JournalWarnings key={`${scope}:${selectionKey}`} report={report} metric={metric} itemsOnly={codes.size>0}/>}
         <DashboardMenu toolbar options={dashboardOptions} isVisible={isVisible} onToggle={toggleDashboard}
           hint="Для сводки проекта в этом браузере"/>
       </div>
@@ -512,13 +561,14 @@ export default function OzonFinanceJournal({ozData,project,accountId,products,us
     {report&&<div className="min-w-0 px-3 pb-4 pt-1 sm:px-4">
       <div className={showStats?"grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,1.04fr)_minmax(0,1fr)]":"min-w-0"}>
         <div className="min-w-0">
-          <Efficiency visible={dashboards.filter(([id])=>isVisible(id))} metric={metric} ads={ads} split={showStats}
-            scope={codes.size===1?`товара ${selected[0]}`:codes.size?"выбранных товаров":"кабинета"}/>
-          <Journal key={`${responseKey}:${scope}:${selectionKey}`} rows={rows} cost={cost} tax={tax} scope={codes.size?"item":scope}
+          {(ozon||scope==="all")&&<Efficiency market={market} visible={dashboards.filter(([id])=>isVisible(id))} metric={metric} ads={ads} split={showStats}
+            scope={codes.size===1?`товара ${selected[0]}`:codes.size?"выбранных товаров":"кабинета"}/>}
+          {!ozon&&<p className={subtle+" mb-2"}>{[owner,...report.notices].join(" ")}</p>}
+          <Journal market={market} partial={report.partial} key={`${responseKey}:${scope}:${selectionKey}`} rows={rows} cost={cost} tax={tax} scope={codes.size?"item":scope}
             byCode={byCode}/>
         </div>
         {showStats&&<OzonOrderStats ozData={ozData} key={responseKey+":"+selectionKey} report={rawReport} history={orderHistory}
-          codes={codes} byCode={byCode}/>}
+          market={market} provided={report.stats} codes={codes} byCode={byCode}/>}
       </div>
     </div>}
   </div>;

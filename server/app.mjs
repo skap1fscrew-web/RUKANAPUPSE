@@ -1,3 +1,4 @@
+import {loadMarketSummary} from './market-summary.mjs';
 import {logisticsPerSale} from './logistics-history.mjs';
 import {loadYandexRnp,loadYandexCalculatorContext} from './yandex-rnp.mjs';
 import {loadWbRnp,loadWbRnpAccruals} from './wb-rnp.mjs';
@@ -86,6 +87,12 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,tel
     const project=url.searchParams.get('project');
     if(!['droprise','melori'].includes(project))throw new ApiError(400,'Некорректный проект');
     return json(await readProductAbcReview(pool,project));
+   }
+   if(path==='/api/market-summary'&&request.method==='GET'){
+    const {project,market,from,to}=Object.fromEntries(url.searchParams);
+    if(!['droprise','melori'].includes(project)||!(market==='wb'||(project==='droprise'&&market==='ym'))||
+       !validOzonRnpAccrualRange(from,to))throw new ApiError(400,'Недоступная площадка, проект или период');
+    return json({report:await loadMarketSummary(pool,project,market,from,to)});
    }
    if(path==='/api/ozon-finance-journal'&&request.method==='GET'){
     const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to');

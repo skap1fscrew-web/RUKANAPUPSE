@@ -4,7 +4,7 @@ import {estimateIncomeTax, ozonIncomeTaxSettings} from './ozon-rnp-tax.mjs';
 import {loadTaxSettings} from './tax-settings.mjs';
 import {taxEntities} from './tax-entities.mjs';
 
-export const WB_ACCRUALS_VERSION = 1;
+export const WB_ACCRUALS_VERSION = 2;
 
 const expenses = [
   ['deliveryService', 'logistics', 'Доставка и возвраты'],
@@ -75,8 +75,13 @@ export function addWbAccrualRow(item, row) {
   }
   for (const [field, label, direction] of loyalty) {
     const cents = money(row[field]);
-    if (cents == null || (!sign && cents)) incomplete();
-    addLine(item, field === 'cashbackDiscount' ? 'compensation' : 'other', label, sign * direction * cents);
+    // У отдельных списаний нет типа документа. Знак корректировки уже есть в сумме.
+    const signedCharge = !row.docTypeName && (
+      (field === 'cashbackAmount' && operation === 'Сумма баллов, удержанных в рамках акции "Баллы за отзывы"') ||
+      (field === 'cashbackCommissionChange' && operation === 'Стоимость участия в программе лояльности'));
+    const factor = signedCharge ? 1 : sign;
+    if (cents == null || (!factor && cents)) incomplete();
+    addLine(item, field === 'cashbackDiscount' ? 'compensation' : 'other', label, factor * direction * cents);
   }
   const adjustment = money(row.additionalPayment);
   if (adjustment == null) incomplete();
@@ -87,7 +92,7 @@ export function newWbAccrual() {
   return {amountCents:0, lines:{}, realizationCents:0, sales:{cents:0,units:0}, returns:0};
 }
 
-export async function buildWbAccrualHistory(pool, project, from, to, history, products, showProfit) {
+export function wbProductLinks(products) {
   const candidates = new Map();
   for (const product of products) {
     const code = String(product.code ?? '').split('_')[0];
@@ -97,10 +102,14 @@ export async function buildWbAccrualHistory(pool, project, from, to, history, pr
     matches.add(code);
     candidates.set(nm, matches);
   }
-  const links = new Map([...candidates].filter(([,codes]) => codes.size === 1).map(([nm,codes]) => [nm,[...codes][0]]));
+  return new Map([...candidates].filter(([,codes]) => codes.size === 1).map(([nm,codes]) => [nm,[...codes][0]]));
+}
+
+export async function buildWbAccrualHistory(pool, project, from, to, history, products, showProfit) {
+  const links = wbProductLinks(products);
   const owner = taxEntities.find(({wb}) => wb?.project === project);
   const dates = Object.entries(history.days).filter(([,day]) =>
-    day.finance?.complete && day.finance.accrualsVersion === WB_ACCRUALS_VERSION);
+    day.finance?.complete && [1, WB_ACCRUALS_VERSION].includes(day.finance.accrualsVersion));
   const months = [...new Set(dates.map(([day]) => day.slice(0,7)))];
   const taxByMonth = new Map(await Promise.all(months.map(async month => {
     const rates = await loadTaxSettings(pool, month);

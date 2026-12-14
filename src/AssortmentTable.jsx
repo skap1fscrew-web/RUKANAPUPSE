@@ -9988,7 +9988,7 @@ function nodeIsDone(n) { return (n.checklist && n.checklist.length) ? n.checklis
 // Обёртка: список карт-стратегий + переключатель. Новая карта создаётся по выбранному шаблону.
 // ---- Вкладка «РНП»: данные РНП из карточек по всем товарам (дни × строки) ----
 function SummaryTab({ ozData, userId, project, ozAccount, products, loaded }) {
-  if (loaded && ozAccount && isTimeweb) {
+  if (loaded && isTimeweb) {
     return <OzonFinanceJournal ozData={ozData} key={`${project}:${ozAccount}:${userId}`} userId={userId} project={project} accountId={ozAccount} products={products} />;
   }
   return <section className="rounded-2xl bg-white px-4 py-3 text-[#1E2024]">

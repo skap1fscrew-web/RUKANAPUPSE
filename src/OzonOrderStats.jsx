@@ -2,7 +2,7 @@ import React,{useEffect,useMemo,useRef,useState} from "react";
 import OzonOrderedProducts from "./OzonOrderedProducts";
 import {ozonOrderStats,ORDER_PREVIEW_LIMIT} from "./lib/ozonOrderStats";
 
-const series=[
+const baseSeries=[
   {key:"orders",label:"Заказано",color:"#166bd3",background:"#ecf3fc"},
   {key:"sales",label:"Выкуплено",color:"#6db9f0",background:"#eff7fd"},
 ];
@@ -61,7 +61,7 @@ function ChartLine({days,field,color,area,x,y,spacing,active}) {
   });
 }
 
-function DailyChart({days,money}) {
+function DailyChart({days,money,series}) {
   const chart=useRef(null);
   const [width,setWidth]=useState(500);
   const [active,setActive]=useState(null);
@@ -113,12 +113,12 @@ function DailyChart({days,money}) {
     </svg>
     <input type="range" min="0" max={days.length-1} value={active??0}
       className="sr-only" aria-label="День на графике"
-      aria-valuetext={[date(selected.day),...series.map(({key,label})=>label+" до СПП "+rub(selected[key+"Cents"])+", "+units(selected[key]))].join(", ")}
+      aria-valuetext={[date(selected.day),...series.map(({key,label})=>label+" "+rub(selected[key+"Cents"])+", "+units(selected[key]))].join(", ")}
       onFocus={()=>setActive(0)} onBlur={()=>setActive(null)} onChange={event=>setActive(event.target.valueAsNumber)}
       onKeyDown={event=>{if(event.key==="Escape")event.currentTarget.blur();}}/>
     {point&&<div className="pointer-events-none absolute top-0 rounded-xl bg-[#1E2023] p-3 text-[11px] text-white shadow-md"
       style={{width:tipWidth,left:Math.max(0,Math.min(width-tipWidth,x(active)>width/2?x(active)-tipWidth-12:x(active)+12))}}>
-      <b>{date(point.day)}</b> · До СПП
+      <b>{date(point.day)}</b>
       {series.map(({key,label})=><div key={key} className="mt-1 flex flex-wrap justify-between gap-x-1">{label}
         <b>{rub(point[key+"Cents"])} · {units(point[key])}</b></div>)}
     </div>}
@@ -131,7 +131,7 @@ function SummaryCard({seriesItem,stat,money,length,loading}) {
   const quantity=loading?"…":units(stat.units);
   return <div className="min-w-0 rounded-xl px-3 py-2.5" style={{background}}>
     <div className="flex items-center gap-1.5 font-semibold text-[#626879]">
-      <span className="h-[3px] w-4 shrink-0 rounded-full" style={{background:color}}/>{label} до СПП
+      <span className="h-[3px] w-4 shrink-0 rounded-full" style={{background:color}}/>{label}
     </div>
     <div className="mt-1 flex flex-wrap items-center justify-between gap-x-1 gap-y-1">
       <b className="text-xl leading-tight tracking-tight">{money?amount:quantity}</b>
@@ -139,15 +139,18 @@ function SummaryCard({seriesItem,stat,money,length,loading}) {
     </div>
     {!loading&&stat.count>0&&(stat.count<length||stat.pricedDays<stat.count)&&
       <div className={caption+" mt-1"}>{stat.pricedDays===stat.count?"Данные за "+stat.count+" из "+length+" дн.":
-        (stat.pricedDays?rub(stat.cents)+" за "+stat.pricedDays+" из "+length+" дн.":"Нет данных о цене до СПП")+(stat.count<length?" · шт. за "+stat.count+" дн.":"")}</div>}
+        (stat.pricedDays?rub(stat.cents)+" за "+stat.pricedDays+" из "+length+" дн.":"Нет данных о сумме")+(stat.count<length?" · шт. за "+stat.count+" дн.":"")}</div>}
   </div>;
 }
 
-export default function OzonOrderStats({ozData,report,history,byCode,codes}) {
-  const [money,setMoney]=useState(true);
-  const stats=useMemo(()=>ozonOrderStats(report,history.days,{codes,ozData}),[ozData,report,history.days,codes]);
+export default function OzonOrderStats({ozData,report,history,byCode,codes,market="ozon",provided}) {
+  const ym=market==="ym",wb=market==="wb";
+  const [money,setMoney]=useState(!ym);
+  const series=baseSeries.map(item=>({...item,label:item.key==="orders"?
+    (ym?"Заказано до скидки":"Заказано до СПП"):(ym?"Выкуплено":wb?"Выкуплено по отчёту":"Выкуплено до СПП")}));
+  const stats=useMemo(()=>provided??ozonOrderStats(report,history.days,{codes,ozData}),[ozData,report,history.days,codes,provided]);
   const {days,top,remaining,other,orders}=stats;
-  const loading=!history.days&&!history.error;
+  const loading=!provided&&!history.days&&!history.error;
   const coverage=stat=>stat.count>0&&stat.count<days.length?" ("+stat.count+" из "+days.length+" дн.)":"";
   return <section aria-label="Статистика заказов" className="grid min-w-0 gap-4 border-t border-[#E1E4EA] pt-4 text-xs tabular-nums md:border-l md:border-t-0 md:pl-4 md:pt-0">
     <div className="min-w-0">
@@ -163,10 +166,11 @@ export default function OzonOrderStats({ozData,report,history,byCode,codes}) {
         {series.map(item=><SummaryCard key={item.key} seriesItem={item} stat={stats[item.key]}
           money={money} length={days.length} loading={loading&&item.key==="orders"}/>)}
       </div>
-      {series.some(({key})=>stats[key][money?"pricedDays":"count"]>0)?<DailyChart days={days} money={money}/>:
+      {series.some(({key})=>stats[key][money?"pricedDays":"count"]>0)?<DailyChart days={days} money={money} series={series}/>:
         <p className="py-12 text-center text-[#626879]">{loading?"Загружаем заказы…":money&&
-          (orders.count||stats.sales.count)?"Нет данных о цене до СПП. Переключитесь на штуки.":"Нет данных по дням"}</p>}
-      <p className={caption}>Заказы без отмен · Выкупы покупателей по дате начисления Ozon, без вычета возвратов</p>
+          (orders.count||stats.sales.count)?"Нет данных о сумме. Переключитесь на штуки.":"Нет данных по дням"}</p>}
+      <p className={caption}>Заказы без отмен · {ym?"Выкупы по дате доставки, доступны только в штуках":wb?
+        "Выкупы по дате отчёта WB, без вычета возвратов":"Выкупы покупателей по дате начисления Ozon, без вычета возвратов"}</p>
     </div>
     <div className="min-w-0 border-t border-[#E1E4EA] pt-3">
       <h3 className={title}>Заказанные товары<span className={caption}>{codes.size!==1&&"Топ-"+ORDER_PREVIEW_LIMIT+" · "}шт.</span></h3>

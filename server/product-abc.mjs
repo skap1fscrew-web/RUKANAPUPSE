@@ -158,7 +158,12 @@ export function mergeWbAbcHistory(previous, snapshot) {
     const [id, day] = key.split(':');
     if (day >= oldest && day < snapshot.from && /^\d+$/.test(id)) (history[day] ??= {})[id] = count;
   }
-  return {...snapshot, history};
+  const sellerCents = {...snapshot.sellerCents};
+  for (const [key, cents] of Object.entries(previous?.sellerCents ?? {})) {
+    const [,day] = key.split(':');
+    if (day >= oldest && day < snapshot.from) sellerCents[key] = cents;
+  }
+  return {...snapshot, history, sellerCents};
 }
 
 export async function collectWbAbcOrders(handler, token, nmIds, today) {
@@ -168,16 +173,21 @@ export async function collectWbAbcOrders(handler, token, nmIds, today) {
   const response = await handler(new Request('https://internal/functions/v1/wb-orders', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({apiKey: token, dateFrom: from, dateTo: to, nmIds, includeSums: true}),
+    body: JSON.stringify({apiKey: token, dateFrom: from, dateTo: to, nmIds, includeSums: true, sellerOnly: true}),
   }));
   if (!response.ok) throw new Error('WB_ABC_HTTP_' + response.status);
   const data = await response.json();
   if (data.from !== from || data.to !== to || !data.counts) throw new Error('WB_ABC_PERIOD');
-  const counts = {};
+  const counts = {}, sellerCents = {};
   for (const id of nmIds) for (const day of days) {
-    const key = id + ':' + day;
-    if (!quantity(data.counts[key])) throw new Error('WB_ABC_INCOMPLETE');
-    counts[key] = data.counts[key];
+    if (!quantity(data.counts[id+':'+day])) throw new Error('WB_ABC_INCOMPLETE');
   }
-  return {from, to, counts};
+  for (const [key,count] of Object.entries(data.counts)) {
+    if (!/^\d+:\d{4}-\d{2}-\d{2}$/.test(key) || !days.includes(key.split(':')[1]) || !quantity(count)) continue;
+    counts[key] = count;
+    if (counts[key] && data.sums?.[key+':n'] === counts[key] && data.sums[key] > 0) {
+      sellerCents[key] = Math.round(data.sums[key]*100);
+    }
+  }
+  return {from, to, counts, sellerCents};
 }
