@@ -37,11 +37,6 @@ body { margin: 0; }
   margin-top: .4944em;
 }
 
-/* пульсация значка «Фокус» в шапке */
-@keyframes focusPulse { 0%, 100% { transform: scale(0.8); } 50% { transform: scale(1.2); } }
-.focus-pulse { animation: focusPulse 1.6s ease-in-out infinite; transform-origin: center; }
-@media (prefers-reduced-motion: reduce) { .focus-pulse { animation: none; } }
-
 /* бегущая строка в верхней шапке */
 @keyframes rnpMq { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 .rnp-mq { -webkit-mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent); mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent); }
@@ -514,6 +509,124 @@ body { margin: 0; }
 @media (prefers-reduced-motion: reduce) { .rnp-scroll-track { transition: none; } }
 
 /* Сохраняем размеры доски при смене масштаба и подсветке перетаскивания. */
+.focus-view {
+  --focus-line: #e8ebf0;
+  --focus-muted: #636879;
+  --focus-soft: #f5f6f8;
+  container-type: inline-size;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  color: #1e2023;
+  font-size: 13px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.focus-brief {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 11px;
+  padding: 8px 12px;
+  margin-bottom: 14px;
+  background: var(--focus-soft);
+  color: var(--focus-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.focus-brief input, .focus-query {
+  min-width: 0;
+  width: 100%;
+  border-radius: 7px;
+  padding: 4px;
+  background: transparent;
+  color: #1e2023;
+  font-size: 13px;
+}
+.focus-query { padding: 7px 9px; background: var(--focus-soft); margin-bottom: 6px; }
+.focus-brief input:focus { background: white; }
+.focus-brief > span { border-left: 1px solid #dfe3eb; padding-left: 12px; }
+.focus-board {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--focus-line);
+}
+.focus-column {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  padding: 0 clamp(8px, 1cqw, 16px);
+}
+.focus-column + .focus-column { border-left: 1px solid var(--focus-line); }
+.focus-heading, .focus-heading button, .focus-tool, .focus-due, .focus-period, .focus-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.focus-heading { justify-content: space-between; min-height: 46px; flex-wrap: wrap; gap: 3px; padding: 5px 0; }
+.focus-heading button { font-weight: 700; min-height: 26px; border-radius: 8px; }
+.focus-tool { justify-content: center; width: 29px; height: 29px; border-radius: 8px; color: #636879; }
+.focus-heading button:first-child > svg, .focus-row > svg, .focus-batch svg { color: var(--focus-muted); }
+.focus-count, .focus-due {
+  background: var(--focus-soft);
+  color: var(--focus-muted);
+  font-size: 11.5px;
+  border-radius: 7px;
+  padding: 3px 7px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.focus-late { color: #c3344a; }
+.focus-today { color: #a75d09; }
+.focus-due.focus-late { background: #fcecef; }
+.focus-due.focus-today { background: #fff3e5; }
+.focus-heading [aria-pressed=true] { color: white; background: #1e2023; }
+.focus-list { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #dfe2e9 transparent; }
+.focus-list > p { padding: 12px 4px; color: var(--focus-muted); font-size: 12px; }
+.focus-column progress { width: 100%; margin-bottom: 7px; height: 4px; background: var(--focus-line); border-radius: 5px; overflow: hidden; accent-color: #008064; }
+.focus-column progress::-webkit-progress-bar { background: var(--focus-line); }
+.focus-column progress::-webkit-progress-value { background: #008064; }
+.focus-row, .focus-batch, .focus-period { width: 100%; text-align: left; overflow-wrap: anywhere; }
+.focus-row { min-height: 38px; gap: 8px; padding: 8px 3px; font-weight: 500; }
+.focus-row > svg, .focus-batch svg { flex-shrink: 0; }
+.focus-row + .focus-row, .focus-group + .focus-group { border-top: 1px solid var(--focus-line); }
+.focus-row:hover, .focus-batch:hover, .focus-heading button:first-child:hover, .focus-tool:hover, .focus-period:hover { background: #f6f7f9; }
+.focus-period { font-size: 12px; font-weight: 700; min-height: 29px; margin: 4px 0 0; }
+.focus-period::before, .focus-period::after { content: ""; }
+.focus-period::before { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.focus-period::after { height: 1px; background: var(--focus-line); flex: 1; }
+.focus-later { color: var(--focus-muted); }
+.focus-details { margin: 0 0 8px 8px; padding-left: 9px; border-left: 2px solid var(--focus-line); }
+.focus-details .focus-row { font-size: 12px; }
+.focus-finish { flex-shrink: 0; border: 1px solid #c9cdd6; border-radius: 5px; color: transparent; padding: 1px; }
+.focus-finish:hover, .focus-finish:focus-visible { color: #008064; border-color: currentColor; }
+.focus-bulk { display: flex; flex-wrap: wrap; gap: 5px; font-size: 12px; padding: 6px 0; color: var(--focus-muted); }
+.focus-bulk span { width: 100%; }
+.focus-bulk button { background: var(--focus-soft); padding: 5px 8px; border-radius: 7px; font-weight: 600; }
+.focus-bulk button:hover { color: #1e2023; background: var(--focus-line); }
+.focus-batch { display: grid; gap: 8px; padding: 12px 3px; }
+@container (max-width: 900px) {
+  .focus-heading button { gap: 3px; font-size: 12px; }
+  .focus-heading button.focus-due svg { display: none; }
+  .focus-row { font-size: 12px; gap: 5px; }
+  .focus-due, .focus-count { padding: 2px 4px; }
+}
+@container (max-width: 740px) {
+  .focus-board { grid-template-columns: repeat(min(2,var(--columns)), minmax(0,1fr)); grid-template-rows: auto; overflow-y: auto; }
+  .focus-list { max-height: 350px; overscroll-behavior: auto; }
+  .focus-column { border-bottom: 1px solid var(--focus-line); }
+}
+@container (max-width: 480px) {
+  .focus-board { display: block; }
+  .focus-column + .focus-column { border-left: none; }
+  .focus-brief > span { display: none; }
+}
+
 .tasks-toolbar {
   border-bottom:1px solid transparent;
 }

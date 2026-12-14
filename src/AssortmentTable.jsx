@@ -31,7 +31,7 @@ import ProductCardCalculator from "./ProductCardCalculator";
 import { calculatorDraftKey } from "./lib/useCalculatorDraft";
 import { createProjectCloud } from "./lib/cloud";
 import { applyStage, mkLog, stageOf, STAGES, STAGE_ORDER, uid, withJobHistory } from "./lib/jobState";
-import { filterOperations, ganttDayAt, kanbanCount } from "./lib/taskBoard";
+import { filterOperations, focusDeadlines, focusProductGroups, ganttDayAt, kanbanCount } from "./lib/taskBoard";
 import { stableJson } from "./lib/stableJson";
 import { usePurchaseBatches } from "./lib/usePurchaseBatches";
 import ProjectSwitch from "./ProjectSwitch";
@@ -7736,6 +7736,7 @@ function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, tas
   const [fltOpen, setFltOpen] = useState(null);
   const [fltSearch, setFltSearch] = useState(""); // поиск по названию задачи
   const [searchOpen, setSearchOpen] = useState(false); // лупа развёрнута в поле
+  const [focusHidden, setFocusHidden] = useState(() => lsGet("rnp.focusHidden", []));
   const [focusMode, setFocusMode] = useState(false); // режим ФОКУС (повестка на сегодня)
   const [reportsOpen, setReportsOpen] = useState(false); // окно «Отчеты» (итоги по выполненным задачам)
   const todayStr = isoYMD(now);
@@ -7772,9 +7773,10 @@ function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, tas
   const opTypesF = filterOperations(opTypes || [], fltAssignee, fltSearch);
   const addForType = (preset = {}) => onAddJob({ ...preset, type: fltType });
   const searchingOps = fltType === "op" && !!fltSearch.trim();
+  const taskHeight = `calc(${zvh(100)} - 128px)`;
 
   return (
-    <div className="flex flex-col rounded-2xl border-[0.5px] border-transparent bg-white" style={{ maxHeight: `calc(${zvh(100)} - 128px)` }}>
+    <div className="flex flex-col rounded-2xl border-[0.5px] border-transparent bg-white" style={{ height: focusMode ? taskHeight : undefined, maxHeight: taskHeight }}>
       <div className="tasks-toolbar flex shrink-0 flex-wrap items-center gap-2 px-4 py-3 text-xs">
         <h2 className="mr-4 text-sm font-semibold text-[#1E2023]">ЗАДАЧИ</h2>
         <div className="inline-flex items-center gap-0.5 rounded-[9px] bg-[#F6F7F9]" role="group" aria-label="Тип задач">
@@ -7794,6 +7796,7 @@ function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, tas
           <TaskToolbarButton icon={ClipboardCheck} label="Итоги" title="Итоги — отчёт по выполненным задачам"
             active={reportsOpen} expanded={reportsOpen} onClick={() => setReportsOpen(value => !value)} />
         </div>
+        {focusMode && <FocusActions hidden={focusHidden} setHidden={setFocusHidden} onAddJob={onAddJob} />}
         {reportsOpen && <DaySummary project={project} myId={myId} jobs={jobs} opTypes={opTypes} opDone={opDone} people={people} products={products} batches={batches} onClose={() => setReportsOpen(false)} />}
         {!focusMode && <div className="ml-auto flex flex-wrap items-center gap-2">
           {searchOpen || fltSearch ? (
@@ -7870,7 +7873,7 @@ function TasksView({ project, focusLine = "", onFocusLine, jobs, taskLabels, tas
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto px-3 pb-3 sm:px-4 sm:pb-4">
-        {focusMode ? <FocusView jobs={jobs} opTypes={opTypes} opDone={opDone} onToggleDone={onToggleDone} onEditOp={onEditOp} products={products} people={people} batches={batches} onOpenBatch={onOpenBatch} myId={myId} now={now} onUpdateJob={onUpdateJob} onOpen={onOpen} onAddJob={onAddJob} focusLine={focusLine} onFocusLine={onFocusLine} />
+        {focusMode ? <FocusView hidden={focusHidden} setHidden={setFocusHidden} jobs={jobs} opTypes={opTypes} opDone={opDone} onToggleDone={onToggleDone} onEditOp={onEditOp} products={products} batches={batches} onOpenBatch={onOpenBatch} myId={myId} now={now} onUpdateJob={onUpdateJob} onOpen={onOpen} focusLine={focusLine} onFocusLine={onFocusLine} />
           : view === "kanban" ? <KanbanBoard jobs={fJobs} groupBy={groupBy} sortBy={kanbanSort} wide={kanbanWide} selectedPriorities={fltPrio} selectedStages={fltStatus} tags={taskTags} taskLabels={taskLabels} people={people} products={products} onOpen={onOpen} onAddJob={addForType} onUpdateJob={onUpdateJob} />
           : view === "prod" ? <ProductTasksView jobs={fJobs} products={products} onOpen={onOpen} />
           : view === "today" ? <OpTodayView searching={searchingOps} opTypes={opTypesF} opDone={opDone} onToggleDone={onToggleDone} people={people} now={now} onEditOp={onEditOp} />
@@ -8030,68 +8033,90 @@ const StIcon = ({ st }) => st === "progress"
   ? <span title="В процессе" className="inline-flex shrink-0"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#a3a3a3" strokeWidth="2" strokeLinecap="round"><line x1="12.00" y1="6.80" x2="12.00" y2="3.00" opacity="0.31" /><line x1="14.60" y1="7.50" x2="16.50" y2="4.21" opacity="0.38" /><line x1="16.50" y1="9.40" x2="19.79" y2="7.50" opacity="0.44" /><line x1="17.20" y1="12.00" x2="21.00" y2="12.00" opacity="0.50" /><line x1="16.50" y1="14.60" x2="19.79" y2="16.50" opacity="0.56" /><line x1="14.60" y1="16.50" x2="16.50" y2="19.79" opacity="0.62" /><line x1="12.00" y1="17.20" x2="12.00" y2="21.00" opacity="0.69" /><line x1="9.40" y1="16.50" x2="7.50" y2="19.79" opacity="0.75" /><line x1="7.50" y1="14.60" x2="4.21" y2="16.50" opacity="0.81" /><line x1="6.80" y1="12.00" x2="3.00" y2="12.00" opacity="0.88" /><line x1="7.50" y1="9.40" x2="4.21" y2="7.50" opacity="0.94" /><line x1="9.40" y1="7.50" x2="7.50" y2="4.21" opacity="1.00" /></svg></span>
   : <span title="Ожидает" className="inline-flex shrink-0"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#a3a3a3" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></span>;
 
-function FocusView({ jobs = [], opTypes = [], opDone = {}, onToggleDone, onEditOp, products = [], people = [], batches = [], onOpenBatch, myId = null, now, onUpdateJob, onOpen, onAddJob, focusLine = "", onFocusLine }) {
-  const [pickOpen, setPickOpen] = useState(false);
-  const [pickType, setPickType] = useState(null); // тип колонки, в которую добавляем задачи через «＋»
-  const [eyeOpen, setEyeOpen] = useState(false);
-  const [pickSel, setPickSel] = useState([]);
-  const [pickQ, setPickQ] = useState("");
-  const [onlyOver, setOnlyOver] = useState(false);
-  const [restOpen, setRestOpen] = useState(false);
-  const [opsOpen, setOpsOpen] = useState(false);
-  const [openG, setOpenG] = useState({});
-  const [note, setNote] = useState("");
-  const [draft, setDraft] = useState(focusLine || "");
-  useEffect(() => { setDraft(focusLine || ""); }, [focusLine]);
-  const [hidden, setHidden] = useState(() => lsGet("rnp.focusHidden", []));
-  const [fold, setFold] = useState(() => lsGet("rnp.focusFold", {})); // свёрнутые в полосу блоки: { ops, proj, prod }
-  const setFoldK = (k, v) => setFold((f) => { const n = { ...f, [k]: v }; lsSet("rnp.focusFold", n); return n; });
-  const toggleHidden = (k) => setHidden((h) => { const n = h.includes(k) ? h.filter((x) => x !== k) : [...h, k]; lsSet("rnp.focusHidden", n); return n; });
-  const flash = (t) => { setNote(t); setTimeout(() => setNote(""), 2800); };
+const FOCUS_COLUMNS = { ops: "Операционные", project: "Проектные", product: "Товары", purchase: "Закупки" };
 
+function FocusActions({ hidden, setHidden, onAddJob }) {
+  const [open, setOpen] = useState(false);
+  const toggle = key => {
+    const next = hidden.includes(key) ? hidden.filter(k => k !== key) : [...hidden, key];
+    setHidden(next);
+    lsSet("rnp.focusHidden", next);
+  };
+  return <div className="ml-auto flex items-center gap-2" onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}>
+    <div className="relative">
+      <button className="focus-tool" aria-label="Видимость разделов" title="Видимость разделов" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {hidden.length ? <EyeOff size={16} /> : <Eye size={16} />}
+      </button>
+      {open && <>
+        <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
+        <div className="absolute right-0 top-full z-30 mt-1 w-48 rounded-xl border border-neutral-200 bg-white p-2 shadow-lg">
+          {Object.entries(FOCUS_COLUMNS).map(([key, label]) => <label key={key} className="flex cursor-pointer items-center gap-2 rounded-lg p-2 text-xs font-semibold hover:bg-neutral-50">
+            <input type="checkbox" className="accent-neutral-900" checked={!hidden.includes(key)} onChange={() => toggle(key)} />{label}
+          </label>)}
+        </div>
+      </>}
+    </div>
+    {onAddJob && <button onClick={() => onAddJob({})} aria-label="Добавить задачу" className="inline-flex h-[28.8px] items-center gap-1 rounded-lg bg-neutral-900 px-3 font-semibold text-white hover:bg-neutral-800"><Plus size={16} /><span className="hidden sm:inline">Задача</span></button>}
+  </div>;
+}
+
+function FocusColumn({ id, count, folded, toggle, controls, beforeList, children }) {
+  const label = FOCUS_COLUMNS[id];
+  return <section className="focus-column" aria-label={label}>
+    <div className="focus-heading">
+      <button onClick={toggle} aria-expanded={!folded}>
+        {folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+        {label}<span className="focus-count">{count}</span>
+      </button>
+      {controls}
+    </div>
+    {!folded && <>
+      {beforeList}
+      <div className="focus-list">{children}</div>
+    </>}
+  </section>;
+}
+
+function FocusDue({ date, today }) {
+  if (!date) return null;
+  const delta = Math.round((Date.parse(date) - Date.parse(today)) / 86400000);
+  const text = delta < 0 ? `−${-delta} дн.` : delta === 0 ? "Сегодня" : delta === 1 ? "Завтра" : date.slice(8, 10) + "." + date.slice(5, 7);
+  return <span className={"focus-due " + (delta < 0 ? "focus-late" : delta === 0 ? "focus-today" : "")} title={date.split("-").reverse().join(".")}>{text}</span>;
+}
+
+function FocusView({ hidden, setHidden, jobs = [], opTypes = [], opDone = {}, onToggleDone, onEditOp, products = [], batches = [], onOpenBatch, myId = null, now, onUpdateJob, onOpen, focusLine = "", onFocusLine }) {
+  const [onlyOver, setOnlyOver] = useState(false);
+  const [search, setSearch] = useState(null);
+  const [expanded, setExpanded] = useState(new Set());
+  const [collapsedResults, setCollapsedResults] = useState(new Set());
+  const [draft, setDraft] = useState(focusLine);
+  const [fold, setFold] = useState(() => lsGet("rnp.focusFold", {}));
+  const [notice, setNotice] = useState(null);
+  useEffect(() => { setDraft(focusLine); }, [focusLine]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 8000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  const setFoldK = (key, value) => {
+    const next = { ...fold, [key]: value };
+    setFold(next);
+    lsSet("rnp.focusFold", next);
+  };
+  const column = id => ({ id, folded: !!fold[id], toggle: () => setFoldK(id, !fold[id]) });
   const todayStr = isoYMD(now);
-  const y = now.getFullYear(), m = now.getMonth(), d = now.getDate(), wd = now.getDay();
+  const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+  const prodById = Object.fromEntries(products.map(p => [p.id, p]));
+  const opIsDone = op => !!opDone[op.id]?.[todayStr];
+  const myOpsToday = opTypes.filter(op => (!myId || op.assignee === myId) && occurrenceDays(op.recur, y, m).includes(d));
+  const opsDoneCount = myOpsToday.filter(opIsDone).length;
+  const mine = j => !myId || jobAssignees(j).includes(myId);
+  const allOpen = jobs.filter(j => !j.opId && mine(j) && stageOf(j) !== "done");
+  const dateKey = j => j.date || "9999-99-99";
+  const isOver = j => j.date && j.date < todayStr;
+  const isMain = j => j.pinned || j.focus;
   const PRANK = { high: 0, med: 1, low: 2 };
   const sortP = (a, b) => (PRANK[a.priority] ?? 1) - (PRANK[b.priority] ?? 1);
-  const prodById = Object.fromEntries((products || []).map((p) => [p.id, p]));
-
-  // — операционные: мои, сегодня, невыполненные (выполненные скрыты) —
-  const opIsDone = (op) => !!(opDone[op.id] && opDone[op.id][todayStr]);
-  const myOpsToday = (opTypes || []).filter((op) => (myId ? (op.assignee || null) === myId : true) && occurrenceDays(op.recur, y, m).includes(d));
-  const opsPending = myOpsToday.filter((op) => !opIsDone(op));
-  const opsDoneCount = myOpsToday.length - opsPending.length;
-
-  // — проектные —
-  const burning = (j) => j.date && j.date <= todayStr && stageOf(j) !== "done"; // срок сегодня/просрочено
-  const dueBadge = (j) => { if (!j.date || stageOf(j) === "done") return null; if (j.date < todayStr) { const dd = Math.round((new Date(todayStr) - new Date(j.date)) / 86400000); return { txt: `−${dd} дн`, over: true, dd }; } if (j.date === todayStr) return { txt: "сегодня", over: false, dd: 0 }; return null; };
-  const mine = (j) => !myId || jobAssignees(j).includes(myId); // только задачи текущего пользователя
-  const isOver = (j) => mine(j) && j.date && j.date < todayStr && stageOf(j) !== "done";
-  const projAll = (jobs || []).filter((j) => jobType(j) === "project" && !j.opId && mine(j));
-  const focusProjectsBase = projAll.filter((j) => stageOf(j) !== "done" && (stageOf(j) === "progress" || burning(j) || j.focus)).sort(sortP);
-  const focusProjects = onlyOver ? projAll.filter(isOver).sort(sortP) : focusProjectsBase;
-  const waiting = projAll.filter((j) => stageOf(j) === "wait" && !burning(j) && !j.focus).sort(sortP);
-  const pinnedList = focusProjects.filter((j) => j.pinned).slice(0, 3);
-  const pinnedIds = new Set(pinnedList.map((j) => j.id));
-  const restList = focusProjects.filter((j) => !pinnedIds.has(j.id));
-
-  // — товары: горящие или в работе с высоким приоритетом; группируем одинаковые задачи по названию —
-  const prodJobs = (jobs || []).filter((j) => jobType(j) === "product" && stageOf(j) !== "done" && mine(j));
-  const prodHot = onlyOver ? prodJobs.filter(isOver) : prodJobs.filter((j) => burning(j) || (stageOf(j) === "progress" && j.priority === "high"));
-  const groupsMap = {};
-  prodHot.forEach((j) => { const t = stripProdSuffix(j.title, prodById[j.productId]?.name) || "Задача"; (groupsMap[t] = groupsMap[t] || []).push(j); });
-  const groups = Object.entries(groupsMap).map(([title, list]) => ({ title, list, maxOver: Math.max(0, ...list.map((j) => (dueBadge(j)?.over ? dueBadge(j).dd : 0))), hasOver: list.some((j) => dueBadge(j)?.over) })).sort((a, b) => b.list.length - a.list.length);
-
-  // — метрики —
-  const inWorkCount = projAll.filter((j) => stageOf(j) === "progress").length;
-  const overdueJobs = (jobs || []).filter(isOver);
-  const overdueCount = overdueJobs.length;
-  const dueTodayCount = (jobs || []).filter((j) => mine(j) && j.date === todayStr && stageOf(j) !== "done").length;
-  const opPct = myOpsToday.length ? Math.round((opsDoneCount / myOpsToday.length) * 360) : 0;
-
-  // — четыре колонки: Операционные / Проектные / Товары / Закупки; в каждой своя сортировка —
-  const isMain = (j) => !!(j.pinned || j.focus); // добавлено вручную через «＋»
-  const allOpen = (jobs || []).filter((j) => !j.opId && mine(j) && stageOf(j) !== "done");
-  const dateKey = (j) => j.date || "9999-99-99";
   // сегодня между началом и сроком (не просрочено)
   const inWindow = (j) => !!j.date && j.date >= todayStr && (!j.start || j.start <= todayStr);
   // номер группы сортировки: 0 просрочено, 1 идёт по датам, 2+ приоритет (у проектных — по статусу и молнии), 9 — добавлено вручную; null — не показывается
@@ -8106,258 +8131,162 @@ function FocusView({ jobs = [], opTypes = [], opDone = {}, onToggleDone, onEditO
     return isMain(j) ? 9 : null;
   };
   const cmpJobs = (a, b) => dateKey(a).localeCompare(dateKey(b)) || (a.title || "").localeCompare(b.title || "");
-  const buildCol = (type) => allOpen.filter((j) => jobType(j) === type).map((j) => ({ j, t: tierOf(j, type) })).filter((x) => x.t !== null && (!onlyOver || x.t === 0)).sort((a, b) => a.t - b.t || cmpJobs(a.j, b.j)).map((x) => x.j);
-  const groupList = (list) => { const map = new Map(); list.forEach((j) => { const t = stripProdSuffix(j.title, prodById[j.productId]?.name) || "Задача"; if (!map.has(t)) map.set(t, []); map.get(t).push(j); }); return [...map.entries()].map(([title, l]) => ({ title, list: l, maxOver: Math.max(0, ...l.map((j) => (dueBadge(j)?.over ? dueBadge(j).dd : 0))), hasOver: l.some((j) => dueBadge(j)?.over) })); };
-  const projList = buildCol("project");
-  const prodGroups = groupList(buildCol("product"));
-  const purList = buildCol("purchase");
+  const buildCol = (type) => allOpen.filter((j) => jobType(j) === type).map((j) => ({ j, t: tierOf(j, type) })).filter((x) => x.t !== null).sort((a, b) => a.t - b.t || cmpJobs(a.j, b.j)).map((x) => x.j);
   // закупки: партии с запущенным циклом (в работе) и их открытые задачи
   const cycBatches = (batches || []).filter((b) => b && b.cycle && b.cycle.started && Array.isArray(b.cycle.stages) && b.cycle.stages.some((x) => !x.done)).map((b) => {
     const stg = b.cycle.stages; const ci = stg.findIndex((x) => !x.done); const cur = stg[ci];
     const dts = cycleStageDates(b.cycle.startDate, stg); const endISO = cur && dts[cur.id] ? dts[cur.id].endISO : null;
     const over = endISO && endISO < todayStr ? Math.round((new Date(todayStr) - new Date(endISO)) / 86400000) : 0;
     const tasks = (jobs || []).filter((j) => j.batchId === b.id && !j.opId && stageOf(j) !== "done").sort((a, c) => dateKey(a).localeCompare(dateKey(c)) || sortP(a, c));
-    const taskOver = tasks.some((j) => j.date && j.date < todayStr);
-    return { b, stg, ci, cur, endISO, over, tasks, taskOver };
-  }).filter((x) => !onlyOver || x.over > 0 || x.taskOver).sort((a, c) => (c.over - a.over) || String(a.endISO || "9999").localeCompare(String(c.endISO || "9999")) || String(a.b.name || "").localeCompare(String(c.b.name || "")));
-  const typeBadge = (j) => TASK_TYPE_META.find((x) => x.key === jobType(j)) || TASK_TYPE_META[1];
-  const TypeIco = ({ j, size = 22 }) => { const tb = typeBadge(j); const Ic = tb.Icon; return <span title={tb.label} style={{ background: tb.bg, color: tb.tint, width: size, height: size }} className="flex shrink-0 items-center justify-center rounded-md"><Ic size={Math.round(size * 0.58)} /></span>; };
-  const dueChip = (j) => { if (!j.date) return null; const dd = Math.round((new Date(j.date) - new Date(todayStr)) / 86400000); if (dd < 0) return { txt: `−${-dd} д`, cls: "bg-[#e11d48] text-white" }; if (dd === 0) return { txt: "сегодня", cls: "bg-orange-100 text-orange-700" }; if (dd === 1) return { txt: "завтра", cls: "bg-orange-100 text-orange-700" }; if (dd <= 3) return { txt: `через ${dd} дн`, cls: "bg-orange-100 text-orange-700" }; return { txt: j.date.slice(8, 10) + "." + j.date.slice(5, 7), cls: "bg-neutral-100 text-neutral-500" }; };
-  const setMain = (j, on) => onUpdateJob({ ...j, pinned: on, ...(on ? {} : { focus: false }) });
-  const pickCands = pickType ? allOpen.filter((j) => jobType(j) === pickType && tierOf(j, pickType) === null).sort((a, b) => dateKey(a).localeCompare(dateKey(b)) || sortP(a, b)) : [];
-  const pickList = pickCands.filter((j) => !pickQ.trim() || (j.title || "").toLowerCase().includes(pickQ.trim().toLowerCase())).slice(0, 200);
-  const addToMain = () => { const sel = allOpen.filter((j) => pickSel.includes(j.id)); sel.forEach((j) => onUpdateJob({ ...j, pinned: true })); setPickSel([]); setPickType(null); setPickQ(""); if (sel.length) flash(`В Фокус добавлено: ${sel.length}`); };
-  const JobCard = ({ j, main = false }) => {
-    const dc = dueChip(j); const st = STAGES[stageOf(j)]; const pr = (people || []).find((q) => q.id === j.assignee);
-    return (
-      <div onClick={() => onOpen(j)} title={st ? st.label : ""} className="group flex cursor-pointer items-center gap-2.5 border-b border-neutral-100 px-1.5 py-2 transition last:border-b-0 hover:bg-neutral-50">
-        <span className="min-w-0 flex-1 truncate text-[13.5px] font-bold text-neutral-800">{stripProdSuffix(j.title, prodById[j.productId]?.name)}</span>
-        {dc ? <span className={"shrink-0 rounded-full px-2 py-0.5 text-[11px] font-extrabold " + dc.cls}>{dc.txt}</span> : <span className="w-[1px]" />}
-      </div>
-    );
+    return { b, stg, ci, cur, endISO, over, tasks };
+  }).sort((a, c) => (c.over - a.over) || String(a.endISO || "9999").localeCompare(String(c.endISO || "9999")) || String(a.b.name || "").localeCompare(String(c.b.name || "")));
+  const projects = buildCol("project");
+  const deadlines = focusDeadlines(projects, todayStr);
+  const late = deadlines.late;
+  const lateOnly = onlyOver && late.length > 0;
+  const filtering = !!search?.trim();
+  const groups = focusProductGroups(buildCol("product"), prodById, search || "", stripProdSuffix);
+  const toggleGroup = title => {
+    const next = new Set(filtering ? collapsedResults : expanded);
+    if (next.has(title)) next.delete(title);
+    else next.add(title);
+    if (filtering) setCollapsedResults(next);
+    else setExpanded(next);
   };
-  const renderGroup = (g) => {
-              const open = !!openG[g.title];
-              const n = g.list.length;
-              return (
-                <div key={g.title} className="border-b border-neutral-100 last:border-b-0">
-                  <button onClick={() => setOpenG((o) => ({ ...o, [g.title]: !o[g.title] }))} className="flex w-full items-center gap-2.5 px-1.5 py-2 text-left transition hover:bg-neutral-50">
-                    <span className="min-w-0 flex-1 truncate text-[13.5px] font-bold text-neutral-800">{g.title}</span>
-                    <span className="shrink-0 text-[12px] font-bold text-neutral-400">x{n}</span>
-                    {(() => { const dd = g.hasOver ? { txt: `−${g.maxOver} д`, cls: "bg-[#e11d48] text-white" } : dueChip(g.list.slice().sort((a, b) => dateKey(a).localeCompare(dateKey(b)))[0]); return dd ? <span className={"shrink-0 rounded-full px-2 py-0.5 text-[11px] font-extrabold " + dd.cls}>{dd.txt}</span> : null; })()}
-                    <ChevronRight size={14} className={"shrink-0 text-neutral-300 transition " + (open ? "rotate-90" : "")} />
+  const move = (list, days, label) => {
+    if (!list.length || !window.confirm(`Перенести ${label}? Задач: ${list.length}`)) return;
+    const date = isoYMD(new Date(y, m, d + days));
+    const changes = list.map(j => ({ ...j, date, start: j.start && j.start > date ? date : j.start }));
+    changes.forEach(j => onUpdateJob(j));
+    setNotice({ text: `Перенесено задач: ${list.length}`, list, changes });
+    setOnlyOver(false);
+  };
+  const undoMove = () => {
+    const current = new Map(allOpen.map(j => [j.id, j]));
+    let restored = 0;
+    notice.changes.forEach((change, i) => {
+      const job = current.get(change.id);
+      if (!job || job.date !== change.date || job.start !== change.start) return;
+      const { date, start } = notice.list[i];
+      onUpdateJob({ ...job, start, date });
+      restored++;
+    });
+    setNotice({ text: `Восстановлено сроков: ${restored} из ${notice.list.length}` });
+  };
+  const jobRow = j => <button key={j.id} className="focus-row" onClick={() => onOpen(j)}>
+    <StIcon st={stageOf(j)} />
+    <span className="min-w-0 flex-1">{markIcon(j.mark)} {j.title}</span>
+    <FocusDue date={j.date} today={todayStr} />
+  </button>;
+  const count = Object.keys(FOCUS_COLUMNS).filter(k => !hidden.includes(k)).length;
+  return <div className="focus-view">
+    <div className="focus-brief">
+      <label className="flex min-w-0 flex-1 items-center gap-2">
+        <Pencil size={14} className="shrink-0" />
+        <input aria-label="Фокус дня" placeholder="На чём сейчас делаем упор…" value={draft}
+          onChange={e => setDraft(e.target.value)} onBlur={() => { if (draft !== focusLine) onFocusLine?.(draft); }}
+          onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+      </label>
+      <span className="first-letter:uppercase">{now.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}</span>
+    </div>
+    {notice && <div role="status" className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-neutral-50 px-3 py-1 text-xs">
+      {notice.text}{notice.changes && <button className="font-semibold underline" onClick={undoMove}>Отменить</button>}
+    </div>}
+    {!count && <button className="mx-auto my-6 text-sm font-semibold" onClick={() => { setHidden([]); lsSet("rnp.focusHidden", []); }}>Показать все разделы</button>}
+    <div className="focus-board" style={{ "--columns": Math.max(1, count) }}>
+      {!hidden.includes("ops") && <FocusColumn {...column("ops")} count={opsDoneCount + " / " + myOpsToday.length}
+        beforeList={myOpsToday.length > 0 && <progress aria-label="Выполнено операционных задач" value={opsDoneCount} max={myOpsToday.length} />}>
+        {!myOpsToday.length && <p>На сегодня операционных нет</p>}
+        {myOpsToday.sort((a, b) => Number(opIsDone(a)) - Number(opIsDone(b))).map(op =>
+          <div className="focus-row" key={op.id}>
+            <input type="checkbox" className="h-4 w-4 shrink-0 cursor-pointer accent-emerald-700" checked={opIsDone(op)} aria-label={op.name} onChange={() => onToggleDone(op.id, todayStr)} />
+            <button className={"min-w-0 flex-1 text-left " + (opIsDone(op) ? "text-neutral-400 line-through" : "")} onClick={() => onEditOp?.(op)}>{op.name}</button>
+            {op.ai && <AiMarker />}
+          </div>)}
+      </FocusColumn>}
+
+      {!hidden.includes("project") && <FocusColumn {...column("project")} count={lateOnly ? late.length : projects.length}
+        controls={late.length > 0 && <button className="focus-late focus-due" aria-pressed={lateOnly} title="Только просроченные проектные задачи"
+          aria-label="Только просроченные проектные задачи" onClick={() => { setOnlyOver(!lateOnly); setFoldK("project", false); }}>
+          {lateOnly ? "Все" : <><Clock size={13} />{late.length}</>}
+        </button>}>
+        {!projects.length && <p>Пока пусто</p>}
+        {lateOnly && <div className="focus-bulk">
+          <span>Перенести просроченные</span>
+          {[[0, "На сегодня"], [1, "На завтра"], [7, "На неделю"]].map(([n, label]) =>
+            <button key={n} onClick={() => move(late, n, "просроченные проектные задачи " + label.toLowerCase())}>{label}</button>)}
+        </div>}
+        {Object.entries({ late: "Просрочено", today: "Сегодня", later: "Дальше" }).map(([key, title]) => {
+          const list = deadlines[key];
+          if (!list.length || (lateOnly && key !== "late")) return null;
+          const open = lateOnly || !fold[key];
+          return <div key={key}>
+            <button className={"focus-period focus-" + key} onClick={() => setFoldK(key, open)} aria-expanded={open} disabled={lateOnly}>
+              {title} {list.length}{!lateOnly && (open ? <ChevronDown size={13} /> : <ChevronRight size={13} />)}
+            </button>
+            {open && list.map(jobRow)}
+          </div>;
+        })}
+      </FocusColumn>}
+
+      {!hidden.includes("product") && <FocusColumn {...column("product")} count={groups.reduce((n, g) => n + g.list.length, 0)}
+        controls={<button className="focus-tool" aria-label="Поиск по товарам" aria-expanded={search !== null} onClick={() => {
+          setSearch(search === null ? "" : null); setCollapsedResults(new Set()); setFoldK("product", false);
+        }}>{search === null ? <Search size={16} /> : <X size={16} />}</button>}
+        beforeList={search !== null && <input type="search" autoFocus className="focus-query" aria-label="Артикул, товар или задача" placeholder="Артикул, товар или задача"
+          value={search} onChange={e => { setSearch(e.target.value); setCollapsedResults(new Set()); }} onKeyDown={e => { if (e.key === "Escape") setSearch(null); }} />}>
+        {!groups.length && <p>{filtering ? "Ничего не найдено" : "Нет задач по товарам"}</p>}
+        {groups.map(({ title, list }) => {
+          const open = filtering ? !collapsedResults.has(title) : expanded.has(title);
+          const overdue = list.filter(isOver).length;
+          return <div key={title} className="focus-group">
+            <button className="focus-row" onClick={() => toggleGroup(title)} aria-expanded={open}>
+              {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              <span className="min-w-0 flex-1 font-semibold">{title}</span>
+              {overdue > 0 && <span className="focus-due focus-late" title="Просрочено"><Clock size={12} />{overdue}</span>}
+              <span className="focus-count">{list.length}</span>
+            </button>
+            {open && <div className="focus-details">
+              {list.map(j => {
+                const product = prodById[j.productId];
+                return <div key={j.id} className="focus-row">
+                  <button className="min-w-0 flex-1 text-left" onClick={() => onOpen(j)}>
+                    <span className="block text-[11px] text-[#636879]">{product?.code}</span>
+                    {product?.name || "Без привязки к товару"}
                   </button>
-                  {open && (
-                    <div className="px-1.5 pb-1 pt-1">
-                      {g.list.map((j) => { const prod = prodById[j.productId]; return (
-                        <div key={j.id} onClick={() => onOpen(j)} className="mb-1.5 flex cursor-pointer items-center gap-2.5 rounded-[11px] border border-neutral-200 bg-white p-1 pr-2.5 transition hover:border-neutral-300 hover:shadow-sm">
-                          <span className="flex h-[38px] w-[32px] shrink-0 items-center justify-center overflow-hidden rounded-lg bg-neutral-100 text-neutral-300">{prod?.image ? <img src={prod.image} alt="" className="h-full w-full object-cover" /> : <ImagePlus size={13} />}</span>
-                          <span className="min-w-0 flex-1"><span className="block text-[11.5px] font-extrabold leading-tight text-neutral-400">{prod?.code || "—"}</span><span className="block truncate text-[12.5px] font-bold text-neutral-800">{prod?.name || "Товар"}</span></span>
-                          <button onClick={(e) => { e.stopPropagation(); onUpdateJob(applyStage(j, "done")); }} title="Отметить выполненной" aria-label="Отметить выполненной" className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[6px] border-2 border-neutral-300 bg-white text-transparent transition hover:border-emerald-500 hover:text-emerald-500"><Check size={11} strokeWidth={3.4} /></button>
-                        </div>
-                      ); })}
-                      <div className="flex flex-wrap gap-1.5 px-1.5 pt-1">
-                        <button onClick={() => { if (window.confirm(`Перенести «${g.title}» (${n}) на завтра?`)) { setDates(g.list, shiftDate(1)); flash(`Перенесено: ${n}`); } }} className="rounded-lg border border-neutral-200 px-2.5 py-1 text-[11px] font-bold text-neutral-600 hover:bg-neutral-50">Перенести группу на завтра</button>
-                        <button onClick={() => { if (window.confirm(`Закрыть «${g.title}» для всех (${n})?`)) { g.list.forEach((j) => onUpdateJob(applyStage(j, "done"))); flash(`Закрыто: ${n}`); } }} className="rounded-lg border border-emerald-200 px-2.5 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50">✓ Закрыть для всех {n}</button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-  };
+                  <FocusDue date={j.date} today={todayStr} />
+                  <button className="focus-finish" title="Отметить выполненной" aria-label={"Выполнено · " + (product?.code || title)} onClick={() => onUpdateJob(applyStage(j, "done"))}><Check size={14} /></button>
+                </div>;
+              })}
+              {list.length > 1 && <div className="focus-bulk">
+                <button onClick={() => move(list, 1, `«${title}» на завтра`)}>На завтра · {list.length}</button>
+                <button onClick={() => {
+                  if (!window.confirm(`Закрыть «${title}»? Задач: ${list.length}`)) return;
+                  list.forEach(j => onUpdateJob(applyStage(j, "done")));
+                  setNotice({ text: `Закрыто задач: ${list.length}` });
+                }}>Закрыть · {list.length}</button>
+              </div>}
+            </div>}
+          </div>;
+        })}
+      </FocusColumn>}
 
-  const prioSize = (j) => j.priority === "high" ? "t-hi" : j.priority === "med" ? "t-md" : "t-lo";
-  const pmeta = (pr) => PRIORITIES[pr] || PRIORITIES.med;
-  const shiftDate = (n) => isoYMD(new Date(y, m, d + n));
-  const setDates = (list, date) => list.forEach((j) => onUpdateJob({ ...j, date, start: j.start && j.start > date ? date : j.start }));
-  const moveAllOver = (n, label) => { if (!overdueJobs.length) return; if (!window.confirm(`Перенести просроченные задачи (${overdueJobs.length}) ${label}?`)) return; setDates(overdueJobs, shiftDate(n)); flash(`Перенесено: ${overdueJobs.length}`); };
-  const togglePin = (j) => { if (j.pinned) { onUpdateJob({ ...j, pinned: false }); return; } if (pinnedList.length >= 3) { flash("В Топ-3 можно закрепить не больше трёх задач"); return; } onUpdateJob({ ...j, pinned: true }); };
-  const addToFocus = () => { const sel = waiting.filter((j) => pickSel.includes(j.id)); sel.forEach((j) => onUpdateJob({ ...applyStage(j, "progress"), focus: true })); setPickSel([]); setPickOpen(false); setPickQ(""); if (sel.length) flash(`В Фокус добавлено: ${sel.length}`); };
-  const removeFromFocus = (j) => onUpdateJob({ ...applyStage(j, "wait"), focus: false, pinned: false });
-  const commitLine = () => { if ((draft || "") !== (focusLine || "") && onFocusLine) onFocusLine(draft); };
-
-  const Tile = ({ j, onClick }) => {
-    const pm = pmeta(j.priority);
-    const sz = prioSize(j);
-    const badge = dueBadge(j);
-    const pr = (people || []).find((p) => p.id === j.assignee);
-    const base = sz === "t-hi" ? "basis-[calc(50%-5px)] min-h-[92px] text-[14px]" : sz === "t-md" ? "basis-[calc(50%-5px)] min-h-[68px] text-[12.5px]" : "basis-[calc(33.333%-6px)] min-h-[50px] text-[11.5px]";
-    return (
-      <button onClick={onClick} className={"relative flex grow flex-col justify-between rounded-xl border-[1.5px] p-3 text-left transition hover:shadow-sm " + base} style={{ background: pm.soft, borderColor: pm.color }}>
-        <span className="absolute right-2.5 top-2 text-[8.5px] font-extrabold uppercase" style={{ color: pm.color }}>{j.priority === "high" ? "выс" : j.priority === "med" ? "сред" : "низ"}</span>
-        <span className="pr-8 font-bold leading-tight text-neutral-800">{stripProdSuffix(j.title, prodById[j.productId]?.name)}</span>
-        <span className="mt-2 flex flex-wrap items-center gap-1.5">
-          {j.focus && <span className="rounded-md bg-rose-100 px-1.5 text-[10px] font-extrabold text-rose-700">◎ в фокусе</span>}
-          {badge && <span className="rounded-md border bg-white px-1.5 text-[10px] font-extrabold" style={{ color: badge.over ? "#dc2626" : "#d97706", borderColor: badge.over ? "#fecaca" : "#fde68a" }}>{badge.txt}</span>}
-          {j.focus && <span role="button" onClick={(e) => { e.stopPropagation(); removeFromFocus(j); }} className="text-[10px] text-neutral-400 underline decoration-dotted hover:text-neutral-700">убрать из Фокуса</span>}
-          {pr && <span className="ml-auto"><PersonAvatar p={pr} size={21} /></span>}
-        </span>
-        <span role="button" title={j.pinned ? "Убрать из Топ-3" : "Закрепить в Топ-3"} onClick={(e) => { e.stopPropagation(); togglePin(j); }} className={"absolute bottom-2 text-[15px] leading-none " + (pr ? "right-9 " : "right-2.5 ") + (j.pinned ? "text-rose-600" : "text-neutral-300 hover:text-rose-400")}>★</span>
-      </button>
-    );
-  };
-
-  const COLS = [{ k: "ops", label: "Операционные", dot: "#6366f1" }, { k: "project", label: "Проектные", dot: "#7c3aed" }, { k: "product", label: "Товары", dot: "#ea580c" }, { k: "purchase", label: "Закупки", dot: "#0891b2" }];
-  const FoldStrip = ({ k, label, count, onOpen }) => (
-    <div className="min-w-0 border-b border-neutral-100 p-3.5 md:border-b-0 md:border-r">
-      <button onClick={onOpen || (() => setFoldK(k, false))} title={"Развернуть «" + label + "»"} className="flex w-full items-center gap-2 text-left">
-        <span className="text-[11.5px] font-extrabold uppercase tracking-wide text-neutral-500">{label}</span>
-        {count !== "" && count != null && <span className="rounded-full bg-neutral-100 px-2 text-[10px] font-bold text-neutral-500">{count}</span>}
-        <span className="ml-auto flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"><ChevronDown size={14} /></span>
-      </button>
+      {!hidden.includes("purchase") && <FocusColumn {...column("purchase")} count={cycBatches.length}>
+        {!cycBatches.length && <p>Нет партий с запущенным циклом</p>}
+        {cycBatches.map(({ b, cur, stg, ci, tasks }) => <div key={b.id} className="focus-group">
+          <button className="focus-batch" onClick={() => onOpenBatch?.(b.id)} title="Открыть партию в закупках">
+            <span className="flex w-full items-center gap-2">
+              <span className="min-w-0 flex-1 font-semibold">{b.name || "Партия"}</span>
+              <span className="text-xs text-[#636879]">{cur?.name}</span><ArrowUpRight size={14} />
+            </span>
+            <span className="flex gap-1">{stg.map((stage, i) => <span key={stage.id || i} title={stage.name}
+              className={"h-1 flex-1 rounded-full " + (stage.done ? "bg-[#79CEAF]" : i === ci ? "bg-[#F5A640]" : "bg-[#E8EBF0]")} />)}</span>
+          </button>
+          {tasks.map(jobRow)}
+        </div>)}
+      </FocusColumn>}
     </div>
-  );
-  const foldBtn = (k) => <button onClick={() => setFoldK(k, true)} title="Свернуть" className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"><ChevronDown size={14} className="rotate-180" /></button>;
-  const tileChip = (j) => { if (!j.date) return null; const dd = Math.round((new Date(j.date) - new Date(todayStr)) / 86400000); if (dd < 0) return { txt: `−${-dd} дн`, cls: "bg-red-100 text-red-700" }; if (dd === 0) return { txt: "сегодня", cls: "bg-orange-100 text-orange-700" }; return { txt: "до " + j.date.slice(8, 10) + "." + j.date.slice(5, 7), cls: inWindow(j) ? "bg-blue-100 text-blue-700" : "bg-neutral-100 text-neutral-600" }; };
-  const ProjTile = ({ j }) => {
-    const manual = isMain(j); const t = tierOf(j, "project"); const isToday = t !== 0 && j.date === todayStr; const chip = null; const dueTxt = (t === 0 || isToday || !j.date || stageOf(j) === "done") ? null : j.date.slice(8, 10) + "." + j.date.slice(5, 7); const st = STAGES[stageOf(j)]; const overDays = t === 0 ? Math.round((new Date(todayStr) - new Date(j.date)) / 86400000) : 0;
-    return (
-      <div onClick={() => onOpen(j)} className={"group relative flex min-h-[101px] cursor-pointer flex-col rounded-xl border p-2.5 transition hover:shadow-sm " + (t === 0 ? "border-[#EA2A5D] bg-[#EA2A5D]" : isToday ? "border-[#FF6633] bg-[#FF6633]" : j.priority === "high" ? "border-red-300 bg-red-50" : j.priority === "med" ? "border-amber-300 bg-amber-50" : "border-[#d4d4d8] bg-white")}>
-        {t === 0 && <span className="absolute bottom-2 right-2 rounded-[7px] bg-white inline-flex items-center justify-center px-[10px] py-[5px] text-[11px] font-semibold leading-none text-[#EA2A5D]">−{overDays} д</span>}
-        {dueTxt && <span className="absolute bottom-2 right-2 rounded-[7px] bg-white inline-flex items-center justify-center px-[10px] py-[5px] text-[11px] font-semibold leading-none text-neutral-700">{dueTxt}</span>}
-        {isToday && <span className="absolute bottom-2 right-2 rounded-[7px] bg-white inline-flex items-center justify-center px-[10px] py-[5px] text-[11px] font-semibold leading-none text-amber-700">сегодня</span>}
-        <span className={"line-clamp-3 text-[13.5px] font-bold leading-snug " + ((t === 0 || isToday) ? "text-white" : "text-neutral-800")}>{(markIcon(j.mark) ? markIcon(j.mark) + " " : "") + j.title}</span>
-        <div className={"mt-auto flex items-center gap-1.5 pt-2 text-[10.5px] font-extrabold " + ((t === 0 || isToday || dueTxt) ? "pr-16" : "pr-5") + ((t === 0 || isToday) ? " [&_svg]:stroke-white [&_svg]:opacity-80" : "")}>
-          <StIcon st={stageOf(j)} />
-          {chip && <span className={"rounded-full px-2 py-px " + chip.cls}>{chip.txt}</span>}
-        </div>
-      </div>
-    );
-  };
-  const AddBtn = ({ type }) => <button onClick={() => { setPickType(type); setPickSel([]); setPickQ(""); }} className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border-[1.5px] border-dashed border-rose-200 bg-rose-50/40 py-2 text-[12px] font-bold text-rose-700 transition hover:bg-rose-50"><Plus size={13} />добавить</button>;
-  const colHead = (k, label, count) => <div className="mb-2.5 flex items-center gap-2"><span className="text-[11.5px] font-extrabold uppercase tracking-wide text-neutral-500">{label}</span><span className="rounded-full bg-neutral-100 px-2 text-[10px] font-bold text-neutral-500">{count}</span><span className="ml-auto" />{foldBtn(k)}</div>;
-  const opsStrip = !!fold.ops || (opsPending.length === 0 && !opsOpen);
-  const showOps = !hidden.includes("ops"), showProj = !hidden.includes("project"), showProd = !hidden.includes("product"), showPur = !hidden.includes("purchase");
-
-  return (
-    <div className="flex h-full flex-col rounded-2xl border border-neutral-200 bg-white">
-      {/* шапка: ФОКУС + строка фокуса, счётчики, меню групп */}
-      <div className="relative flex items-center gap-3.5 rounded-t-[15px] bg-gradient-to-r from-[#e11d48] to-[#be123c] px-4" style={{ minHeight: 42 }}>
-        <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[14px] font-black tracking-wide text-white"><Target size={15} className="focus-pulse" />ФОКУС</span>
-        {note && <span className="shrink-0 rounded-lg bg-neutral-900 px-2 py-0.5 text-[11px] font-semibold text-white">{note}</span>}
-        <span className="h-[22px] w-px shrink-0 bg-white/35" />
-        <input value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commitLine} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} placeholder="На чём сейчас делаем упор…" className="min-w-0 flex-1 rounded-lg border-0 bg-transparent px-1.5 py-0.5 text-[14px] font-extrabold tracking-tight text-white outline-none ring-0 transition placeholder:font-semibold placeholder:text-white/50 hover:bg-white/10 focus:bg-white/15 focus:outline-none focus:ring-0" />
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          {onAddJob && <button onClick={() => onAddJob({})} title="Добавить задачу (необязательно попадёт в фокус)" className="inline-flex h-8 items-center gap-1 rounded-[10px] border border-white/40 bg-transparent px-2.5 text-[13px] font-extrabold text-white transition hover:bg-white/15"><Plus size={15} />Задача</button>}
-          {overdueCount > 0 && <button onClick={() => setOnlyOver((v) => !v)} title="Показать только просроченные" className={"rounded-[10px] px-3 py-1.5 text-[13px] font-extrabold transition " + (onlyOver ? "bg-neutral-900 text-white" : "bg-white text-rose-700 hover:bg-rose-50")}>{overdueCount} просрочено ›</button>}
-          <div className="relative">
-            <button onClick={() => setEyeOpen((v) => !v)} title="Показывать группы задач" className={"flex h-8 w-8 items-center justify-center rounded-[10px] border transition " + (hidden.length ? "border-white bg-white text-rose-600" : "border-white/40 bg-transparent text-white hover:bg-white/15")}>{hidden.length ? <EyeOff size={15} /> : <Eye size={15} />}</button>
-            {eyeOpen && (<>
-              <div className="fixed inset-0 z-20" onClick={() => setEyeOpen(false)} />
-              <div className="absolute right-0 top-10 z-30 w-52 rounded-xl border border-neutral-200 bg-white p-2 shadow-xl">
-                <div className="px-2 pb-1 pt-0.5 text-[10px] font-bold uppercase tracking-wide text-neutral-400">Показывать группы</div>
-                {COLS.map((c) => (
-                  <label key={c.k} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] font-semibold text-neutral-700 hover:bg-neutral-50">
-                    <input type="checkbox" checked={!hidden.includes(c.k)} onChange={() => toggleHidden(c.k)} className="h-4 w-4 accent-rose-600" />
-                    <span className="h-2 w-2 rounded-full" style={{ background: c.dot }} />{c.label}
-                  </label>
-                ))}
-              </div>
-            </>)}
-          </div>
-        </div>
-      </div>
-
-      {onlyOver && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-red-100 bg-red-50 px-4 py-2 text-[12px]">
-          <b className="text-red-700">Просрочено: {overdueCount}</b><span className="text-neutral-500">показаны только они</span>
-          <span className="ml-auto text-neutral-500">Перенести все:</span>
-          {[[0, "на сегодня"], [1, "на завтра"], [7, "на неделю"]].map(([n, l]) => <button key={n} onClick={() => moveAllOver(n, l)} className="rounded-lg border border-red-200 bg-white px-2.5 py-1 font-bold text-red-700 hover:bg-red-100">{l}</button>)}
-          <button onClick={() => setOnlyOver(false)} className="rounded-lg border border-neutral-200 bg-white px-2.5 py-1 font-bold text-neutral-600 hover:bg-neutral-50">Сбросить</button>
-        </div>
-      )}
-
-      {/* колонки */}
-      {!showOps && !showProj && !showProd && !showPur && (
-        <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-[13px] text-neutral-500">
-          Все блоки скрыты.
-          <button onClick={() => { setHidden([]); lsSet("rnp.focusHidden", []); }} className="rounded-lg bg-rose-600 px-3 py-1.5 text-[12px] font-bold text-white hover:bg-rose-700">Показать все блоки</button>
-        </div>
-      )}
-      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-auto md:[grid-template-columns:repeat(var(--n),minmax(0,1fr))]" style={{ "--n": Math.max(1, [showOps, showProj, showProd, showPur].filter(Boolean).length) }}>
-        {showOps && (opsStrip ? (
-          <FoldStrip k="ops" label="Операционные" count={myOpsToday.length > 0 ? `${opsDoneCount}/${myOpsToday.length}` : ""} onOpen={() => { setOpsOpen(true); setFoldK("ops", false); }} />
-        ) : (
-          <div className="min-w-0 border-b border-neutral-100 p-3.5 md:border-b-0 md:border-r">
-            <div className="mb-2.5 flex items-center gap-2"><span className="text-[11.5px] font-extrabold uppercase tracking-wide text-neutral-500">Операционные</span><span className="rounded-full bg-neutral-100 px-2 text-[10px] font-bold text-neutral-500">{opsPending.length === 0 ? `${opsDoneCount}/${myOpsToday.length}` : opsPending.length}</span>
-              <button onClick={() => { setOpsOpen(false); setFoldK("ops", true); }} title="Свернуть" className="ml-auto flex h-[22px] w-[22px] items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"><ChevronDown size={14} className="rotate-180" /></button></div>
-            {myOpsToday.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-neutral-200 py-6 text-center text-[12px] text-neutral-400">На сегодня операционных нет</div>
-            ) : [...opsPending, ...myOpsToday.filter(opIsDone)].map((op) => {
-              const done = opIsDone(op);
-              return (
-                <div key={op.id} className="flex items-center gap-2.5 border-b border-neutral-100 py-2 text-[13px] last:border-b-0">
-                  <button onClick={() => onToggleDone(op.id, todayStr)} title={done ? "Снять отметку" : "Отметить выполнено"} className="flex h-[19px] w-[19px] shrink-0 items-center justify-center rounded-md border-2 transition hover:scale-110" style={done ? { background: "#16a34a", borderColor: "#16a34a", color: "#fff" } : { background: "#fff", borderColor: "#c9c9cf" }}>{done && <Check size={12} strokeWidth={3.5} />}</button>
-                  <button onClick={() => onEditOp && onEditOp(op)} className={"min-w-0 flex-1 truncate text-left " + (done ? "text-neutral-400 line-through" : "text-neutral-800")}> {op.name}</button>{op.ai && <AiMarker />}
-                </div>
-              );
-            })}
-          </div>
-        ))}
-
-        {showProj && (fold.project ? <FoldStrip k="project" label="Проектные" count={projList.length} /> : (
-          <div className="min-w-0 border-b border-neutral-100 p-3.5 md:border-b-0 md:border-r">
-            {colHead("project", "Проектные", projList.length)}
-            {projList.length > 0 && <div className="grid grid-cols-2 gap-2">{projList.map((j) => <ProjTile key={j.id} j={j} />)}</div>}
-            {projList.length === 0 && <div className="rounded-lg border border-dashed border-neutral-200 py-6 text-center text-[12px] text-neutral-400">{onlyOver ? "Просроченных нет" : "Пока пусто"}</div>}
-          </div>
-        ))}
-
-        {showProd && (fold.product ? <FoldStrip k="product" label="Товары" count={prodGroups.length} /> : (
-          <div className="min-w-0 border-b border-neutral-100 p-3.5 md:border-b-0 md:border-r">
-            {colHead("product", "Товары", prodGroups.length)}
-            {prodGroups.map((g) => renderGroup(g))}
-            {prodGroups.length === 0 && <div className="rounded-lg border border-dashed border-neutral-200 py-6 text-center text-[12px] text-neutral-400">{onlyOver ? "Просроченных нет" : "Пока пусто"}</div>}
-          </div>
-        ))}
-        {showPur && (fold.purchase ? <FoldStrip k="purchase" label="Закупки" count={cycBatches.length} /> : (
-          <div className="min-w-0 p-3.5">
-            {colHead("purchase", "Закупки", cycBatches.length)}
-            {cycBatches.map(({ b, stg, ci, cur, endISO, over, tasks }) => (
-              <div key={b.id} className={"mb-2.5 rounded-[14px] border p-2.5 " + "border-neutral-200 bg-white"}>
-                <div className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate text-[13.5px] font-extrabold text-neutral-800">{b.name || "Партия"}</span>
-                  {cur && <span className="shrink-0 text-[11px] font-extrabold text-neutral-500">{cur.name}</span>}
-                  <button type="button" onClick={() => onOpenBatch && onOpenBatch(b.id)} title="Открыть партию в «Закупках»" className="-mr-1 shrink-0 rounded-md p-0.5 text-neutral-300 transition hover:text-[#e11d48]"><ArrowUpRight size={14} /></button>
-                </div>
-                <div className="mt-1.5 flex gap-[3px]">{stg.map((x, k) => <i key={x.id || k} title={x.name} className={"h-[5px] flex-1 rounded-[3px] " + (x.done ? "bg-[#a7e3b9]" : k === ci ? "bg-orange-400" : "bg-neutral-200")} />)}</div>
-                {tasks.length > 0 && <div className="mt-2 space-y-1">{tasks.map((j) => { const dc = dueChip(j); return (
-                  <div key={j.id} onClick={() => onOpen(j)} className={"flex cursor-pointer items-center gap-2 rounded-[9px] border px-2 py-1.5 transition hover:shadow-sm " + (j.priority === "high" ? "border-red-200 bg-red-50/60" : j.priority === "med" ? "border-amber-200 bg-amber-50/60" : "border-neutral-200 bg-white")}>
-                    <StIcon st={stageOf(j)} />
-                    <span className="min-w-0 flex-1 truncate text-[12.5px] font-bold text-neutral-800">{(markIcon(j.mark) ? markIcon(j.mark) + " " : "") + j.title}</span>
-                    {dc && <span className={"shrink-0 rounded-full px-2 py-px text-[11px] font-extrabold " + dc.cls}>{dc.txt}</span>}
-                  </div>
-                ); })}</div>}
-              </div>
-            ))}
-            {cycBatches.length === 0 && <div className="rounded-lg border border-dashed border-neutral-200 py-6 text-center text-[12px] text-neutral-400">{onlyOver ? "Просроченных нет" : "Нет партий с запущенным циклом"}</div>}
-          </div>
-        ))}
-      </div>
-      {pickType && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/25 p-4" onClick={() => setPickType(null)}>
-          <div className="w-[420px] max-w-full rounded-2xl border border-neutral-200 bg-white p-3.5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="mb-2 flex items-center text-[13px] font-extrabold text-neutral-800">Добавить в Фокус · {(COLS.find((c) => c.k === pickType) || {}).label}<button onClick={() => setPickType(null)} className="ml-auto text-neutral-300 hover:text-neutral-600"><X size={14} /></button></div>
-            <input autoFocus value={pickQ} onChange={(e) => setPickQ(e.target.value)} placeholder="Поиск по задачам…" className="mb-1.5 w-full rounded-lg border border-neutral-200 px-2.5 py-1.5 text-[12.5px] outline-none focus:ring-2 focus:ring-rose-200" />
-            <div className="max-h-[320px] overflow-y-auto">
-              {pickList.length === 0 && <div className="py-4 text-center text-[12px] text-neutral-400">Нет подходящих задач</div>}
-              {pickList.map((j) => (
-                <label key={j.id} className="flex cursor-pointer items-center gap-2 rounded-lg px-1 py-1.5 text-[12.5px] font-semibold text-neutral-700 hover:bg-neutral-50">
-                  <input type="checkbox" checked={pickSel.includes(j.id)} onChange={() => setPickSel((x) => x.includes(j.id) ? x.filter((y2) => y2 !== j.id) : [...x, j.id])} className="h-4 w-4 accent-rose-600" />
-                  <span className="min-w-0 flex-1 truncate">{stripProdSuffix(j.title, prodById[j.productId]?.name)}</span>
-                  <span className="text-[10.5px] font-bold text-neutral-400">{j.date ? j.date.slice(8, 10) + "." + j.date.slice(5, 7) : ""}</span>
-                </label>
-              ))}
-            </div>
-            <div className="mt-2 flex items-center border-t border-neutral-100 pt-2.5">
-              <span className="text-[11.5px] text-neutral-500">Выбрано: {pickSel.length}</span>
-              <button onClick={addToMain} disabled={!pickSel.length} className="ml-auto rounded-lg bg-rose-600 px-3 py-1.5 text-[12px] font-bold text-white hover:bg-rose-700 disabled:opacity-40">Добавить</button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+  </div>;
 }
 
 // Вид «Сегодня» для операционных задач: только текущий день, список задач на сегодня с чекбоксом.

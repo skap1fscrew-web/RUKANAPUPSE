@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filterOperations, ganttDayAt, kanbanCount } from "../src/lib/taskBoard.js";
+import { filterOperations, focusDeadlines, focusProductGroups, ganttDayAt, kanbanCount } from "../src/lib/taskBoard.js";
 
 test("Операционные задачи фильтруются по названию и исполнителю одновременно", () => {
   const ops = [
@@ -41,4 +41,22 @@ test("Гант определяет день в пределах видимой 
   }
   assert.equal(ganttDayAt(0, null, 31), null);
   assert.equal(ganttDayAt(10, { left: 10, width: 0, right: 10 }, 31), null);
+});
+
+test("Фокус сохраняет порядок внутри сроков и оставляет задачи без даты на потом", () => {
+  const jobs = [{ date: "2026-12-13" }, {}, { date: "2026-12-14" }, { date: "2026-12-16" }];
+  assert.deepEqual(focusDeadlines(jobs, "2026-12-14"), {
+    late: [jobs[0]], today: [jobs[2]], later: [jobs[1], jobs[3]],
+  });
+});
+
+test("Поиск по коду, названию товара и задаче ограничивает состав группы", () => {
+  const products = { a: { code: "0012", name: "Мышь" }, b: { code: "0043", name: "Кабель" } };
+  const jobs = [{ productId: "a", title: "Фото · Мышь" }, { productId: "b", title: "Фото" }, { title: "Цена" }];
+  const find = term => focusProductGroups(jobs, products, term, title => title.split(" · ")[0]);
+  assert.deepEqual(find(" 0012 "), [{ title: "Фото", list: [jobs[0]] }]);
+  assert.deepEqual(find("КАБЕЛЬ"), [{ title: "Фото", list: [jobs[1]] }]);
+  assert.deepEqual(find("фото"), [{ title: "Фото", list: jobs.slice(0, 2) }]);
+  assert.deepEqual(find("цена"), [{ title: "Цена", list: [jobs[2]] }]);
+  assert.deepEqual(find("zz"), []);
 });
