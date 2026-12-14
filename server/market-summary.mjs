@@ -2,6 +2,8 @@ import {loadWbProducts,loadWbRnp} from './wb-rnp.mjs';
 import {buildWbAccrualHistory,wbProductLinks} from './wb-rnp-accruals.mjs';
 import {WB_ABC_ORDERS_KEY} from './product-abc.mjs';
 import {YM_CLIENT,YM_CAMPAIGNS} from './yandex-scope.mjs';
+import {aggregateYmDays} from './yandex-rnp.mjs';
+import {addYmRealization} from './yandex-realization.mjs';
 
 function addWbOrders(days,snapshot,links) {
   if (!snapshot) return;
@@ -69,8 +71,10 @@ function verified(value) {
 
 async function ymDays(pool,from,to,days) {
   const {rows} = await pool.query(
-    "select key,case when key='ymOrderCache:v1' then value - 'orders' else value end as value from droprise_settings where (key between $1 and $2) or (key between $3 and $4) or key='ymOrderCache:v1'",
-    ['ymDay:'+from,'ymDay:'+to,'ymLogisticsDay:'+from,'ymLogisticsDay:'+to]);
+    `select key,case when key='ymOrderCache:v1' then value - 'orders' else value end as value
+       from droprise_settings where (key between $1 and $2) or (key between $3 and $4)
+       or (key between $5 and $6) or key='ymOrderCache:v1'`,
+    ['ymDay:'+from,'ymDay:'+to,'ymLogisticsDay:'+from,'ymLogisticsDay:'+to,'ymServicesDay:'+from,'ymServicesDay:'+to]);
   const cache = rows.find(row=>row.key==='ymOrderCache:v1')?.value;
   for (const {key,value} of rows) {
     const day = key.slice(-10);
@@ -84,8 +88,13 @@ async function ymDays(pool,from,to,days) {
       for (const [code,item] of Object.entries(value.items)) {
         const {orders,orderSumCents,priceMissing,priceUnits,sales,feeCents,financeUnallocated} = item;
         result.orders[code] = {units:orders,cents:!priceMissing && priceUnits===orders ? orderSumCents : null};
-        result.items[code] = {sales,feeCents,financeUnallocated};
+        result.items[code] = {sales,salesCents:sales===0?0:item.salesCents,feeCents,financeUnallocated};
       }
+    }
+    if (key.startsWith('ymServicesDay:') && verified(value) && value.version===1) {
+      result.services=value.items;
+      result.serviceAccount=value.account;
+      result.unassigned=value.unassigned;
     }
     if (key.startsWith('ymLogisticsDay:') && verified(value) && value.version===1) {
       result.logisticsIssues = !!value.issues?.length;
@@ -95,18 +104,47 @@ async function ymDays(pool,from,to,days) {
       }
     }
   }
+  // В старых снимках есть только количество выкупов. Восстанавливаем сумму
+  // из цен доставленных позиций, не переписывая зафиксированные дни РНП.
+  const missing = new Set();
+  for (const data of Object.values(days)) {
+    for (const [code,item] of Object.entries(data.items??{})) {
+      if (item.sales>0 && item.salesCents===undefined) missing.add(code);
+    }
+  }
+  if (!missing.size || !verified(cache)) return;
+  const source=(await pool.query("select value from droprise_settings where key='ymOrderCache:v1'")).rows[0]?.value;
+  if (!verified(source) || !Array.isArray(source.orders) || source.checkedAt!==cache.checkedAt) return;
+  let rebuilt;
+  try {
+    rebuilt=aggregateYmDays(source.orders,[...missing],from,to);
+  } catch {
+    // Не выдаём неподтверждённую сумму и не теряем исходные количества.
+    return;
+  }
+  for (const [day,data] of Object.entries(days)) {
+    for (const [code,item] of Object.entries(data.items??{})) {
+      const position=rebuilt[day].items[code];
+      if (item.salesCents===undefined && position?.sales===item.sales && Number.isSafeInteger(position?.salesCents)) {
+        item.salesCents=position.salesCents;
+      }
+    }
+  }
 }
 
 export async function loadMarketSummary(pool,project,market,from,to) {
   const days = {};
   for (let t=Date.parse(from); t<=Date.parse(to); t+=86400000) days[new Date(t).toISOString().slice(0,10)] = {};
   if (market==='wb' && ['droprise','melori'].includes(project)) await wbDays(pool,project,from,to,days);
-  else if (market==='ym' && project==='droprise') await ymDays(pool,from,to,days);
+  else if (market==='ym' && project==='droprise') {
+    await ymDays(pool,from,to,days);
+    await addYmRealization(pool,from,to,days);
+  }
   else throw Error('MARKET_SCOPE');
   const codes = new Set();
   for (const day of Object.values(days)) {
     for (const item of day.pending??[]) codes.add('WB '+item.nm);
-    for (const data of [day.items,day.orders,day.logistics]) {
+    for (const data of [day.items,day.orders,day.logistics,day.services,day.realization]) {
       for (const code of Object.keys(data ?? {})) codes.add(code);
     }
   }

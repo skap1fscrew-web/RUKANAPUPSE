@@ -3,6 +3,7 @@ import {yandexEconomics} from '../src/lib/yandexEconomics.js';
 import {isDeepStrictEqual} from 'node:util';
 import {YM_CLIENT,YM_CAMPAIGNS,verifyYmCampaigns} from './yandex-scope.mjs';
 import {overlayYandexLogistics,refreshYandexLogistics} from './yandex-logistics.mjs';
+import {refreshRealization} from './yandex-realization.mjs';
 export {YM_CLIENT,YM_CAMPAIGNS,verifyYmCampaigns} from './yandex-scope.mjs';
 const BASE='https://api.partner.market.yandex.ru';
 export const shiftYm=(day,n)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
@@ -30,7 +31,12 @@ export function aggregateYmDays(orders,codes,from,to){
  for(const o of orders){if(!YM_CAMPAIGNS.includes(o.campaignId))throw Error('YM_FOREIGN_CAMPAIGN');if(seen.has(o.id))throw Error('YM_DUPLICATE_ORDER');seen.add(o.id);if(o.fake)continue;if(!['RUR','RUB'].includes(o.currency))throw Error('YM_CURRENCY');const created=dayOf(o.creationDate),delivered=o.deliveredAt||(o.status==='DELIVERED'?dayOf(o.statusUpdateDate):null),entries=[];
   for(const row of o.items){const code=codeOf(row.shopSku);if(!allowed.has(code))continue;if(!Number.isSafeInteger(row.count)||row.count<0)throw Error('YM_QUANTITY');const rejected=(row.details||[]).filter(d=>d.itemStatus==='REJECTED').reduce((n,d)=>n+(Number(d.itemCount)||0),0),units=Math.max(0,row.count-rejected),price=ymPrices(row);if(!units)continue;entries.push({code,units,price});
    if(days[created]&&!cancelled(o.status)){const v=item(created,code);v.orders+=units;if(price){v.orderSumCents+=Math.round(price.before*units);v.buyerSumCents+=Math.round(price.buyer*units);v.priceUnits+=units;}else v.priceMissing+=units;}
-   if(days[delivered])item(delivered,code).sales+=units;
+   if(days[delivered]){
+    const v=item(delivered,code);
+    if(!v.sales)v.salesCents=0;
+    v.sales+=units;
+    v.salesCents=price&&v.salesCents!=null?v.salesCents+Math.round(price.before*units):null;
+   }
   }
   if(o.status==='RETURNED'&&!delivered)for(const d of Object.values(days))if(!d.issues.includes('Есть исторические возвраты без даты первоначальной доставки; строка выкупов содержит только подтверждённые даты'))d.issues.push('Есть исторические возвраты без даты первоначальной доставки; строка выкупов содержит только подтверждённые даты');
   if(!days[created]||!o.commissions.length||!entries.length)continue;const unique=[...new Set(o.items.filter(i=>i.count>0).map(i=>codeOf(i.shopSku)))];if(unique.length!==1){for(const code of new Set(entries.map(e=>e.code)))item(created,code).financeUnallocated=true;continue;}const code=unique[0],v=item(created,code),units=entries.reduce((n,e)=>n+e.units,0);let log=0,fee=0,hasFee=false;
@@ -93,4 +99,4 @@ export async function loadYandexCalculatorContext(pool,code,{today=historyDay()}
  const costKey=Object.keys(values).filter(k=>k.startsWith('inventoryCost:')&&k.slice(14)<=today&&values[k]?.version===2&&(k<'inventoryCost:2026-12-01'||values[k]?.direct)&&values[k]?.items?.[code]?.average!=null).sort().at(-1),c=values[costKey]?.items?.[code];
  return {from,to,price,commission,cost:{value:c?.average??null,day:costKey?.slice(14),uncertain:c?.uncertain!==false},spp:{value:before>0?(before-after)/before*100:null,days:count},drr:{value:null,reason:AD_REASON},logistics:ymLogistics(days,code,from,to)};
 }
-export function startYandexRnp(pool){let running=false;const tick=async()=>{if(running)return;running=true;let c;try{c=await pool.connect();if(!(await c.query('select pg_try_advisory_lock(74380932) locked')).rows[0].locked)return;await refreshYandexRnp(pool);await refreshYandexLogistics(pool);}catch{console.error('yandex_rnp_failed');}finally{if(c){await c.query('select pg_advisory_unlock(74380932)').catch(()=>{});c.release();}running=false;}};void tick();const timer=setInterval(()=>void tick(),60000);timer.unref();return()=>clearInterval(timer);}
+export function startYandexRnp(pool){let running=false;const tick=async()=>{if(running)return;running=true;let c;try{c=await pool.connect();if(!(await c.query('select pg_try_advisory_lock(74380932) locked')).rows[0].locked)return;await refreshYandexRnp(pool);await refreshYandexLogistics(pool);await refreshRealization(pool);}catch{console.error('yandex_rnp_failed');}finally{if(c){await c.query('select pg_advisory_unlock(74380932)').catch(()=>{});c.release();}running=false;}};void tick();const timer=setInterval(()=>void tick(),60000);timer.unref();return()=>clearInterval(timer);}

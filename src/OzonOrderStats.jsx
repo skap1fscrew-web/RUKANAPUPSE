@@ -171,7 +171,7 @@ export default function OzonOrderStats({ozData,report,history,byCode,codes,marke
       {series.some(({key})=>stats[key][money?"pricedDays":"count"]>0)?<DailyChart days={days} money={money} series={series}/>:
         <p className="py-12 text-center text-[#626879]">{loading?"Загружаем заказы…":money&&
           (orders.count||stats.sales.count)?"Нет данных о сумме. Переключитесь на штуки.":"Нет данных по дням"}</p>}
-      <p className={caption}>Заказы без отмен · {ym?"Выкупы по дате доставки, доступны только в штуках":wb?
+      <p className={caption}>Заказы без отмен · {ym?"Выкупы по дате доставки, по цене до скидки Маркета, без вычета возвратов":wb?
         "Выкупы по дате отчёта WB, без вычета возвратов":"Выкупы покупателей по дате начисления Ozon, без вычета возвратов"}</p>
     </div>
     <div className="min-w-0 border-t border-[#E1E4EA] pt-3">

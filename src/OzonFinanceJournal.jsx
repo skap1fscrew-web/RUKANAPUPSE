@@ -242,8 +242,22 @@ function Efficiency({market,metric,scope,visible,ads,split}) {
   if(market!=="ozon") {
     stats.logistics.tip="Стоимость доставки до зачёта баллов / количество единиц в отчёте о доставке";
     stats.logistics.caption="На единицу доставки";
+    if(market==="ym") {
+      stats.realization.reason=metric.salesCoverage;
+      stats.realization.tip="Отчёт ЯМ по реализации, продажи по цене до скидок Маркета за вычетом принятых возвратов.";
+      stats.margin.caption="От реализации";
+      stats.margin.tip="Предварительная прибыль / реализация ЯМ за вычетом возвратов";
+      for(const id of ["profit","roi","margin"]) stats[id].reason=[metric.partialProfit?"Частично":"Предварительно",metric.profitCoverage].filter(Boolean).join(" · ");
+    }
+    if(market==="ym" && ads.expenseCents!=null) {
+      stats.adSpend.reason="Только буст продаж";
+      stats.adSpend.tip="Буст продаж по отчёту об услугах ЯМ до зачёта баллов. Другие виды рекламы не включены.";
+    }
     if(market==="wb") {
       if(metric.partialProfit) for(const id of ["profit","roi","margin"]) stats[id].reason="Частично";
+      if(metric.reportCoverage) for(const stat of Object.values(stats)) {
+        stat.reason=[stat.reason,metric.reportCoverage].filter(Boolean).join(" · ");
+      }
       stats.logistics.tip="Доставка и возвраты / количество единиц по логистике WB";
       stats.realization.tip="Розничная сумма продаж WB за вычетом возвратов";
       stats.margin.caption="От реализации";
@@ -255,7 +269,7 @@ function Efficiency({market,metric,scope,visible,ads,split}) {
       stat.amount=null;
       stat.quantity=null;
       stat.caption=null;
-      stat.reason=market==="ym" && ["adSpend","adRatio"].includes(id)?"Нет разбивки по ИП":
+      stat.reason=market==="ym" && ["adSpend","adRatio"].includes(id)?"Нет всех расходов по ИП":
         market==="ym" && id!=="logistics"?"Нет полного отчёта":"Недостаточно данных";
       if(market==="ym" && id!=="logistics") stat.tip=stat.reason;
     }
@@ -396,18 +410,24 @@ function Disclosure({title,amount,group=false,summary=false,amountHint,children}
 
 function Journal({market,partial,rows,cost,tax,scope,byCode}) {
   const groups=useMemo(()=>groupOperations(rows),[rows]);
-  const heading=market==="ym"?"Услуги ЯМ":"Начисления "+marketNames[market];
+  const heading=market==="ym"&&!groups.has("sales")?"Услуги ЯМ":"Начисления "+marketNames[market];
   const incomplete=(partial && (scope==="all"||scope==="item")) || rows.some(row=>row.cents==null);
-  const subtotal=incomplete?null:rows.reduce((sum,row)=>sum+row.cents,0);
+  const known=rows.filter(row=>row.cents!=null);
+  const showPartial=market!=="ozon" && incomplete && known.length>0;
+  const subtotal=incomplete&&!showPartial?null:known.reduce((sum,row)=>sum+row.cents,0);
+  const title=(scope==="all"?heading:heading+" по выборке")+(showPartial?" · частично":"");
   const showInternal=!!(cost||tax);
-  const missingInternal=market==="ym" && (scope==="all"||scope==="item");
+  const partialInternal=market!=="ozon" && partial && cost?.amount!=null;
+  const missingInternal=market==="ym" && !showInternal && !groups.has("sales") && (scope==="all"||scope==="item");
   return <section className="min-w-0 mt-1" aria-label="Журнал начислений">
-    {rows.length>0&&<Disclosure summary title={scope==="all"?heading:heading+" по выборке"} amount={subtotal}>
+    {rows.length>0&&<Disclosure summary title={title} amount={subtotal}>
       {categories.map(([id,label])=>{
         const articles=groups.get(id);
         if(!articles?.length)return null;
-        const amount=articles.some(article=>article.amount==null)?null:articles.reduce((sum,article)=>sum+article.amount,0);
-        return <Disclosure key={id} title={label} amount={amount} group>
+        const priced=articles.filter(article=>article.amount!=null);
+        const partialGroup=market==="ym" && priced.length>0 && priced.length<articles.length;
+        const amount=partialGroup||priced.length===articles.length?priced.reduce((sum,article)=>sum+article.amount,0):null;
+        return <Disclosure key={id} title={label+(partialGroup?" · частично":"")} amount={amount} group>
           {articles.map(article=><Disclosure key={article.title} title={article.title} amount={article.amount}>
             <DailyBreakdown rows={article.rows} amountOf={operationAmount}
               renderEntries={rows=><OperationBreakdown rows={rows} byCode={byCode} showScope={scope==="all"}/>}/>
@@ -415,7 +435,7 @@ function Journal({market,partial,rows,cost,tax,scope,byCode}) {
         </Disclosure>;
       })}
     </Disclosure>}
-    {showInternal&&<Disclosure summary title="Внутренний учёт" amount={(partial || (cost?.amount==null&&!tax))?null:(cost?.amount??0)+(tax?.amount??0)}>
+    {showInternal&&<Disclosure summary title={partialInternal?"Внутренний учёт · частично":"Внутренний учёт"} amount={((partial&&!partialInternal) || (cost?.amount==null&&!tax))?null:(cost?.amount??0)+(tax?.amount??0)}>
         {cost&&<Disclosure group title={costTitle} amount={cost.amount} amountHint="Сумма, учтённая в ЧП">
           <CostBreakdown parts={cost.parts} byCode={byCode}/>
         </Disclosure>}
@@ -442,7 +462,7 @@ export default function OzonFinanceJournal(props) {
 function MarketJournal({ozData,project,accountId,products,userId,market,setMarket,period,setPeriod}) {
   const ozon=market==="ozon";
   const unavailable=ozon&&!accountId;
-  const owner=market==="ym"?"ИП Москвин · FBY, FBS и Экспресс. Для расчёта прибыли нужен полный отчёт о начислениях.":
+  const owner=market==="ym"?"ИП Москвин · FBY, FBS и Экспресс. Услуги до зачёта баллов. Общая реклама нескольких ИП исключена.":
     (project==="droprise"?"ИП Капитин":"ИП Чатова")+" · Комиссия уже учтена в перечислении WB. Налог предварительный.";
   const storageKey=userId==null?null:`${project}:${ozon?accountId:market}:${userId}:${market}Dashboards.v1`;
   const [hidden,setHidden]=useState(()=>readHidden(storageKey));
