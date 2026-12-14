@@ -159,6 +159,8 @@ function activityTotals(rows,hasFinanceDays) {
     realizationUnits:deliveries&&!rows.some(row=>row.missingBuyoutQuantity)
       ? deliveries.netSoldUnits+total(rows,'buyoutNetUnits') : null,
     averageLogisticsCents:deliveries?.average==null ? null : Math.round(deliveries.average*100),
+    logisticsExpenseCents:deliveries?.expenseCents??null,
+    logisticsNetUnits:deliveries?.netSoldUnits??null,
     penaltyCents:total(rows,'penaltyCents'),
   };
 }

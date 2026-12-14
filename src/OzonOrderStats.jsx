@@ -142,9 +142,9 @@ function SummaryCard({seriesItem,stat,money,length,loading}) {
   </div>;
 }
 
-export default function OzonOrderStats({ozData,report,history,byCode,code,itemsOnly}) {
+export default function OzonOrderStats({ozData,report,history,byCode,codes}) {
   const [money,setMoney]=useState(true);
-  const stats=useMemo(()=>ozonOrderStats(report,history.days,{code,itemsOnly,ozData}),[ozData,report,history.days,code,itemsOnly]);
+  const stats=useMemo(()=>ozonOrderStats(report,history.days,{codes,ozData}),[ozData,report,history.days,codes]);
   const {days,top,other,orders}=stats;
   const loading=!history.days&&!history.error;
   const coverage=stat=>stat.count>0&&stat.count<days.length?" ("+stat.count+" из "+days.length+" дн.)":"";
@@ -168,7 +168,7 @@ export default function OzonOrderStats({ozData,report,history,byCode,code,itemsO
       <p className={caption}>Заказы без отмен · Выкупы покупателей по дате начисления Ozon, без вычета возвратов</p>
     </div>
     <div className="min-w-0 border-t border-[#E1E4EA] pt-3">
-      <h3 className={title}>Заказанные товары<span className={caption}>{!code&&"Топ-7 · "}шт.</span></h3>
+      <h3 className={title}>Заказанные товары<span className={caption}>{codes.size!==1&&"Топ-7 · "}шт.</span></h3>
       {loading?<p role="status" className="mt-3">Загружаем заказы…</p>:history.error?
         <p className="mt-3">Не удалось загрузить заказы. <button type="button" className="text-[#275D9C]" onClick={history.retry}>Повторить</button></p>:
         !top.length?<p className="mt-3 text-[#626879]">{!orders.count?"Нет данных о заказах за период":"Нет заказов"+coverage(orders)}</p>:<>
