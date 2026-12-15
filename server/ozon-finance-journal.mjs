@@ -174,13 +174,16 @@ function economics(rows,complete,approximate,hasDays,hasFinanceDays) {
   const profitCents = hasCalculation&&!partial ? accrualsCents-costCents-taxCents : null;
   const missingBeforeSpp = included.some(entry=>entry.beforeSppCents===null);
   const beforeSppCents = hasCalculation&&!missingBeforeSpp ? total(included,'beforeSppCents') : null;
+  // ДРР учитывает и те продажи, по которым ещё нет налога или себестоимости для расчёта прибыли.
+  const realizationBeforeSppCents = complete&&hasFinanceDays&&rows.every(entry=>
+    !entry.unconfirmedTax&&Number.isSafeInteger(entry.beforeSppCents)) ? total(rows,'beforeSppCents') : null;
   return {profitCents,accrualsCents,excludedAccrualsCents,costCents,taxCents,missingCost,missingTax,
     ...activityTotals(rows,hasFinanceDays),
     marketplaceBuyoutCents:complete&&hasFinanceDays&&!rows.some(row=>row.missingBuyoutPrice)
       ? total(rows,'marketplaceBuyoutCents') : null,
     marketplaceBuyoutUnits:complete&&hasFinanceDays&&!rows.some(row=>row.missingBuyoutQuantity)
       ? total(rows,'buyoutNetUnits') : null,
-    beforeSppCents,missingBeforeSpp,
+    beforeSppCents,missingBeforeSpp,realizationBeforeSppCents,
     approximate,partial,
     roi:profitCents!=null&&costCents>0 ? profitCents/costCents*100 : null,
     margin:profitCents!=null&&beforeSppCents>0 ? profitCents/beforeSppCents*100 : null};

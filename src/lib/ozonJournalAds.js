@@ -4,8 +4,8 @@ const categoryByKind = {
 };
 export const categoryOf = row => row.category??categoryByKind[row.kind]??"other";
 
-// Как и реализация, обе плитки относятся к выбранному периоду и товару.
-export function advertisingMetrics(report,realizationCents,itemsOnly=false,code="") {
+// Для периода берём итог отфильтрованного журнала, для графика — итог конкретного дня.
+export function advertisingMetrics(report,beforeSppCents=report?.metrics?.all?.realizationBeforeSppCents,itemsOnly=false,code="") {
   const unknown={expenseCents:null,ratio:null};
   if(!report)return unknown;
   const days=(Date.parse(report.to)-Date.parse(report.from))/86400000+1;
@@ -17,5 +17,5 @@ export function advertisingMetrics(report,realizationCents,itemsOnly=false,code=
     // Расход в журнале отрицательный. Возмещения уменьшают расход.
     expenseCents-=row.cents;
   }
-  return {expenseCents,ratio:realizationCents>0 ? expenseCents/realizationCents*100 : null};
+  return {expenseCents,ratio:Number.isSafeInteger(beforeSppCents)&&beforeSppCents>0 ? expenseCents/beforeSppCents*100 : null};
 }

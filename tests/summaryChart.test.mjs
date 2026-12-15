@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {summarizeOzonJournal} from "../server/ozon-finance-journal.mjs";
 import {filterOzonJournal} from "../src/lib/ozonJournalFilter.js";
+import {advertisingMetrics} from "../src/lib/ozonJournalAds.js";
 import {ozonOrderStats} from "../src/lib/ozonOrderStats.js";
 import {marketSummary} from "../src/lib/marketSummary.js";
 import {chartDays,chartScale,orderTile,orderBasis} from "../src/lib/summaryChart.js";
@@ -62,11 +63,40 @@ test("Ozon · прибыль по датам совпадает с итогом,
     assert.equal(a.profit+b.profit,filterOzonJournal(full,new Set(codes)).metrics.all.profitCents);
     assert.equal(a.realization+b.realization,report.metrics.all.realizationCents);
     assert.equal(a.adSpend,codes.length?400*codes.length:1300);
-    assert.equal(a.adRatio,a.adSpend/a.realization*100);
+    const base=codes.length===1?11000:codes.length===2?33000:66000;
+    assert.equal(a.adRatio,a.adSpend/base*100);
+    assert.equal(advertisingMetrics(report).ratio,null);
+    assert.equal(advertisingMetrics(filterOzonJournal(full,new Set(codes))).ratio,
+      (a.adSpend+b.adSpend)/(base+(codes.length===1?0:11000))*100);
     assert.equal(c.profit,undefined);
     assert.equal(c.adRatio,undefined);
     if(codes.length===1){assert.equal(b.profit,0);assert.equal(b.adRatio,null);}
   }
+});
+
+test("ДРР Ozon · выкупы, возвраты и продажи без себестоимости или налога учитываются по цене до СПП",()=>{
+  const source=date(from,["A","B"]);
+  source.sales[0].costCents=null;
+  source.sales[1].taxBase=null;
+  for(const [kind,cents,beforeSppCents] of [["refund",-1000,-2000],["buyout",5000,10000],["buyoutReturn",-500,-1000]]){
+    source.sales.push({day:from,code:"A",kind,units:1,cents,beforeSppCents,costCents:500,taxBase:cents});
+    source.rows.push({day:from,code:"A",scope:"item",kind,cents});
+  }
+  const check=(expected,missing=[])=>{
+    const report=summarizeOzonJournal([source],from,from,to,to,new Map(),new Map(),missing);
+    const stats={days:[{day:from}]};
+    assert.equal(report.metrics.all.realizationBeforeSppCents,expected);
+    assert.equal(advertisingMetrics(report).expenseCents,900);
+    assert.equal(advertisingMetrics(report).ratio,expected?900/expected*100:null);
+    assert.equal(chartDays(report,stats,"ozon")[0].adRatio,advertisingMetrics(report).ratio);
+    return report;
+  };
+  check(40000);
+  check(null,[from]);
+  source.sales[1].beforeSppCents=null;
+  const report=check(null);
+  const onlyA=filterOzonJournal(report,new Set(["A"]));
+  assert.equal(advertisingMetrics(onlyA).ratio,400/18000*100);
 });
 
 test("WB · недостающая цена не занижает сумму, количество и прибыль доступны отдельно",()=>{

@@ -23,7 +23,7 @@ export function chartDays(report,stats,market) {
     const {day}=row;
     const metric=report.dailyMetrics?.[day];
     if(!metric)return row;
-    const ads=metric.ads??advertisingMetrics({from:day,to:day,rows:adRows.get(day)??[]},metric.realizationCents);
+    const ads=metric.ads??advertisingMetrics({from:day,to:day,rows:adRows.get(day)??[]},metric.realizationBeforeSppCents);
     return {...row,profit:metric.profitCents,realization:metric.realizationCents,
       roi:metric.roi,margin:metric.margin,logistics:metric.averageLogisticsCents,penalties:metric.penaltyCents,
       adSpend:ads.expenseCents,adRatio:ads.ratio,

@@ -159,6 +159,7 @@ test('Журнал сверяет сальдо с Ozon, сохраняет се�
     assert.equal(joint.metrics.all.beforeSppCents,325000);
     assert.equal(joint.metrics.all.margin,null);
     assert.equal(joint.products.find(row=>row.code==='05532').metrics.beforeSppCents,325000);
+    assert.equal(joint.metrics.all.realizationBeforeSppCents,395000);
     assert.equal(joint.costParts.find(row=>row.sku==='33').included,false);
     assert.equal(joint.costParts.find(row=>row.sku==='33').costStatus,'no-cost-snapshot');
     assert.equal(joint.costParts.find(row=>row.sku==='33').exclusion,'missing-operation-cost');

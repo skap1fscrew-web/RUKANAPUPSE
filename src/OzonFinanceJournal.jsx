@@ -662,7 +662,7 @@ function MarketJournal({ozData,project,accountId,products,userId,market,setMarke
   const stats=useMemo(()=>!report?null:report.stats??
     ozonOrderStats(rawReport,orderHistory.days,{codes,ozData}),[report,rawReport,orderHistory.days,codes,ozData]);
   const metric=report?.metrics.all;
-  const ads=useMemo(()=>report?.ads??advertisingMetrics(report,metric?.realizationCents),[report,metric]);
+  const ads=useMemo(()=>report?.ads??advertisingMetrics(report),[report]);
   const byCode=useMemo(()=>{
     const byCode=new Map((rawReport?.products??[]).map(row=>[row.code,row]));
     for(const row of products) {

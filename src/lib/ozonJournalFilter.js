@@ -21,6 +21,7 @@ function combinedMetrics(products,day) {
     partial,approximate:values.some(m=>m.approximate),
     marketplaceBuyoutCents:sum("marketplaceBuyoutCents"),marketplaceBuyoutUnits:sum("marketplaceBuyoutUnits"),
     realizationCents:sum("realizationCents"),realizationUnits:sum("realizationUnits"),
+    realizationBeforeSppCents:sum("realizationBeforeSppCents"),
     penaltyCents:sum("penaltyCents"),
     averageLogisticsCents:units>0&&expense!=null?Math.round(expense/units):null,
     roi:profitCents!=null&&costCents>0?profitCents/costCents*100:null,
@@ -37,7 +38,7 @@ export function filterOzonJournal(report,codes) {
     const metric=combinedMetrics(products,day);
     if(!missingBuyouts.has(day))return [day,metric];
     return [day,{...metric,partial:true,profitCents:null,roi:null,margin:null,
-      marketplaceBuyoutCents:null,marketplaceBuyoutUnits:null}];
+      marketplaceBuyoutCents:null,marketplaceBuyoutUnits:null,realizationBeforeSppCents:null}];
   }));
   return {...report,products,dailyMetrics,
     rows:report.rows.filter(row=>row.scope==="item"&&matches(row)),

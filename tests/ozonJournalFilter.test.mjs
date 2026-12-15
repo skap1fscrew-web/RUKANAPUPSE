@@ -56,7 +56,7 @@ test("Результат по двум товарам совпадает с от
   assert.equal(selected.rows.length,6);
   assert.deepEqual(selected.costParts.map(r=>r.code).sort(),[a.code,b.code]);
   assert.equal(selected.taxParts.reduce((n,r)=>n-r.cents,0),metric.taxCents);
-  assert.deepEqual(advertisingMetrics(selected,metric.realizationCents),{expenseCents:200,ratio:200/90000*100});
+  assert.deepEqual(advertisingMetrics(selected),{expenseCents:200,ratio:200/90000*100});
 });
 
 test("Заказы, выкупы и рейтинг используют один набор артикулов",()=>{

@@ -94,7 +94,7 @@ export async function readMetrics(db,resource,query,scopes) {
     coverage.realizationDays=stats.days.filter(({day})=>dailyMetrics[day]?.realizationCents!=null).length;
     if (withProfit) coverage.profitDays=stats.days.filter(({day})=>dailyMetrics[day]?.profitCents!=null).length;
   }
-  const ads=report.ads??advertisingMetrics(report,metrics.all.realizationCents);
+  const ads=report.ads??advertisingMetrics(report);
   const days=chartDays(report,stats,market).map(({day,orders,ordersCents,sales,salesCents,adSpend,adRatio})=>{
     const metric=dailyMetrics[day];
     return {day,...(adOnly?{}:{orders,orderAmount:money(ordersCents),buyouts:sales,buyoutAmount:money(salesCents)}),
