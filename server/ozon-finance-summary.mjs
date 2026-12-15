@@ -27,7 +27,30 @@ export function ozonSellerTotalCents(price, saleCents, units = 1) {
   }
 }
 
+// В переходном формате обе комиссии могут присутствовать одновременно.
+// Меняем поле только для единственной позиции, если сумма совпала до копейки.
 export function forEachOzonItemAccrual(row, typeNames, add) {
+  const products=row.posting?.products;
+  const fee=products?.length===1 && products[0].commission;
+  if (!fee?.sale_commission || !fee.commission || !row.total_amount) {
+    return itemAccrualParts(row,typeNames,add);
+  }
+  const parts=[];
+  let total=itemAccrualParts(row,typeNames,(...part)=>parts.push(part));
+  const expected=moneyCents(row.total_amount);
+  if (total!==expected && fee.bonus && moneyCents(fee.bonus)===0) {
+    const commission=parts.find(part=>part[1]==='commission');
+    const alternative=moneyCents(fee.commission);
+    if (commission && total-commission[3]+alternative===expected) {
+      commission[3]=alternative;
+      total=expected;
+    }
+  }
+  for (const part of parts) add(...part);
+  return total;
+}
+
+function itemAccrualParts(row, typeNames, add) {
   let total = 0;
   const record = (product, kind, title, amount, saleCommission, typeId) => {
     const cents = moneyCents(amount);

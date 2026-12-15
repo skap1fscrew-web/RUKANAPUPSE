@@ -45,8 +45,7 @@ export function liveJournalDay(snapshot, links, adverts, postings) {
       const code = sku ? links.get(sku) : null;
       const account = ozonAccountAccrualTypes.has(type);
       const kind = code ? 'other' : account ? 'account' : [3,41,47,54,74,96].includes(type) ? 'advertising' : type === 25 ? 'compensation' : 'other';
-      add({scope:code?'item':account?'account':'pending',code,sku,kind,typeId:type,title:names.get(type) ?? `Операция ${type}`,cents,ref,posting,
-        ...(type===25?{unconfirmedTax:true}:{})});
+      add({scope:code?'item':account?'account':'pending',code,sku,kind,typeId:type,title:names.get(type) ?? `Операция ${type}`,cents,ref,posting});
       if (cents && type === 41) productsIncomplete = true;
       continue;
     }
@@ -202,7 +201,9 @@ function taxGroups(rows,sales,rates) {
     return groups.get(key);
   }
   for (const row of rows) {
-    const entry=group(row.code,row.unconfirmedTax?'unconfirmed':row.scope);
+    // У операции 25 известна сумма по кабинету. Привязка к товару остаётся на сверке.
+    const compensation=row.kind==='compensation'&&row.typeId===25;
+    const entry=group(row.code,row.unconfirmedTax?'unconfirmed':compensation?'compensation':row.scope);
     entry.accrualsCents+=row.cents;
     if (row.kind==='sale'||row.kind==='refund'||(row.kind==='realization'&&row.title!=='Баллы за скидки')) {
       entry.realizationCents+=row.cents;
@@ -212,7 +213,7 @@ function taxGroups(rows,sales,rates) {
     if (row.unconfirmedTax) entry.unconfirmedTax=true;
     if (!['sale','refund','realization','buyout','buyoutReturn','compensation'].includes(row.kind)) continue;
     const kind = row.kind==='compensation'?'compensation':'realization';
-    if (kind==='compensation' && row.scope==='pending') continue;
+    if (kind==='compensation' && row.scope==='pending' && !compensation) continue;
     entry.lines[kind].amount = (entry.lines[kind].amount ?? 0)+row.cents;
     if (kind==='compensation') entry.hasTax=true;
   }
