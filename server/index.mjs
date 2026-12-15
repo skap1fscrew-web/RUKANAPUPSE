@@ -32,7 +32,7 @@ process.env.INTERNAL_API_URL=`http://127.0.0.1:${port}`;
 process.env.SUPABASE_SERVICE_ROLE_KEY=process.env.INTERNAL_SERVICE_KEY;
 const loadFunction=async name=>{if(!functions.has(name))functions.set(name,import(`./functions/${name}.mjs`).then(m=>m.default));return functions.get(name);};
 const transport=process.env.SMTP_HOST?nodemailer.createTransport({host:process.env.SMTP_HOST,port:Number(process.env.SMTP_PORT||587),secure:process.env.SMTP_PORT==='465',requireTLS:process.env.SMTP_PORT!=='465',auth:{user:process.env.SMTP_USER,pass:process.env.SMTP_PASSWORD}}):null;
-const app=createApp({pool,origin,serviceKey:process.env.INTERNAL_SERVICE_KEY,readOnly:process.env.APP_READ_ONLY==='true',telegramEnabled,
+const app=createApp({pool,origin,serviceKey:process.env.INTERNAL_SERVICE_KEY,readOnly:process.env.APP_READ_ONLY==='true',aiEnabled:process.env.AI_READ_API==='true',telegramEnabled,
  sendMail:transport?(mail=>transport.sendMail({...mail,from:process.env.SMTP_FROM})):null,loadFunction});
 const staticRoot=resolve(process.env.STATIC_ROOT||new URL('../dist',import.meta.url).pathname);
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon'};

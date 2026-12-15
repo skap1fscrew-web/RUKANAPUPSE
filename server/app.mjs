@@ -1,4 +1,5 @@
 import {loadMarketSummary} from './market-summary.mjs';
+import {createAnalyticsApi} from './ai-api.mjs';
 import {logisticsPerSale} from './logistics-history.mjs';
 import {loadYandexRnp,loadYandexCalculatorContext} from './yandex-rnp.mjs';
 import {loadWbRnp,loadWbRnpAccruals} from './wb-rnp.mjs';
@@ -26,17 +27,22 @@ import {legacyRest} from './legacy-rest.mjs';
 import {telegramBloggerDelivery} from './telegram-blogger-delivery.mjs';
 const integrations=new Set(['wb-stocks','wb-adv','wb-funnel','wb-orders','wb-sales','wb-orders-sum','wb-rating','oz-sum','oz-adv','ms-stock']);
 const telegram=new Set(['tg-blogger','tg-blogger-webhook','tg-webhook','tg-tick']);
-export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,telegramEnabled=false,sendMail,loadFunction,logger=console}) {
+export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,aiEnabled=false,telegramEnabled=false,sendMail,loadFunction,logger=console}) {
  if(!origin||!serviceKey||serviceKey.length<32)throw new Error('Нужны APP_ORIGIN и INTERNAL_SERVICE_KEY (от 32 символов)');
  const tariffCache=new Map();
  const loadYandexCardStock=createYandexCardStockLoader();
  const json=(value,status=200,headers={})=>Response.json(value,{status,headers:{'Cache-Control':'no-store',...headers}});
+ const analytics=aiEnabled ? createAnalyticsApi(pool,logger) : null;
  return async(request,{ip='unknown'}={})=>{
   try {
    const url=new URL(request.url),path=url.pathname;
    if(path==='/healthz') {await pool.query('select 1');return json({ok:true});}
    const source=request.headers.get('origin');
    if(source&&source!==origin)throw new ApiError(403,'Недопустимый источник запроса');
+   if(path.startsWith('/api/ai/')) {
+    if(!analytics)throw new ApiError(404,'Не найдено');
+    return await analytics(request,url,json);
+   }
    if(path==='/api/app-config'&&request.method==='GET')return json({readOnly});
    if(path==='/api/telegram-blogger-delivery') {
     if(!telegramEnabled||readOnly)throw new ApiError(503,'Telegram в этом окружении отключён');

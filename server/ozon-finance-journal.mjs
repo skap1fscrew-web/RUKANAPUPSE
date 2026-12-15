@@ -335,10 +335,10 @@ async function addProductDisplays(products,catalogue,recordedOffers,config,fetch
   return withProfiles.map(({product,offer,profile})=>({...product,...profile,...fetched.get(offer)}));
 }
 
-export async function loadOzonFinanceJournal(pool,project,from,to,{today=historyDay(),readOnly=false,fetcher=fetch}={}) {
+export async function loadOzonFinanceJournal(pool,project,from,to,{today=historyDay(),readOnly=false,fetcher=fetch,lookupDisplays=true}={}) {
   const table = project==='droprise'?'droprise_settings':'settings';
   const config = (await pool.query(`
-    select value->>'clientId' as account_id, value->>'apiKey' as api_key,
+    select value->>'clientId' as account_id, ${lookupDisplays?"value->>'apiKey'":"null"} as api_key,
       nullif(value->>'perfId','') is not null as performance
     from ${table} where key='ozCfg'
   `)).rows[0];

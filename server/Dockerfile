@@ -18,6 +18,7 @@ COPY --from=build --chown=node:node /app/server ./server
 COPY --from=build --chown=node:node /app/src/lib/ozonEconomics.js ./src/lib/ozonEconomics.js
 COPY --from=build --chown=node:node /app/src/lib/wbEconomics.js ./src/lib/wbEconomics.js
 COPY --from=build --chown=node:node /app/src/lib/yandexEconomics.js ./src/lib/yandexEconomics.js
+COPY --from=build --chown=node:node /app/src/lib/marketSummary.js /app/src/lib/ozonOrderStats.js /app/src/lib/ozonJournalFilter.js /app/src/lib/ozonJournalAds.js /app/src/lib/summaryChart.js /app/src/lib/jobState.js ./src/lib/
 USER node
 EXPOSE 3000
 CMD ["node", "server/index.mjs"]
