@@ -770,6 +770,71 @@ body { margin: 0; }
   .task-filter-panel { position: fixed; inset: auto 12px 12px; width: auto; }
 }
 
+/* Операционные задачи на сегодня */
+.op-today {
+  container-type: inline-size;
+  --ap-check-size: 16px;
+  --op-line: #e8ebf0;
+  color: #1e2023;
+}
+.op-today-header, .op-today-date { display: flex; align-items: center; gap: 10px; }
+.op-today-header { padding: 10px 12px; background: #f4f5f7; border-radius: 10px; }
+.op-today-icon, .op-today-layout button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: white;
+  flex-shrink: 0;
+}
+.op-today-layout { display: flex; background: white; border-radius: 8px; }
+.op-today-layout button { width: 34px; color: #636879; }
+.op-today-layout button:hover { color: #1e2023; }
+.op-today-layout button[aria-pressed=true] { color: white; background: #1e2023; }
+.op-today-list { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 8px; }
+.op-today-row {
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  padding-right: 10px;
+  border-bottom: 1px solid var(--op-line);
+}
+.op-today-row label { width: 36px; flex-shrink: 0; align-self: stretch; }
+.op-today-row button { align-self: stretch; }
+.op-today-row button + span { margin-left: 8px; }
+.op-today-row:last-child { border-bottom-color: transparent; }
+.op-today-row:hover { background: #f6f7f9; border-radius: 7px; }
+@container (min-width: 600px) {
+  .op-today-list[data-split=true] {
+    position: relative;
+    grid-auto-flow: column;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(var(--op-rows), auto);
+    column-gap: 24px;
+  }
+  .op-today-list[data-split=true]::before {
+    content: "";
+    position: absolute;
+    inset: 4px auto 4px 50%;
+    width: 1px;
+    background: var(--op-line);
+  }
+  .op-today-list[data-split=true] [data-column-end=true] { border-bottom-color: transparent; }
+}
+@container (width < 600px) {
+  .op-today-layout { display: none; }
+  .op-today-header { gap: 7px; padding: 9px; }
+  .op-today-date { flex-direction: column; align-items: flex-start; gap: 1px; }
+}
+@container (width < 300px) {
+  .op-today-icon { display: none; }
+}
+@media (pointer: coarse) {
+  .op-today-layout button { width: 44px; height: 44px; }
+  .op-today-row label { width: 44px; }
+}
+
 /* Отчёты команды */
 .team-report {
   --report-line: #e9ecf1;

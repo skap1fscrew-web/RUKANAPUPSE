@@ -39,7 +39,7 @@ import ProjectSwitch from "./ProjectSwitch";
 import "./PurchasesBoard.css";
 import allplugsLogo from "./logo.png";
 import {
-  Bot, SlidersHorizontal, UserCheck, Clock, Loader, CheckCircle2, Zap, GraduationCap, Hammer, LayoutGrid, BarChart3,
+  Bot, SlidersHorizontal, UserCheck, Clock, Loader, CheckCircle2, Zap, GraduationCap, Hammer, LayoutGrid, Columns2, BarChart3,
   Plus, Trash2, Archive, ImagePlus, Settings2, X, Check, Download,
   ChevronRight, ChevronDown, ChevronUp, Minus, ArrowRight, ArrowLeftRight, Copy, ExternalLink, Paperclip, Pencil,
   PanelRightOpen, Target, Focus, Calculator, ChevronLeft, Flag, AlertTriangle, GitBranch, ArrowUpRight, ZoomIn, ZoomOut, Maximize2, Minimize2, Undo2, Redo2, Square, CalendarPlus, Wand2, ListChecks, LayoutTemplate, Repeat, Users, Star, Filter, GripVertical, Columns3, List as ListIcon, Rows3, Calendar as CalendarIcon, GanttChart, ClipboardCheck, PackagePlus, Megaphone, ShoppingCart, Box, FileText, Eye, EyeOff, FileClock, Search, CalendarCheck, Camera, LogOut, User,
@@ -8406,47 +8406,59 @@ function FocusView({ hidden, setHidden, jobs = [], opTypes = [], opDone = {}, on
 // Вид «Сегодня» для операционных задач: только текущий день, список задач на сегодня с чекбоксом.
 const MONTHS_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
 function OpTodayView({ searching, opTypes = [], opDone = {}, onToggleDone, people = [], now, onEditOp }) {
-  const y = now.getFullYear(), m = now.getMonth(), d = now.getDate(), wd = now.getDay();
+  const [columns, setColumns] = useState(() => lsGet("rnp.opTodayColumns", 2) === 1 ? 1 : 2);
+  const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
   const todayStr = isoYMD(now);
   const isDone = (op) => !!(opDone[op.id] && opDone[op.id][todayStr]);
   const todays = (opTypes || []).filter((op) => occurrenceDays(op.recur, y, m).includes(d));
   const sorted = [...todays].sort((a, b) => (isDone(b) ? 1 : 0) - (isDone(a) ? 1 : 0)); // выполненные — вверх
   const doneCount = todays.filter(isDone).length;
-  const personOf = (id) => (people || []).find((p) => p.id === id);
-  const avatar = (op) => {
-    const p = personOf(op.assignee);
-    if (!p) return null;
-    return <PersonAvatar p={p} size={20} />;
-  };
+  const firstColumnSize = Math.ceil(sorted.length / 2);
   return (
-    <div className="mx-auto max-w-2xl">
-      <div className="mb-3 flex items-center gap-3 rounded-xl border border-orange-100 bg-orange-50/60 px-4 py-3">
-        <CalendarCheck size={20} className="text-orange-600" />
-        <div>
-          <div className="text-[15px] font-bold text-orange-700">Сегодня · {d} {MONTHS_GEN[m]}, {WD_LABEL[wd]}</div>
-          <div className="text-xs text-orange-700/60">задачи на эту дату</div>
+    <section className="op-today" aria-label="Операционные задачи на сегодня">
+      <div className="op-today-header">
+        <span className="op-today-icon"><CalendarCheck size={18} aria-hidden="true" /></span>
+        <div className="op-today-date">
+          <h2 className="text-[15px] font-bold">Сегодня</h2>
+          <time dateTime={todayStr} className="text-xs font-medium text-[#636879] first-letter:uppercase">
+            {now.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}
+          </time>
         </div>
-        <span className="ml-auto rounded-full border border-orange-200 bg-white px-2.5 py-0.5 text-[11px] font-bold text-orange-600">{doneCount} из {todays.length}</span>
+        <span aria-live="polite" aria-atomic="true" className={"ml-auto flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold tabular-nums " + (doneCount && doneCount === todays.length ? "text-emerald-700" : "text-[#636879]")}>
+          <CheckCircle2 size={16} aria-hidden="true" /><span className="sr-only">Выполнено </span>{doneCount} из {todays.length}
+        </span>
+        <div className="op-today-layout" role="group" aria-label="Расположение задач">
+          {[[1, ListIcon, "В одну колонку"], [2, Columns2, "В две колонки"]].map(([value, Icon, label]) => (
+            <button type="button" key={value} title={label} aria-label={label} aria-pressed={columns === value}
+              onClick={() => { setColumns(value); lsSet("rnp.opTodayColumns", value); }}>
+              <Icon size={16} aria-hidden="true" />
+            </button>
+          ))}
+        </div>
       </div>
       {todays.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-neutral-200 py-12 text-center text-sm text-neutral-400">{searching ? "На сегодня задач по запросу не найдено" : "На сегодня операционных задач нет"}</div>
+        <div className="py-12 text-center text-sm text-[#636879]">{searching ? "На сегодня задач по запросу не найдено" : "На сегодня операционных задач нет"}</div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-neutral-200">
-          {sorted.map((op) => {
+        <div className="op-today-list" data-split={columns === 2 && sorted.length > 1} style={{ "--op-rows": firstColumnSize }}>
+          {sorted.map((op, index) => {
             const done = isDone(op);
+            const person = people?.find(p => p.id === op.assignee);
             return (
-              <div key={op.id} className="flex items-center gap-3 border-b border-neutral-100 px-4 py-2.5 last:border-b-0 hover:bg-neutral-50">
-                <input type="checkbox" checked={done} aria-label={op.name} onChange={() => onToggleDone(op.id, todayStr)} />
-                <button onClick={() => onEditOp && onEditOp(op)} className="flex min-w-0 flex-1 items-center gap-2 text-left" title="Настроить график">
-                  <span className={"block truncate text-[13.5px] font-medium " + (done ? "text-neutral-400 line-through" : "text-neutral-800")}>{op.name}</span>{op.ai && <AiMarker />}
+              <div key={op.id} className="op-today-row" data-column-end={index + 1 === firstColumnSize}>
+                <label className="flex cursor-pointer items-center justify-center">
+                  <input type="checkbox" checked={done} aria-label={op.name} onChange={() => onToggleDone(op.id, todayStr)} />
+                </label>
+                <button type="button" onClick={() => onEditOp?.(op)} className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left" title="Настроить график">
+                  <span className={"min-w-0 flex-1 text-[13px] font-medium [overflow-wrap:anywhere]" + (done ? " text-[#636879] line-through" : "")}>{op.name}</span>
+                  {op.ai && <AiMarker />}
                 </button>
-                <span className="shrink-0">{avatar(op)}</span>
+                {person && <PersonAvatar p={person} size={22} />}
               </div>
             );
           })}
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
