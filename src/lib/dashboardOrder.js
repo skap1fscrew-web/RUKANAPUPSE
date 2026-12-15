@@ -4,7 +4,10 @@ export function dashboardOrder(ids, saved) {
   return [...new Set([...known, ...ids])];
 }
 
-export function moveDashboard(ids, from, to) {
+export function moveDashboard(ids, from, to, groupStart = ids.length) {
+  if (groupStart > 0 && groupStart < ids.length && to >= 0 && to < ids.length) {
+    to = from < groupStart ? Math.min(to, groupStart - 1) : Math.max(to, groupStart);
+  }
   if (from === to || from < 0 || from >= ids.length || to < 0 || to >= ids.length) return ids;
   const next = ids.slice();
   next.splice(to, 0, ...next.splice(from, 1));

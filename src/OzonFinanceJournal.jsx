@@ -76,11 +76,12 @@ const dashboards = [
   ["roi","ROI"],["margin","Маржинальность"],
   ["adSpend","Расходы на рекламу"],["adRatio","ДРР от реализации"],
   ["logistics","Средняя логистика"],["penalties","Штрафы"],
+];
+const journalOptions = [
   ["account",scopeNames.account],["pending",scopeNames.pending],
 ];
 
-const dashboardLabels=Object.fromEntries(dashboards);
-const dashboardIds=Object.keys(dashboardLabels);
+const dashboardLabels=Object.fromEntries([...dashboards,...journalOptions]);
 const fixedOptions=[["statistics","График и заказанные товары"]];
 
 const tileStyles = {
@@ -235,7 +236,7 @@ function JournalTile({id,tile,filtered,expanded,panelId,onToggle}) {
   const Icon=review?ListChecks:Store;
   const badge=count?operationLabel(count):partial?"Нет полных данных":review?"Всё сверено":"Нет операций";
   const palette=review&&count?"bg-[#FFF4DC] text-[#965509]":"bg-[#F4F5F7] text-[#1E2024]";
-  return <div className={`relative flex min-w-0 flex-col justify-center rounded-[10px] px-2 py-2 sm:px-3 sm:py-[9px] first:col-span-full ${palette} ${expanded?"ring-1 ring-inset ring-current":""}`}>
+  return <div className={`relative flex min-w-0 flex-col justify-center rounded-[10px] px-2 py-2 sm:px-3 sm:py-[9px] only:col-span-full ${palette} ${expanded?"ring-1 ring-inset ring-current":""}`}>
     <dt>
       <button type="button" aria-controls={panelId} aria-expanded={expanded} onClick={onToggle}
         className="flex w-full items-center gap-1.5 text-left text-xs font-semibold tracking-[-0.02em] after:absolute after:inset-0 after:rounded-[10px] hover:after:bg-black/[0.03] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-[#477AB1]">
@@ -254,10 +255,7 @@ function JournalTile({id,tile,filtered,expanded,panelId,onToggle}) {
   </div>;
 }
 
-function Efficiency({market,metric,scope,visible,ads,split,orders,onSelect,tiles,byCode,filtered}) {
-  const [detail,setDetail]=useState(null);
-  const panelId=useId();
-  const active=visible.some(([id])=>id===detail)?tiles[detail]:null;
+function Efficiency({market,metric,scope,visible,ads,split,orders,onSelect}) {
   if(!visible.length)return null;
   const stats={
     profit:{value:tileMoney(metric.profitCents,true),amount:metric.profitCents,
@@ -321,22 +319,9 @@ function Efficiency({market,metric,scope,visible,ads,split,orders,onSelect,tiles
   return <section className="mb-3 min-w-0"
     aria-label={"Эффективность "+scope+" за период"}>
     <dl className={`grid auto-rows-fr gap-2 ${columns}`}>
-      {visible.map(([id,label])=>tiles[id]?
-        <JournalTile key={id} id={id} tile={tiles[id]} filtered={filtered} expanded={detail===id} panelId={panelId}
-          onToggle={()=>setDetail(detail===id?null:id)}/>:
+      {visible.map(([id,label])=>
         <DashboardTile key={id} id={id} label={label} stat={stats[id]} onSelect={onSelect}/>)}
     </dl>
-    <div id={panelId} hidden={!active} className="mt-2 rounded-[10px] bg-[#F4F5F7] px-3 py-2 text-xs">
-      {active&&<>
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="font-semibold">{detail==="account"?"Операции кабинета без привязки к товару":"Операции к сверке"}</h3>
-          <button type="button" className="rounded-lg p-1.5 hover:bg-white" aria-label="Свернуть детализацию" onClick={()=>setDetail(null)}><X size={15}/></button>
-        </div>
-        {active.partial&&<p className={subtle+" py-1"}>{active.cents==null?"Нет полных данных за период":"Сумма только по доступным данным за период"}</p>}
-        {active.rows.length?<OperationBreakdown key={detail} rows={active.rows} byCode={byCode} preview/>:
-          !active.partial&&<p className={subtle+" py-1"}>{detail==="pending"?"Нет операций к сверке":"Нет операций кабинета за этот период"}</p>}
-      </>}
-    </div>
   </section>;
 }
 
@@ -477,7 +462,13 @@ function PeriodTile({title,amount,sales}) {
   </span>;
 }
 
-function Journal({market,partial,missingDays,rows,cost,tax,filtered,byCode}) {
+const journalGrid="grid w-full gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))]";
+
+function Journal({market,partial,missingDays,rows,cost,tax,filtered,byCode,tiles,visible}) {
+  const [detail,setDetail]=useState(null);
+  const panelId=useId();
+  const active=visible.includes(detail)?tiles[detail]:null;
+  const toggle=id=>setDetail(current=>current===id?null:id);
   const groups=useMemo(()=>groupOperations(rows),[rows]);
   const heading=market==="ym"&&!groups.has("sales")?"Услуги ЯМ":"Начисления "+marketNames[market];
   const incomplete=partial || rows.some(row=>row.cents==null);
@@ -522,17 +513,30 @@ function Journal({market,partial,missingDays,rows,cost,tax,filtered,byCode}) {
       <p className={subtle+" pl-5"}>Для себестоимости и налога нужны подтверждённые продажи и возвраты ЯМ.</p>
     </Disclosure>}
   </>;
-  return <section className="min-w-0 mt-1" aria-label="Журнал начислений">
-    {hasDetails&&<details className="border-t border-[#E1E4EA] pt-3">
-      <summary className="group list-none cursor-pointer rounded-lg focus-visible:outline-[#477AB1] [&::-webkit-details-marker]:hidden">
-        <span className="block mb-2 pl-0.5 text-[15px] font-semibold tracking-[-0.02em]">Расчёт за период</span>
-        <span className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))]">
-          {rows.length>0&&<PeriodTile title={title} amount={subtotal} sales={sales}/>}
-          {(showInternal||missingInternal)&&<PeriodTile title={internalTitle} amount={internalAmount} sales={sales}/>}
-        </span>
-      </summary>
-      <div className="mt-2">{breakdown}</div>
-    </details>}
+  const periodOpen=detail==="period"&&hasDetails;
+  return <section className="min-w-0 mt-1 border-t border-[#E1E4EA] pt-3" aria-label="Журнал начислений">
+    <h3 className="mb-2 pl-0.5 text-[15px] font-semibold tracking-[-0.02em]">Начисления</h3>
+    {hasDetails&&<button type="button" className={journalGrid+" group rounded-lg text-left focus-visible:outline-[#477AB1]"}
+      aria-expanded={periodOpen} aria-controls={panelId} onClick={()=>toggle("period")}>
+      {rows.length>0&&<PeriodTile title={title} amount={subtotal} sales={sales}/>}
+      {(showInternal||missingInternal)&&<PeriodTile title={internalTitle} amount={internalAmount} sales={sales}/>}
+    </button>}
+    {visible.length>0&&<dl className={journalGrid+" mt-2"}>
+      {visible.map(id=><JournalTile key={id} id={id} tile={tiles[id]} filtered={filtered}
+        expanded={detail===id} panelId={panelId} onToggle={()=>toggle(id)}/>)}
+    </dl>}
+    <div id={panelId} hidden={!periodOpen&&!active} className="mt-2">
+      {periodOpen&&breakdown}
+      {active&&<div className="rounded-[10px] bg-[#F4F5F7] px-3 py-2 text-xs">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-semibold">{detail==="account"?"Операции кабинета без привязки к товару":"Операции к сверке"}</h3>
+          <button type="button" className="rounded-lg p-1.5 hover:bg-white" aria-label="Свернуть детализацию" onClick={()=>setDetail(null)}><X size={15}/></button>
+        </div>
+        {active.partial&&<p className={subtle+" py-1"}>{active.cents==null?"Нет полных данных за период":"Сумма только по доступным данным за период"}</p>}
+        {active.rows.length?<OperationBreakdown key={detail} rows={active.rows} byCode={byCode} preview/>:
+          !active.partial&&<p className={subtle+" py-1"}>{detail==="pending"?"Нет операций к сверке":"Нет операций кабинета за этот период"}</p>}
+      </div>}
+    </div>
     {!rows.length&&!showInternal&&<p className="py-2 text-[#626879]">{partial?"Нет подтверждённых операций за период":"За выбранный период операций нет"}</p>}
   </section>;
 }
@@ -553,7 +557,10 @@ function MarketJournal({ozData,project,accountId,products,userId,market,setMarke
   const storageKey=userId==null?null:`${project}:${ozon?accountId:market}:${userId}:${market}Dashboards.v1`;
   const orderKey=storageKey&&storageKey+":order";
   const [hidden,setHidden]=useState(()=>readDashboardList(storageKey));
-  const [order,setOrder]=useState(()=>dashboardOrder(dashboardIds,readDashboardList(orderKey)));
+  const [order,setOrder]=useState(()=>{
+    const saved=readDashboardList(orderKey);
+    return [dashboards,journalOptions].flatMap(group=>dashboardOrder(group.map(([id])=>id),saved));
+  });
   const orderedTiles=order.map(id=>[id,id==="orders"&&market==="ym"?"Заказы до скидки":dashboardLabels[id]]);
   function reorderDashboards(next,commit) {
     setOrder(next);
@@ -661,8 +668,8 @@ function MarketJournal({ozData,project,accountId,products,userId,market,setMarke
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
         {ozon&&report&&<JournalWarnings key={selectionKey} report={report} metric={metric} itemsOnly={codes.size>0}/>}
-        <DashboardMenu toolbar options={orderedTiles} fixedOptions={fixedOptions} onReorder={reorderDashboards}
-          isVisible={isVisible} onToggle={toggleDashboard} hint="Перетащите строки, чтобы изменить порядок"/>
+        <DashboardMenu toolbar options={orderedTiles} groupStart={dashboards.length} groupLabel="Начисления" fixedOptions={fixedOptions} onReorder={reorderDashboards}
+          isVisible={isVisible} onToggle={toggleDashboard} hint="Перетаскивайте строки внутри каждого блока"/>
       </div>
     </header>
     {!current&&<p role="status" className="p-4 text-[#626879]">Загружаем начисления…</p>}
@@ -672,13 +679,13 @@ function MarketJournal({ozData,project,accountId,products,userId,market,setMarke
     {report&&<div className="min-w-0 px-3 pb-4 pt-1 sm:px-4">
       <div className={showStats?"grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,1.04fr)_minmax(0,1fr)]":"min-w-0"}>
         <div className="min-w-0">
-          <Efficiency key={"tiles:"+responseKey+":"+selectionKey} market={market} tiles={tiles} byCode={byCode} filtered={codes.size>0}
-            visible={orderedTiles.filter(([id])=>isVisible(id)&&(id!=="orders"||stats))}
+          <Efficiency key={"tiles:"+responseKey+":"+selectionKey} market={market}
+            visible={orderedTiles.slice(0,dashboards.length).filter(([id])=>isVisible(id)&&(id!=="orders"||stats))}
             orders={stats&&orderTile(stats,orderHistory,market)} onSelect={showStats?id=>setChartIds([id]):null} metric={metric} ads={ads} split={showStats}
             scope={codes.size===1?`товара ${selected[0]}`:codes.size?"выбранных товаров":"кабинета"}/>
           {!ozon&&<p className={subtle+" mb-2"}>{[owner,...report.notices].join(" ")}</p>}
           <Journal market={market} partial={report.partial} missingDays={report.missingDays?.length} key={responseKey+":"+selectionKey} rows={report.rows} cost={cost} tax={tax} filtered={codes.size>0}
-            byCode={byCode}/>
+            byCode={byCode} tiles={tiles} visible={order.slice(dashboards.length).filter(isVisible)}/>
         </div>
         {showStats&&<OzonOrderStats key={responseKey+":"+selectionKey} report={report} history={orderHistory}
           market={market} stats={stats} chartIds={chartIds} setChartIds={setChartIds} money={chartMoney} setMoney={setChartMoney} codes={codes} byCode={byCode}/>}

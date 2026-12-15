@@ -2,7 +2,7 @@ import React, {useEffect, useRef, useState} from "react";
 import {GripVertical, Settings2, SlidersHorizontal, X} from "lucide-react";
 import {moveDashboard} from "./lib/dashboardOrder";
 
-export default function DashboardMenu({options, fixedOptions = [], onReorder, isVisible, onToggle, hint, toolbar = false}) {
+export default function DashboardMenu({options, fixedOptions = [], groupStart, groupLabel, onReorder, isVisible, onToggle, hint, toolbar = false}) {
   const [open, setOpen] = useState(false);
   const menu = useRef(null);
   const trigger = useRef(null);
@@ -14,7 +14,7 @@ export default function DashboardMenu({options, fixedOptions = [], onReorder, is
     if (drag.current || !event.isPrimary || event.button !== 0) return;
     event.preventDefault();
     const node = list.current;
-    const centers = Array.from(node.children, row => {
+    const centers = Array.from(node.querySelectorAll("[data-sort-row]"), row => {
       const rect = row.getBoundingClientRect();
       return rect.top + rect.height / 2;
     });
@@ -37,7 +37,7 @@ export default function DashboardMenu({options, fixedOptions = [], onReorder, is
       Math.abs(center - y) < Math.abs(d.centers[best] - y) ? i : best, 0);
     if (to === d.to) return;
     d.to = to;
-    d.next = moveDashboard(d.ids, d.from, to);
+    d.next = moveDashboard(d.ids, d.from, to, groupStart);
     d.onReorder(d.next, false);
   }
 
@@ -53,7 +53,7 @@ export default function DashboardMenu({options, fixedOptions = [], onReorder, is
     if (drag.current || !["ArrowUp","ArrowDown"].includes(event.key)) return;
     event.preventDefault();
     const ids = options.map(([id]) => id);
-    const next = moveDashboard(ids, index, index + (event.key === "ArrowUp" ? -1 : 1));
+    const next = moveDashboard(ids, index, index + (event.key === "ArrowUp" ? -1 : 1), groupStart);
     if (next === ids) return;
     const handle = event.currentTarget;
     onReorder(next, true);
@@ -122,17 +122,20 @@ export default function DashboardMenu({options, fixedOptions = [], onReorder, is
       {onReorder ? <div ref={list} onPointerMove={moveDrag}
         onPointerUp={event => { if (drag.current?.pointer === event.pointerId) finishDrag(true); }}
         onLostPointerCapture={event => { if (drag.current?.pointer === event.pointerId) finishDrag(false); }}>
-        {options.map((option,index) => <div key={option[0]}
-          className={"flex items-center rounded-lg " + (moving === option[0] ?
-            "bg-[#EAF2FF] text-[#2B62BA] shadow-sm" : "hover:bg-[#F6F7F9]")}>
-          <button type="button" aria-label={`Переместить ${option[1]}, позиция ${index+1} из ${options.length}`}
-            aria-keyshortcuts="ArrowUp ArrowDown" title="Перетащите или используйте стрелки ↑ ↓"
-            className="flex h-9 w-7 shrink-0 touch-none cursor-grab items-center justify-center rounded-md text-[#8993A7] hover:text-[#2B62BA] active:cursor-grabbing [@media(pointer:coarse)]:size-11"
-            onPointerDown={event => startDrag(event,index)} onKeyDown={event => moveKey(event,index)}>
-            <GripVertical size={16} aria-hidden="true"/>
-          </button>
-          {toggle(option)}
-        </div>)}
+        {options.map((option,index) => <React.Fragment key={option[0]}>
+          {index===groupStart&&<h4 className="mt-1 border-t border-[#DFE3EB] px-1 pt-2 text-xs font-semibold">{groupLabel}</h4>}
+          <div data-sort-row=""
+            className={"flex items-center rounded-lg " + (moving === option[0] ?
+              "bg-[#EAF2FF] text-[#2B62BA] shadow-sm" : "hover:bg-[#F6F7F9]")}>
+            <button type="button" aria-label={`Переместить ${option[1]}, позиция ${index+1} из ${options.length}`}
+              aria-keyshortcuts="ArrowUp ArrowDown" title="Перетащите или используйте стрелки ↑ ↓"
+              className="flex h-9 w-7 shrink-0 touch-none cursor-grab items-center justify-center rounded-md text-[#8993A7] hover:text-[#2B62BA] active:cursor-grabbing [@media(pointer:coarse)]:size-11"
+              onPointerDown={event => startDrag(event,index)} onKeyDown={event => moveKey(event,index)}>
+              <GripVertical size={16} aria-hidden="true"/>
+            </button>
+            {toggle(option)}
+          </div>
+        </React.Fragment>)}
       </div> : options.map(toggle)}
       {fixedOptions.length>0 && <div className="mt-1 border-t border-[#DFE3EB] pt-1">{fixedOptions.map(toggle)}</div>}
     </div>}

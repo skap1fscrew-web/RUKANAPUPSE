@@ -4,6 +4,16 @@ import {dashboardOrder, moveDashboard} from "../src/lib/dashboardOrder.js";
 
 const ids = ["orders","profit","roi","margin"];
 
+test("Начисления и основные показатели сохраняют свой порядок и не перемещаются между блоками", () => {
+  const saved = ["pending","profit","account","orders"];
+  const ordered = [...dashboardOrder(["orders","profit"],saved),...dashboardOrder(["account","pending"],saved)];
+  assert.deepEqual(ordered,["profit","orders","pending","account"]);
+  assert.equal(moveDashboard(ordered,1,2,2),ordered);
+  assert.equal(moveDashboard(ordered,2,1,2),ordered);
+  assert.deepEqual(moveDashboard(ordered,0,3,2),["orders","profit","pending","account"]);
+  assert.deepEqual(moveDashboard(ordered,3,0,2),["profit","orders","account","pending"]);
+});
+
 test("Сводка сохраняет штатный порядок без настроек, отбрасывает повторы и добавляет новые плитки", () => {
   for (const saved of [null, {}, "orders", []]) assert.deepEqual(dashboardOrder(ids,saved),ids);
   assert.deepEqual(dashboardOrder(ids,["roi","statistics","roi","old","profit"]),["roi","profit","orders","margin"]);
