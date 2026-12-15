@@ -1,6 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isoYMD, operationGrid, operationPeriod, filterOperations, focusDeadlines, focusProductGroups, ganttDayAt, kanbanCount } from "../src/lib/taskBoard.js";
+import { isoYMD, operationGrid, operationPeriod, operationDraft, operationFromDraft, filterOperations, focusDeadlines, focusProductGroups, ganttDayAt, kanbanCount } from "../src/lib/taskBoard.js";
+
+test("Регламент операционной задачи сохраняется отдельно от заметки и расписания", () => {
+  const task = { id: "op-1", name: "Ежедневные задачи", assignee: "p", ai: true, note: "Почта ЯМ",
+    recur: { mode: "monthly", ordinal: -1, weekday: 2, weekdays: [1, 3, 5] } };
+  const draft = operationDraft(task);
+  assert.equal(draft.regulation, "");
+  const regulation = "Проверь возвраты.\n\nПередай спорные заявки старшему смены.";
+  const saved = operationFromDraft({ ...draft, regulation });
+  assert.deepEqual(saved, { ...task, regulation });
+  const opened = operationDraft(JSON.parse(JSON.stringify(saved)));
+  assert.equal(opened.regulation, regulation);
+  assert.equal(operationFromDraft({ ...opened, note: "Новая заметка" }).regulation, regulation);
+  assert.deepEqual(operationFromDraft({ ...opened, regulation: "" }), { ...task, regulation: "" });
+});
 
 test("Операционные задачи фильтруются по названию и исполнителю одновременно", () => {
   const ops = [

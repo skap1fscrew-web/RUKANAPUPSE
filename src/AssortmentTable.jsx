@@ -32,7 +32,8 @@ import { calculatorDraftKey } from "./lib/useCalculatorDraft";
 import { createProjectCloud } from "./lib/cloud";
 import { applyStage, mkLog, stageOf, STAGES, STAGE_ORDER, uid, withJobHistory } from "./lib/jobState";
 import OperationsGantt from "./OperationsGantt";
-import { isoYMD, normRecur, occurrenceDays, filterOperations, focusDeadlines, focusProductGroups, ganttDayAt, kanbanCount } from "./lib/taskBoard";
+import OperationFields from "./OperationFields";
+import { isoYMD, normRecur, occurrenceDays, operationDraft, operationFromDraft, filterOperations, focusDeadlines, focusProductGroups, ganttDayAt, kanbanCount } from "./lib/taskBoard";
 import { stableJson } from "./lib/stableJson";
 import { usePurchaseBatches } from "./lib/usePurchaseBatches";
 import ProjectSwitch from "./ProjectSwitch";
@@ -1867,7 +1868,13 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     if (oldP.length) setProducts((ps) => ps.filter((p) => !oldP.includes(p.id)));
     setDuties((d0) => { const keep = (d0.functions || []).filter((f) => !(f.deletedAt && new Date(f.deletedAt).getTime() < lim)); return keep.length === (d0.functions || []).length ? d0 : { ...d0, functions: keep }; });
   }, [loaded]); // eslint-disable-line
-  const upsertOpType = (o) => setOpTypes((list) => { const i = (list || []).findIndex((x) => x.id === o.id); if (i === -1) return [...(list || []), o]; const c = list.slice(); c[i] = o; return c; });
+  const upsertOpType = (o) => setOpTypes((list) => {
+    const i = list.findIndex((x) => x.id === o.id);
+    if (i === -1) return [...list, o];
+    const copy = list.slice();
+    copy[i] = { ...list[i], ...o };
+    return copy;
+  });
   const removeOpType = (id) => setOpTypes((list) => (list || []).filter((x) => x.id !== id));
   const toggleOpDone = (opId, ds) => setOpDone((m) => { const day = { ...((m || {})[opId] || {}) }; if (day[ds]) delete day[ds]; else day[ds] = true; return { ...(m || {}), [opId]: day }; });
   // Корзина товаров: не стираем, а помечаем deletedAt (хранится 30 дней, видна всем)
@@ -3257,7 +3264,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             opTypes={opTypes}
             opDone={opDone}
             onToggleDone={toggleOpDone}
-            onEditOp={(op) => setJobEditor({ id: op.id, type: "op", title: op.name, ai: !!op.ai, recur: op.recur, assignee: op.assignee || null, tags: [], checklist: [], note: op.note || "", date: null, start: null, stage: "wait", done: false })}
+            onEditOp={(op) => setJobEditor(operationDraft(op))}
             onAddJob={openNewJob}
             onOpen={(job) => setJobEditor({ ...job })}
           />
@@ -3304,7 +3311,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             const { _new, ...rest } = j;
             if (!rest.title.trim()) return;
             if (rest.type === "op") {
-              upsertOpType({ id: rest.id, name: rest.title, note: rest.note || "", ai: !!rest.ai, recur: normRecur(rest.recur), assignee: rest.assignee || null });
+              upsertOpType(operationFromDraft(rest));
               removeJob(rest.id);
             } else {
               upsertJob(rest);
@@ -7333,29 +7340,43 @@ function RecurEditor({ recur, onChange, compact = false }) {
   const toggleWd = (w) => { const s = new Set(r.weekdays); s.has(w) ? s.delete(w) : s.add(w); onChange({ ...r, weekdays: WD_ORDER.filter((x) => s.has(x)) }); };
   return (
     <div className="space-y-3">
-      <div className={compact ? "flex flex-wrap items-center gap-2" : "flex items-center gap-2"}>
-        <span className={compact ? "w-full text-[11px] font-bold uppercase tracking-wide text-neutral-400" : "w-24 shrink-0 text-sm text-neutral-500"}>Повтор</span>
-        <div className="inline-flex max-w-full rounded-lg bg-neutral-100 p-0.5 text-xs font-semibold">
-          <button onClick={() => onChange({ ...r, mode: "weekly" })} className={"rounded-md py-1 transition " + (compact ? "px-2 " : "px-3 ") + (r.mode === "weekly" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500")}>По дням недели</button>
-          <button onClick={() => onChange({ ...r, mode: "monthly" })} className={"rounded-md py-1 transition " + (compact ? "px-2 " : "px-3 ") + (r.mode === "monthly" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500")}>По числу месяца</button>
+      {compact ? <div>
+        <div className="mb-2.5 flex items-center gap-2 text-[13px] font-semibold">
+          <CalendarIcon size={16} aria-hidden="true" className="text-[#636877]" />Повтор
         </div>
-      </div>
+        <div role="group" aria-label="Повтор" className="grid grid-cols-[1.24fr_1fr] gap-0.5 rounded-[10px] bg-white p-[3px]">
+          {[["weekly", "По дням недели"], ["monthly", "По месяцам"]].map(([mode, label]) => (
+            <button type="button" key={mode} aria-pressed={r.mode === mode} onClick={() => onChange({ ...r, mode })}
+              className="min-h-8 rounded-lg px-1 text-xs font-semibold text-[#636877] hover:bg-[#EDF0F4] aria-pressed:bg-[#1E2023] aria-pressed:text-white">
+              {label}
+            </button>
+          ))}
+        </div>
+      </div> : <div className="flex items-center gap-2">
+        <span className="w-24 shrink-0 text-sm text-neutral-500">Повтор</span>
+        <div className="inline-flex max-w-full rounded-lg bg-neutral-100 p-0.5 text-xs font-semibold">
+          <button onClick={() => onChange({ ...r, mode: "weekly" })} className={"rounded-md px-3 py-1 transition " + (r.mode === "weekly" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500")}>По дням недели</button>
+          <button onClick={() => onChange({ ...r, mode: "monthly" })} className={"rounded-md px-3 py-1 transition " + (r.mode === "monthly" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500")}>По числу месяца</button>
+        </div>
+      </div>}
       {r.mode === "weekly" ? (
-        <div className={compact ? "flex flex-col gap-2" : "flex items-start gap-2"}>
-          <span className={compact ? "text-[11px] font-bold uppercase tracking-wide text-neutral-400" : "w-24 shrink-0 pt-1.5 text-sm text-neutral-500"}>Дни недели</span>
-          <div className="flex flex-wrap gap-1">
+        <div className={compact ? "" : "flex items-start gap-2"}>
+          {!compact && <span className="w-24 shrink-0 pt-1.5 text-sm text-neutral-500">Дни недели</span>}
+          <div role="group" aria-label="Дни недели" className={compact ? "grid grid-cols-7 gap-1" : "flex flex-wrap gap-1"}>
             {WD_ORDER.map((w) => (
-              <button key={w} onClick={() => toggleWd(w)} className={"flex h-8 items-center justify-center rounded-lg text-xs font-semibold transition " + (compact ? "w-8 " : "w-9 ") + (r.weekdays.includes(w) ? "bg-neutral-900 text-white" : "border border-neutral-200 text-neutral-500 hover:bg-neutral-50")}>{WD_LABEL[w]}</button>
+              <button key={w} type="button" aria-pressed={r.weekdays.includes(w)} onClick={() => toggleWd(w)}
+                className={"flex h-8 min-w-0 items-center justify-center rounded-lg text-xs font-semibold transition " + (compact ? "" : "w-9 ") +
+                  (r.weekdays.includes(w) ? "bg-[#1E2023] text-white" : compact ? "bg-white text-[#636877] hover:bg-[#E2E5EB]" : "border border-neutral-200 text-neutral-500 hover:bg-neutral-50")}>{WD_LABEL[w]}</button>
             ))}
           </div>
         </div>
       ) : (
         <div className={compact ? "flex flex-wrap items-center gap-2" : "flex items-center gap-2"}>
           <span className={compact ? "w-full text-[11px] font-bold uppercase tracking-wide text-neutral-400" : "w-24 shrink-0 text-sm text-neutral-500"}>Когда</span>
-          <select value={r.ordinal} onChange={(e) => onChange({ ...r, ordinal: Number(e.target.value) })} className="rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
+          <select aria-label="Порядок в месяце" value={r.ordinal} onChange={(e) => onChange({ ...r, ordinal: Number(e.target.value) })} className="rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
             {[1, 2, 3, 4, -1].map((o) => (<option key={o} value={o}>{ORD_LABEL[o]}</option>))}
           </select>
-          <select value={r.weekday} onChange={(e) => onChange({ ...r, weekday: Number(e.target.value) })} className="rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
+          <select aria-label="День недели" value={r.weekday} onChange={(e) => onChange({ ...r, weekday: Number(e.target.value) })} className="rounded-lg border border-neutral-200 bg-white px-2 py-1.5 text-sm text-neutral-700 focus:border-neutral-400 focus:outline-none">
             {WD_ORDER.map((w) => (<option key={w} value={w}>{WD_FULL[w]}</option>))}
           </select>
           <span className="text-xs text-neutral-400">месяца</span>
@@ -9494,7 +9515,11 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
     if (t === "op" || t === "product") n.batchId = null;
     return n;
   });
-  useEffect(() => { onChange(j); }, [j]); // автосохранение при любом изменении
+  useEffect(() => {
+    // Просмотр регламента не должен перезаписывать настройки старой задачи.
+    if (j === job && job.type === "op" && !job._new) return;
+    onChange(j);
+  }, [j]);
   // после добавления подзадачи — фокус на новое поле (без «прыжка» наверх)
   useEffect(() => {
     if (!focusCheckId) return;
@@ -9683,7 +9708,7 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-neutral-900/40 p-4" onClick={onClose}>
       {openTable && <TaskTableEditor table={openTable} people={people} onChange={updateTable} onClose={() => setTblOpen(null)} onDelete={() => { set("tables", tables.filter((x) => x.id !== openTable.id)); setTblOpen(null); }} />}
       <div className={"job-editor-window flex w-full flex-col overflow-hidden bg-white shadow-xl " + (big ? "h-full max-h-full max-w-none" : expanded ? "max-w-5xl max-h-[94vh]" : "max-w-3xl max-h-[88vh]")} onClick={(e) => e.stopPropagation()}>
-        <div className="job-editor-header flex flex-wrap items-center gap-2 px-4 pt-3">
+        <div className={"job-editor-header flex flex-wrap items-center gap-2 px-4 pt-3" + (curType === "op" ? " border-b border-[#E2E5EB] pb-3" : "")}>
           {job._new ? (
             <div className="job-editor-segments" role="group" aria-label="Тип задачи">
               {TASK_TYPE_META.map(({ key, label, Icon }) => (
@@ -9712,19 +9737,12 @@ function JobEditor({ job, maps = [], onOpenWork, onCreateMap, liveLog = [], task
         </div>
 
         {showLog ? renderLog() : curType === "op" ? (
-          <div className="job-editor-layout grid min-h-0 flex-1 grid-cols-1 overflow-y-auto sm:grid-cols-[minmax(0,1fr)_250px]">
-            <div className="job-editor-main flex min-w-0 flex-col gap-5">
-              <textarea aria-label="Название операционной задачи" value={j.title} rows={2} onChange={(event) => set("title", event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} placeholder="Название операционной задачи…" autoFocus
-                className="job-editor-title w-full resize-none break-words border-none bg-transparent text-[22px] font-semibold leading-snug text-[#1E2023] placeholder:text-neutral-300 focus:outline-none" />
-              <label className={fieldL}>Заметка
-                <textarea aria-label="Заметка операционной задачи" value={j.note || ""} onChange={(event) => set("note", event.target.value)} placeholder="Добавьте описание, контекст, ссылки…" rows={6}
-                  className="job-editor-note mt-1.5 w-full resize-y rounded-[20px] border border-[#E0E3EA] px-4 py-3 text-sm font-normal normal-case leading-relaxed tracking-normal text-[#1E2023] placeholder:text-neutral-300 focus:border-[#A4A9B5] focus:outline-none focus:ring-2 focus:ring-[#EDF0F4]" />
-              </label>
-            </div>
-            <aside className="job-editor-aside flex min-w-0 flex-col gap-4 p-4">
+          <div className="job-editor-layout grid min-h-0 flex-1 grid-cols-1 overflow-y-auto sm:grid-cols-[minmax(0,1fr)_264px]">
+            <OperationFields key={j.id} job={j} onChange={set} />
+            <aside className="job-editor-aside flex min-w-0 flex-col gap-4 p-[15px] [&_button[role=switch][aria-checked=true]]:bg-[#1E2023]">
               <RecurEditor compact recur={normRecur(j.recur)} onChange={(recur) => set("recur", recur)} />
-              <div className="job-editor-people flex flex-col gap-3">
-                <span className={fieldL}>Исполнитель</span>
+              <div className="job-editor-people flex flex-col gap-2.5 border-t border-[#E2E5EB] pt-3.5">
+                <span className="flex items-center gap-2 text-[13px] font-semibold"><Users size={16} className="text-[#636877]" aria-hidden="true" />Исполнитель</span>
                 <AssigneePicker people={people || []} max={1} value={jobAssignees(j)} onChange={(arr) => setJ((old) => ({ ...old, assignees: arr, assignee: arr[0] || null }))} />
                 {!people.length && <span className="text-[11px] text-neutral-400">Профили появляются после входа пользователей.</span>}
               </div>

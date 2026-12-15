@@ -53,6 +53,23 @@ export const normRecur = (r) => ({
   ordinal: r && r.ordinal != null ? r.ordinal : 1,
   weekday: r && r.weekday != null ? r.weekday : 1,
 });
+
+// Регламент относится ко всей повторяющейся задаче. Отметки по дням хранятся отдельно.
+export function operationDraft(op) {
+  return {
+    id: op.id, type: "op", title: op.name, note: op.note || "", regulation: op.regulation ?? "",
+    ai: !!op.ai, recur: op.recur, assignee: op.assignee || null,
+    tags: [], checklist: [], date: null, start: null, stage: "wait", done: false,
+  };
+}
+
+export function operationFromDraft(job) {
+  return {
+    id: job.id, name: job.title, note: job.note || "", regulation: job.regulation ?? "",
+    ai: !!job.ai, recur: normRecur(job.recur), assignee: job.assignee || null,
+  };
+}
+
 export function occurrenceDays(recur, y, m) {
   const r = normRecur(recur);
   const dim = new Date(y, m + 1, 0).getDate();
