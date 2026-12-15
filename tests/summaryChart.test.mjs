@@ -4,9 +4,39 @@ import {summarizeOzonJournal} from "../server/ozon-finance-journal.mjs";
 import {filterOzonJournal} from "../src/lib/ozonJournalFilter.js";
 import {ozonOrderStats} from "../src/lib/ozonOrderStats.js";
 import {marketSummary} from "../src/lib/marketSummary.js";
-import {chartDays,chartScale,orderTile} from "../src/lib/summaryChart.js";
+import {chartDays,chartScale,orderTile,orderBasis} from "../src/lib/summaryChart.js";
 
 const from="2026-12-01",second="2026-12-02",to="2026-12-03";
+test("Ozon · одинаковая база плитки, графика и топа с отменами, РНП без отмен",()=>{
+  const day="2026-12-13";
+  const report={from:day,to:day,accountId:"1",rows:[],costParts:[],missingDays:[]};
+  const snapshot={day,version:1,accountId:"1",items:{A:{units:156,sellerSumCents:69615500}},
+    summaryOrders:{A:{units:166,cancelledUnits:10,sellerSumCents:72000600},B:{units:6,cancelledUnits:6,sellerSumCents:3200000}}};
+  const days={[day]:snapshot};
+  const stats=ozonOrderStats(report,days);
+  const tile=orderTile(stats,{days},"ozon");
+  assert.equal(tile.quantity,"172");
+  assert.equal(tile.value.replace(/\s/g,""),"752006₽");
+  assert.equal(tile.tip,"Из них отменено 16 шт. · Без отмен 156 шт.");
+  assert.match(orderBasis(stats,"ozon"),/принятия в обработку/);
+  assert.equal(chartDays(report,stats,"ozon")[0].orders,172);
+  assert.equal(stats.byAmount.top.reduce((sum,row)=>sum+row.cents,0),75200600);
+  const one=ozonOrderStats(report,days,{codes:new Set(["B"])});
+  assert.equal(one.orders.units,6);
+  assert.equal(one.orders.cancelledUnits,6);
+  assert.equal(one.orders.cents,3200000);
+  const net=ozonOrderStats(report,days,{includeCancelled:false});
+  assert.equal(net.orders.units,156);
+  assert.equal(net.orders.cents,69615500);
+  const mixed=ozonOrderStats({...report,from},{...days,[from]:{...snapshot,day:from,summaryOrders:undefined}});
+  assert.equal(mixed.orders.count,1);
+  assert.equal(mixed.days[0].orders,null);
+  assert.equal(mixed.orders.units,172);
+  snapshot.summaryOrders.B.sellerSumCents=null;
+  const incomplete=ozonOrderStats(report,days,{ozData:{dailyProducts:{[day]:{B:{orders:6,orderSum:32000}}}}});
+  assert.equal(incomplete.orders.cents,null);
+  assert.equal(incomplete.orders.units,172);
+});
 function date(day,codes) {
   const sales=codes.map((code,i)=>({day,code,units:1,cents:10000*(i+1),costCents:3000,
     beforeSppCents:11000*(i+1),taxBase:10000*(i+1)}));

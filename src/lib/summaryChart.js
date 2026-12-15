@@ -31,18 +31,27 @@ export function chartDays(report,stats,market) {
   });
 }
 
+export function orderBasis(stats,market) {
+  return market==="ozon" && stats.orders.cancelledUnits!=null
+    ? "Заказы с учётом отмен по дате принятия в обработку Ozon (МСК)"
+    : "Заказы без отмен";
+}
+
 export function orderTile(stats,history,market) {
   const {count,units,cents,pricedDays}=stats.orders;
   const length=stats.days.length;
   const loading=market==="ozon"&&!history.days&&!history.error;
   const amount=pricedDays===count?cents:null;
+  const cancelled=stats.orders.cancelledUnits;
+  const breakdown=market==="ozon" && cancelled!=null && units!=null
+    ? "Из них отменено "+cancelled.toLocaleString("ru-RU")+" шт. · Без отмен "+(units-cancelled).toLocaleString("ru-RU")+" шт."
+    : orderBasis(stats,market)+" за выбранный период "+(market==="ym"?"до скидки Маркета":"до СПП");
   return {
     value:loading?"…":amount==null?"—":(amount/100).toLocaleString("ru-RU")+" ₽",
     quantity:units?.toLocaleString("ru-RU"),
     reason:loading?null:history.error?"Ошибка загрузки":!count?"Нет данных":
       pricedDays<count?"Неполная сумма":count<length?count+" из "+length+" дн.":null,
-    tip:"Заказы без отмен за выбранный период "+(market==="ym"?"до скидки Маркета":"до СПП")+
-      (count<length||pricedDays<count?". Количество за "+count+" из "+length+" дн., сумма за "+pricedDays+" дн.":""),
+    tip:breakdown+(count<length||pricedDays<count?" Количество за "+count+" из "+length+" дн., сумма за "+pricedDays+" дн.":""),
   };
 }
 

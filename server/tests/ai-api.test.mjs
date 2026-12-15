@@ -187,6 +187,15 @@ test('Ozon · заказ и выкуп раздельно, без записи �
   assert.equal(partial.totals.orderAmount,null);
   assert.equal(partial.coverage.pricedOrderDays,1);
   assert.equal(partial.partial,true);
+  const summaryOrders={'001':{units:3,cancelledUnits:1,sellerSumCents:60000},'002':{units:1,cancelledUnits:1,sellerSumCents:8000}};
+  await db.query("update app_private.ozon_buyer_price_cache set payload=jsonb_set(payload,'{summaryOrders}',$1::jsonb) where project='droprise' and key=$2",
+    [JSON.stringify(summaryOrders),'ozBuyerDay:'+day]);
+  const gross=await get('summary?project=droprise&market=ozon'+range,key);
+  assert.equal(gross.totals.orders,4);
+  assert.equal(gross.totals.orderAmount,680);
+  const net=await get('rnp?project=droprise&market=ozon'+range,await grant(['rnp'],['ozon']));
+  assert.equal(net.days[0].orders,2);
+  assert.equal(net.days[0].orderAmount,400);
   const ad=await get('ads?project=droprise&market=ozon'+range,await grant(['ads'],['ozon']));
   assert.deepEqual(Object.keys(ad.totals),['adSpend']);
   assert.equal(ad.days.length,1);

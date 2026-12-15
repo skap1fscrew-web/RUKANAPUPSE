@@ -4,13 +4,15 @@ export const ORDER_PREVIEW_LIMIT=10;
 
 const valid = n => Number.isSafeInteger(n) && n >= 0;
 
-function orderLines(snapshot,day,accountId) {
+function orderLines(snapshot,day,accountId,gross) {
   // complete относится к цене покупателя. Для количества достаточно закрытого списка отправлений.
   if (!snapshot || snapshot.version !== 1 || snapshot.day !== day ||
-      snapshot.accountId !== String(accountId) || !snapshot.items || typeof snapshot.items !== "object" ||
-      Array.isArray(snapshot.items)) return null;
-  const lines = Object.entries(snapshot.items);
-  return lines.every(([code,item]) => code && valid(item?.units)) ? lines : null;
+      snapshot.accountId !== String(accountId)) return null;
+  const items = gross ? snapshot.summaryOrders : snapshot.items;
+  if (!items || typeof items !== "object" || Array.isArray(items)) return null;
+  const lines = Object.entries(items);
+  return lines.every(([code,item]) => code && valid(item?.units) &&
+    (!gross || (valid(item.cancelledUnits) && item.cancelledUnits<=item.units))) ? lines : null;
 }
 
 function addAmount(previous,amount) {
@@ -34,23 +36,29 @@ function totals(days,key) {
   return {count:values.length, units:sum(values), pricedDays:amounts.length, cents:sum(amounts)};
 }
 
-export function ozonOrderStats(report,snapshots,{code="",codes,itemsOnly=false,ozData}={}) {
+export function ozonOrderStats(report,snapshots,{code="",codes,itemsOnly=false,ozData,includeCancelled=true}={}) {
   const selected = offer => codes?.size ? codes.has(offer) : !code || offer === code;
   const account = ozData?.accountId ?? ozData?.clientId;
   const metrics = account == null || String(account) === String(report.accountId) ? ozData?.dailyProducts : null;
   const missing = new Set(report.missingDays);
   for (const row of report.rows) if (row.unconfirmedTax) missing.add(row.day);
   const daily = new Map(), products = new Map();
+  // Не складываем старые дни без отмен с обновлёнными днями за один период.
+  const gross = includeCancelled && Object.entries(snapshots??{}).some(([day,snapshot]) =>
+    day>=report.from && day<=report.to && snapshot?.day===day && snapshot.version===1 &&
+    snapshot.accountId===String(report.accountId) && snapshot.summaryOrders);
+  let cancelledUnits=0;
   for (let t=Date.parse(report.from); t<=Date.parse(report.to); t+=86400000) {
     const day = new Date(t).toISOString().slice(0,10);
-    const lines = orderLines(snapshots?.[day],day,report.accountId);
+    const lines = orderLines(snapshots?.[day],day,report.accountId,gross);
     let orders = lines ? 0 : null;
     let ordersCents = orders;
     for (const [offer,item] of lines ?? []) {
       const {units} = item;
       if (!units || !selected(offer)) continue;
       orders += units;
-      const metric = metrics?.[day]?.[offer];
+      if (gross) cancelledUnits+=item.cancelledUnits;
+      const metric = gross ? null : metrics?.[day]?.[offer];
       const cents = sellerAmount(item,metric);
       ordersCents = addAmount(ordersCents,cents);
       addOrderedProduct(products,offer,units,cents,day,metric?.orders);
@@ -71,7 +79,9 @@ export function ozonOrderStats(report,snapshots,{code="",codes,itemsOnly=false,o
     const netOnly = sale.archive && sale.returned > 0;
     row.salesCents = addAmount(row.salesCents,row.sales == null || netOnly ? null : sale.beforeSppCents);
   }
-  return orderStats([...daily.values()],products);
+  const result=orderStats([...daily.values()],products);
+  if (gross) result.orders.cancelledUnits=cancelledUnits;
+  return result;
 }
 
 function rankProducts(products,key) {

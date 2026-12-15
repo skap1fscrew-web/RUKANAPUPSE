@@ -10,7 +10,7 @@ import {chartDays} from '../src/lib/summaryChart.js';
 const percent=n=>Number.isFinite(n)?Math.round(n*100)/100:null;
 const money=n=>Number.isSafeInteger(n)?n/100:null;
 
-async function reportFor(db,{project,market,from,to,code}) {
+async function reportFor(db,{project,market,from,to,code},resource) {
   const codes=new Set(code?[code]:[]);
   if (market!=='ozon') {
     const raw=await loadMarketSummary(db,project,market,from,to);
@@ -24,8 +24,10 @@ async function reportFor(db,{project,market,from,to,code}) {
     where project=$1 and key between $2 and $3 and payload->>'accountId'=$4`,
     [project,'ozBuyerDay:'+from,'ozBuyerDay:'+to,String(raw.accountId)]);
   const snapshots=Object.fromEntries(rows.map(row=>[row.key.slice(-10),row.payload]));
+  const includeCancelled=resource==='summary';
   if (code && !raw.products.some(p=>p.code===code) &&
-      !rows.some(r=>Object.hasOwn(r.payload.items??{},code))) return null;
+      !rows.some(r=>Object.hasOwn(r.payload.items??{},code) ||
+        (includeCancelled && Object.hasOwn(r.payload.summaryOrders??{},code)))) return null;
   const table=project==='droprise'?'droprise_settings':'settings';
   const ozData=(await db.query(`
     select value->>'accountId' as "accountId",value->>'clientId' as "clientId",
@@ -33,11 +35,11 @@ async function reportFor(db,{project,market,from,to,code}) {
        where day between $1 and $2) as "dailyProducts" from ${table} where key='ozSum'
   `,[from,to])).rows[0];
   const report=filterOzonJournal(raw,codes);
-  return {...report,stats:ozonOrderStats(raw,snapshots,{codes,ozData})};
+  return {...report,stats:ozonOrderStats(raw,snapshots,{codes,ozData,includeCancelled})};
 }
 
 export async function readMetrics(db,resource,query,scopes) {
-  const report=await reportFor(db,query);
+  const report=await reportFor(db,query,resource);
   if (!report) throw new ApiError(404,'Нет отчёта для указанной выборки');
   const {market}=query;
   const {stats,metrics,dailyMetrics}=report;

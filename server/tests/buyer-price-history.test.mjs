@@ -21,7 +21,7 @@ test('Старый полный день: загружается только н
  const values=new Map(),calls=[];
  for(let i=0;i<31;i++){
   const d=new Date(now-i*86400000).toISOString().slice(0,10);
-  values.set('ozBuyerDay:'+d,{day:d,accountId:'1',version:1,complete:true,items:{},capturedAt:new Date().toISOString()});
+  values.set('ozBuyerDay:'+d,{day:d,accountId:'1',version:1,complete:true,items:{},summaryOrders:{},capturedAt:new Date().toISOString()});
  }
  const old=values.get(key),item={units:1,schemas:{fbo:1},sumCents:10025,complete:true};
  old.items={'05589':item,other:item};
@@ -76,15 +76,50 @@ test('Очередь переживает остановку между загр
   if(sql.startsWith('select key,payload'))return {rows:[...values.entries()].filter(([k])=>k.startsWith('ozBuyerDay:')).map(([key,value])=>({key,value:structuredClone(value)}))};
   if(sql.startsWith('insert')){values.set(params[1],JSON.parse(params[2]));return {rows:[]};}throw Error(sql);
  }};
- const po={...posting(),created_at:today+'T08:00:00Z',status:'delivered'};po.products[0].price='200';
- const fetcher=async(url)=>{calls.push(url);return Response.json(url.endsWith('/get')?{result:po}:url.includes('/fbo/list')?{postings:[po],has_next:false}:{result:{postings:[],has_next:false}});};
+ const po={...posting(),created_at:new Date(Date.parse(today)-36000000).toISOString(),in_process_at:today+'T08:00:00Z',status:'delivered'};po.products[0].price='200';
+ const cancelled={...po,posting_number:'b',status:'cancelled',products:[{...po.products[0],quantity:3,price:'120'}]};
+ const fetcher=async(url)=>{calls.push(url);return Response.json(url.endsWith('/get')?{result:po}:url.includes('/fbo/list')?{postings:[po],has_next:false}:{result:{postings:[cancelled],has_next:false}});};
  await buyerPriceTick(pool,'droprise',{fetcher,pause:async()=>{},maxRequests:3});assert.equal(values.get('ozBuyerSync').index,1);
  values.get('ozBuyerSync').nextAt=0;
  await buyerPriceTick(pool,'droprise',{fetcher,pause:async()=>{},maxRequests:1});
  assert.equal(values.get('ozBuyerDay:'+today).items['05589'].priceAfter,100.25);
  assert.equal(values.get('ozBuyerDay:'+today).items['05589'].sellerSumCents,40000);
+ assert.deepEqual(values.get('ozBuyerDay:'+today).summaryOrders['05589'],{units:5,cancelledUnits:3,sellerSumCents:76000});
  assert.equal(calls.filter(x=>x.endsWith('/get')).length,1);
  assert.deepEqual(values.get('ozSum').dailyProducts[today]['05589'],{orders:2,orderSum:400});
+});
+
+test('История сводки дополняется после обеих схем, не меняет РНП и не запрашивает цены покупателя',async()=>{
+ const now=new Date('2026-12-15T10:00:00Z'),day='2026-11-02',key='ozBuyerDay:'+day;
+ const old={day,accountId:'1',version:1,items:{A:{units:1,priceAfter:100,sellerSumCents:13000}},complete:true};
+ const values=new Map([[key,old]]);
+ for(let i=0;i<31;i++){
+  const d=new Date(now-i*86400000).toISOString().slice(0,10);
+  values.set('ozBuyerDay:'+d,{day:d,accountId:'1',version:1,complete:true,items:{},summaryOrders:{},capturedAt:new Date().toISOString()});
+ }
+ const pool={query:async(sql,params)=>{
+  if(sql.includes("key='ozCfg'"))return {rows:[{value:{clientId:'1',apiKey:'test'}}]};
+  if(sql.startsWith('select payload as value'))return {rows:[{value:structuredClone(values.get(params[1]))}]};
+  if(sql.startsWith('select key,payload'))return {rows:[...values].filter(([k])=>k.startsWith('ozBuyerDay:')).map(([key,value])=>({key,value}))};
+  if(sql.startsWith('insert into app_private.ozon_buyer_price_cache')){values.set(params[1],JSON.parse(params[2]));return {rows:[]};}
+  throw Error(sql);
+ }};
+ const po={...posting(1),status:'cancelled',in_process_at:'2026-11-01T21:00:00Z'};
+ po.products[0].price='15.10';
+ const calls=[];
+ const fetcher=async(url)=>{
+  calls.push(url);
+  return Response.json({postings:url.includes('/fbo/list')?[po]:[],has_next:false});
+ };
+ const tick=async maxRequests=>{
+  if(values.has('ozBuyerSync'))values.get('ozBuyerSync').nextAt=0;
+  const result=await buyerPriceTick(pool,'droprise',{now,fetcher,pause:async()=>{},maxRequests});
+  assert.equal(result.error,null);
+ };
+ await tick(1);assert.deepEqual(values.get(key),old);
+ await tick(2);assert.equal(calls.length,2);
+ assert.deepEqual(values.get(key),{...old,summaryOrders:{'05589':{units:1,cancelledUnits:1,sellerSumCents:1510}}});
+ await tick(2);assert.equal(calls.length,2);
 });
 
 test('Свежие заказы и суммы берутся из того же набора отправлений, без подстановки цены покупателя',()=>{

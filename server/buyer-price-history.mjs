@@ -22,6 +22,19 @@ export function buyerLines(posting){
   return {code,sku,quantity,cents,currency:currency||null,name:String(p.name||code).slice(0,80),sellerCents:sellerCurrency==='RUB'&&Number.isFinite(seller)&&seller>=0?Math.round(seller*100):null};
  });
 }
+// В сводке считаем все единицы по цене продавца. Отмены не участвуют
+// в средней цене покупателя и в расчёте заказов РНП.
+export function summaryOrders(postings,cancelled){
+ const items=Object.create(null);
+ for(const group of [postings,cancelled])for(const po of group)for(const line of po.lines){
+  const item=items[line.code]??={units:0,cancelledUnits:0,sellerSumCents:0};
+  item.units+=line.quantity;
+  if(group===cancelled)item.cancelledUnits+=line.quantity;
+  item.sellerSumCents=item.sellerSumCents==null||line.sellerCents==null?null:
+   item.sellerSumCents+line.sellerCents*line.quantity;
+ }
+ return items;
+}
 export function buyerOrderDay(postings){
  const dailyProducts={},names={};let units=0,sumCents=0;
  for(const po of postings)for(const line of po.lines){
@@ -86,7 +99,8 @@ export function withSellerAmounts(saved,fresh,codes){
 export async function buyerPriceTick(pool,project,{fetcher=fetch,pause=wait,maxRequests=50,now=new Date()}={}){
  const table=tableFor(project),today=historyDay(now),cfg=(await pool.query(`select value from ${table} where key='ozCfg'`)).rows[0]?.value;if(!cfg?.clientId||!cfg?.apiKey)return;
  let job=await read(pool,table,'ozBuyerSync');
- if(job?.accountId&&job.accountId!==String(cfg.clientId))job=null;
+ // Старая очередь уже отбросила часть отправлений. Начинаем день заново.
+ if(job&&(job.accountId!==String(cfg.clientId)||job.phase!=='done'&&!job.cancelled))job=null;
  if(job?.nextAt>Date.now())return;
  let requests=0;
  const call=async(path,body)=>{
@@ -100,29 +114,44 @@ export async function buyerPriceTick(pool,project,{fetcher=fetch,pause=wait,maxR
    if(!job||job.phase==='done'){
     const stored=(await pool.query("select key,payload as value from app_private.ozon_buyer_price_cache where project=$1 and key like 'ozBuyerDay:%'",[project])).rows;
     const days=new Map(stored.map(x=>[x.key.slice(11),x.value]));let day;
-    for(let i=0;i<31;i++){const d=shift(today,-i),saved=days.get(d);if(saved?.accountId===String(cfg.clientId)&&((d<historyCutoff(today)&&saved.complete)||(Date.now()-Date.parse(saved.capturedAt)<(d===today?3600000:6*3600000))))continue;day=d;break;}
     const accountId=String(cfg.clientId);
+    const cutoff=historyCutoff(today);
+    for(let i=0;i<31;i++){
+     const d=shift(today,-i),saved=days.get(d);
+     const recent=Date.now()-Date.parse(saved?.capturedAt)<(d===today?3600000:6*3600000);
+     if(saved?.accountId===accountId&&(d<cutoff?saved.complete||recent:saved.summaryOrders&&recent))continue;
+     day=d;break;
+    }
     const repair=(!day||day<historyCutoff(today))&&await sellerRepair(pool,table,days,accountId,historyCutoff(today),now.getTime());
     if(repair)day=repair.day;
+    // У закрытых дней дополняем только сводку из списков FBO/FBS.
+    // Цены покупателя и сохранённая история РНП остаются неизменными.
+    const summaryOnly=!day;
+    if(summaryOnly)day=[...days.keys()].filter(d=>{
+     const saved=days.get(d);
+     return d<cutoff&&saved?.accountId===accountId&&saved.day===d&&saved.version===1&&!saved.summaryOrders;
+    }).sort().pop();
     if(!day){job={phase:'done',accountId,nextAt:Date.now()+3600000};break;}
-    job={accountId,day,repairCodes:repair?.codes,phase:'fbo',cursor:'',postings:[],results:[],index:0,startedAt:new Date().toISOString()};
+    job={accountId,day,summaryOnly,repairCodes:repair?.codes,phase:'fbo',cursor:'',postings:[],cancelled:[],results:[],index:0,startedAt:new Date().toISOString()};
    }
    if(job.phase==='fbo'||job.phase==='fbs'){
     const schema=job.phase,body={dir:'ASC',filter:{since:shift(job.day,-1)+'T21:00:00.000Z',to:new Date(Math.min(Date.parse(job.day+'T20:59:59.999Z'),now.getTime())).toISOString()},limit:100,with:{financial_data:schema==='fbs',analytics_data:false},...(job.cursor?{cursor:job.cursor}:{})};
     const data=await call(schema==='fbo'?'/v3/posting/fbo/list':'/v4/posting/fbs/list',body);if(!data)break;
     const response=data.result||data,rows=response.postings;
     if(!Array.isArray(rows)||typeof response.has_next!=='boolean')throw Error('BUYER_LIST_RESPONSE');
-    const seen=new Set(job.postings.map(x=>x.schema+':'+x.number));
+    const seen=new Set([...job.postings,...job.cancelled].map(x=>x.schema+':'+x.number));
+    const page=[],cancelled=[];
     for(const po of rows){const number=String(po.posting_number||'');if(!number||seen.has(schema+':'+number))throw Error('BUYER_LIST_DUPLICATE');seen.add(schema+':'+number);
-     if(po.status==='cancelled')continue;
-     const created=po.created_at||po.in_process_at;if(!created||!Number.isFinite(Date.parse(created)))throw Error('BUYER_ORDER_DATE');
-     if(historyDay(new Date(created))!==job.day)continue;
+     const processed=po.in_process_at||po.created_at;if(!processed||!Number.isFinite(Date.parse(processed)))throw Error('BUYER_ORDER_DATE');
+     if(historyDay(new Date(processed))!==job.day)continue;
+     if(job.repairCodes&&po.status==='cancelled')continue;
      const lines=buyerLines(po);
      if(job.repairCodes&&!lines.some(line=>job.repairCodes.includes(line.code)))continue;
-     job.postings.push({schema,number,lines});
+     (po.status==='cancelled'?cancelled:page).push({schema,number,lines});
     }
+    job.postings.push(...page);job.cancelled.push(...cancelled);
     if(response.has_next){if(!rows.length||!response.cursor||response.cursor===job.cursor)throw Error('BUYER_CURSOR');job.cursor=response.cursor;}
-    else{job.phase=schema==='fbo'?'fbs':'details';job.cursor='';}
+    else{job.phase=schema==='fbo'?'fbs':job.summaryOnly?'commit':'details';job.cursor='';}
    }else if(job.phase==='details'){
     if(job.index>=job.postings.length){job.phase='commit';continue;}
     const po=job.postings[job.index];let lines=po.lines;
@@ -147,14 +176,22 @@ export async function buyerPriceTick(pool,project,{fetcher=fetch,pause=wait,maxR
     }
     job.results.push({schema:po.schema,number:po.number,lines});job.index++;
    }else if(job.phase==='commit'){
+    const old=await read(pool,table,'ozBuyerDay:'+job.day);
+    if(job.summaryOnly){
+     if(old?.accountId===job.accountId&&old.day===job.day&&!old.summaryOrders)
+      await save(pool,table,'ozBuyerDay:'+job.day,{...old,summaryOrders:summaryOrders(job.postings,job.cancelled)});
+     job={phase:'done',accountId:job.accountId};
+     break;
+    }
     if(job.results.length!==job.postings.length)throw Error('BUYER_INCOMPLETE');
-    const value={...buyerDay(job.results,{day:job.day}),accountId:String(cfg.clientId)},old=await read(pool,table,'ozBuyerDay:'+job.day);
+    const value={...buyerDay(job.results,{day:job.day}),accountId:String(cfg.clientId)};
     if(job.repairCodes){
      const updated=withSellerAmounts(old,value,job.repairCodes);
      if(updated!==old)await save(pool,table,'ozBuyerDay:'+job.day,updated);
      job={phase:'done',accountId:String(cfg.clientId)};
      break;
     }
+    value.summaryOrders=summaryOrders(job.results,job.cancelled);
     if(old?.accountId===String(cfg.clientId)&&job.day<historyCutoff(today)){
      for(const [code,item] of Object.entries(old.items||{}))if(item.complete)value.items[code]=item;
      value.complete=Object.values(value.items).every(x=>x.complete);

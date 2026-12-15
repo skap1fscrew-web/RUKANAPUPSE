@@ -105,7 +105,7 @@ serve(async (req) => {
       const pn = String(po.posting_number || po.order_id || "");
       if (pn && seen.has(pn)) continue; seen.add(pn);
       const st = String(po.status || "?"); stCount[st] = (stCount[st] || 0) + 1;
-      const created = po.created_at || po.in_process_at || po.order_date;
+      const processed = po.in_process_at || po.created_at || po.order_date;
       for (const p of (po.products || [])) {
         const q = num(p.quantity) || 1, price = pr(p.price);
         if (p.offer_id) priceBy[String(p.offer_id)] = price || priceBy[String(p.offer_id)] || 0;
@@ -116,8 +116,8 @@ serve(async (req) => {
           if (!codeOf(p.offer_id) || num(p.quantity) <= 0) stockCoverage.to = false;
           addTo(way.to, nm, p.offer_id, q, price * q);
         }
-        if (!created) continue;
-        const d = dayMsk(created);
+        if (!processed) continue;
+        const d = dayMsk(processed);
         if (d < spanFrom) continue;
         const o = orders[d] || (orders[d] = { n: 0, sum: 0, p: {} });
         o.n += q; o.sum += price * q;

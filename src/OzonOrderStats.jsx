@@ -1,7 +1,7 @@
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import {ChevronRight,ChevronDown} from "lucide-react";
 import OzonOrderedProducts from "./OzonOrderedProducts";
-import {chartDays,chartMetrics,chartScale} from "./lib/summaryChart";
+import {chartDays,chartMetrics,chartScale,orderBasis} from "./lib/summaryChart";
 import {ORDER_PREVIEW_LIMIT} from "./lib/ozonOrderStats";
 
 const rub=n=>n==null?"—":(n/100).toLocaleString("ru-RU",{maximumFractionDigits:2})+" ₽";
@@ -198,7 +198,7 @@ function MetricChart({report,stats,market,chartIds,setChartIds,money,setMoney,lo
         loading&&chartIds.includes("orders")?"Загружаем заказы…":money&&orders.some(item=>stats[item.id].count)?
         "Нет данных о сумме. Переключитесь на штуки.":"Нет данных по дням"}</p>}
     {missing.length>0&&series.some(hasData)&&<p className={caption}>Нет данных · {missing.map(item=>item.label).join(", ")}</p>}
-    {orders.length>0&&<p className={caption}>{[chartIds.includes("orders")&&"Заказы без отмен",chartIds.includes("sales")&&
+    {orders.length>0&&<p className={caption}>{[chartIds.includes("orders")&&orderBasis(stats,market),chartIds.includes("sales")&&
       (market==="ym"?"Выкупы по дате доставки, по цене до скидки Маркета, без вычета возвратов":market==="wb"?
       "Выкупы по дате отчёта WB, без вычета возвратов":"Выкупы покупателей по дате начисления Ozon, без вычета возвратов")].filter(Boolean).join(" · ")}</p>}
   </div>;
