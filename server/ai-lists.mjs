@@ -9,13 +9,16 @@ const page=(rows,{offset,limit})=>({
 });
 
 async function ownTasks(db,prefix,email,{limit,offset}) {
-  // При неоднозначной привязке профиля не раскрываем даже заголовки задач.
+  // Как в cloud.js, справочник профилей общий. Задачи выбираем строго из проекта ключа.
   const {rows}=await db.query(`
-    select p->>'id' as id from public.${prefix}settings s
-    cross join lateral jsonb_array_elements(s.value) p
-    where s.key='profiles' and lower(p->>'email')=$1
+    with profiles as (
+      select p->>'id' as id,lower(p->>'email') as email from public.settings s
+      cross join lateral jsonb_array_elements(s.value) p where s.key='profiles'
+    )
+    select id,(select count(*) from profiles other where other.id=profiles.id)=1 as unique_id
+    from profiles where email=$1
   `,[email]);
-  if (rows.length!==1 || !rows[0].id) throw new ApiError(403,'Профиль исполнителя не определён');
+  if (rows.length!==1 || !rows[0].id || !rows[0].unique_id) throw new ApiError(403,'Профиль исполнителя не определён');
   const tasks=await db.query(`
     select id,left(data->>'title',250) as title,data->>'date' as date,
            data->>'stage' as stage,data->'done' as done

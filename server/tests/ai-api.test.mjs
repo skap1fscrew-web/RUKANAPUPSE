@@ -38,7 +38,9 @@ before(async()=>{
       ('2','{"title":"HIDDEN","assignee":"p1","assignees":["p2"]}'),('3','{"title":"HIDDEN","assignee":"p1","deletedAt":"2026"}');
     insert into products values (gen_random_uuid(),'{"code":"001","name":"HIDDEN"}');
   `);
-  await setting('profiles',[{id:'p1',email},{id:'p2',email:'other@example.test'}]);
+  await db.query("insert into settings values ('profiles',$1)",[JSON.stringify([{id:'p1',email},{id:'p2',email:'other@example.test'}])]);
+  await db.query('insert into jobs values ($1,$2)',['m1',JSON.stringify({title:'HIDDEN',assignee:'p1'})]);
+  await setting('profiles',[{id:'p2',email}]); // локальная запись не подменяет общий профиль
   await setting('purchaseBatches',[{id:'b1',name:'Декабрь',status:'draft',payments:['HIDDEN'],
     items:[{productId:'10000000-0000-0000-0000-000000000001',qty:'7',priceCny:'HIDDEN'}]},
     {id:'b2',name:'HIDDEN',items:[{qty:10}]}]);
@@ -103,6 +105,13 @@ test('Задачи только своего профиля, закупки бе
   const tasks=await get('tasks?project=droprise',key);
   assert.deepEqual(tasks.items,[{id:'1',title:'Приёмка',stage:'done',date:null}]);
   assert.equal((await call('tasks?project=droprise&assignee=p2',key)).status,400);
+  assert.equal((await call('tasks?project=melori',key)).status,403);
+  const profiles=(await db.query("select value from settings where key='profiles'")).rows[0].value;
+  for (const extra of [{id:'p1',email:'other@example.test'},{id:'p3',email}]) {
+    await db.query("update settings set value=$1 where key='profiles'",[JSON.stringify([...profiles,extra])]);
+    assert.equal((await call('tasks?project=droprise',key)).status,403);
+  }
+  await db.query("update settings set value=$1 where key='profiles'",[JSON.stringify(profiles)]);
   const batches=await get('purchases?project=droprise&code=001',key);
   assert.deepEqual(batches.items,[{batch:'Декабрь',status:'draft',code:'001',units:7}]);
 });
