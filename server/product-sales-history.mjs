@@ -29,7 +29,7 @@ export async function loadProductSalesHistory(pool, code, today = historyDay()) 
       from app_private.ozon_logistics_days h
       join droprise_settings s on s.key='ozCfg' and s.value->>'clientId'=$2
       where h.project=$1 and h.payload->>'accountId'=$2
-        and h.payload->>'v' in ('3','4') and jsonb_typeof(h.payload->'items')='object'
+        and h.payload->>'v' in ('3','4','5') and jsonb_typeof(h.payload->'items')='object'
         and h.accrual_day between $4::date and $5::date
     `, [project, accountId, baseCode, from, to]),
     pool.query(`

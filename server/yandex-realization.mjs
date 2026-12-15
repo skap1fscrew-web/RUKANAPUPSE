@@ -1,3 +1,4 @@
+import {atomic,calendar,financePlan,flagDay,reconcileDay,registerSource,snapshot} from './finance-history.mjs';
 import {historyDay} from './history-policy.mjs';
 import {YM_CLIENT,YM_CAMPAIGNS,verifyYmCampaigns} from './yandex-scope.mjs';
 import {parseYandexReportZip} from './yandex-logistics.mjs';
@@ -19,7 +20,7 @@ const fields=[
 ];
 const empty=()=>({sold:0,soldCents:0,returned:0,returnedCents:0});
 
-export function aggregateRealization(sheets,month) {
+export function aggregateRealization(sheets,month,positions={}) {
   const days={};
   if (!fields.some(([file])=>Array.isArray(sheets[file])) && !Array.isArray(sheets['transferred_to_delivery.json']) && !Array.isArray(sheets['unredeemed.json'])) throw Error('YM_REALIZATION_FILES');
   for (const [file,date,quantity,total,kind] of fields) for (const row of sheets[file]??[]) {
@@ -29,6 +30,8 @@ export function aggregateRealization(sheets,month) {
     if (!code || !/^\d{4}-\d\d-\d\d$/.test(day) || day.slice(0,7)!==month || day.slice(8)==='00' || day>endOfMonth(month) ||
         !Number.isSafeInteger(units) || units<=0 || !/^\d+(\.\d+)?$/.test(String(row[total])) ||
         !Number.isSafeInteger(cents)) throw Error('YM_REALIZATION_ROW');
+    (positions[day]??=[]).push([[kind,row.orderId??'',row.yourSku??row.shopSku].join('/'),
+      kind,kind==='returned'?-cents:cents,row]);
     const items=days[day]??=Object.create(null);
     const item=items[code]??=empty();
     item[kind]+=units;
@@ -54,40 +57,37 @@ export async function refreshRealization(pool,{fetcher=fetch,now=new Date()}={})
   };
   let job=sync.pending;
   try {
-    verifyYmCampaigns(await call('/v2/campaigns'),cfg);
     if (!job) {
-      const first=shift(today,-41);
-      const months=new Set();
-      for (let d=shift(today,-1);d>=first;d=shift(d,-1)) months.add(d.slice(0,7));
-      const requests=[...months].flatMap(month=>YM_CAMPAIGNS.map(campaignId=>({month,campaignId})));
-      const {rows}=await pool.query('select key,value - \'days\' as value from droprise_settings where key=any($1::text[])',
-        [requests.map(r=>reportKey(r.month,r.campaignId))]);
-      const saved=new Map(rows.map(r=>[r.key,r.value]));
-      const request=requests.find(({month,campaignId})=>{
-        const old=saved.get(reportKey(month,campaignId));
-        const required=[endOfMonth(month),shift(today,-1)].sort()[0];
-        return !inScope(old,month,campaignId) || !old.complete || !old.through || old.through<required ||
-          (month>=shift(today,-7).slice(0,7) && ms-old.checkedAt>=6*3600000);
-      });
-      if (!request) return save(pool,key,{nextAt:ms+15*60000});
+      const requests=[];
+      for(const campaignId of YM_CAMPAIGNS) {
+        const stream=await registerSource(pool,'droprise','ym',YM_CLIENT,'realization-'+campaignId);
+        const plan=await financePlan(pool,stream,now);
+        for(const month of new Set(plan.map(day=>day.slice(0,7)))) requests.push({month,campaignId});
+      }
+      requests.sort((a,b)=>b.month.localeCompare(a.month));
+      const request=requests.find(r=>(sync.retry?.[reportKey(r.month,r.campaignId)]??0)<=ms);
+      if (!request) return save(pool,key,{retry:sync.retry,nextAt:ms+15*60000});
       const {campaignId,month}=request;
+      verifyYmCampaigns(await call('/v2/campaigns'),cfg);
       const response=await call('/v2/reports/goods-realization/generate?format=JSON',{
         campaignId,year:Number(month.slice(0,4)),month:Number(month.slice(5)),
       });
       const id=response.result?.reportId;
       if (!id) throw Error('YM_REALIZATION_ID');
       job={id,month,campaignId,clientId:YM_CLIENT,businessId:Number(cfg.businessId),started:ms};
-      return save(pool,key,{pending:job,nextAt:ms+60000});
+      return save(pool,key,{pending:job,retry:sync.retry,nextAt:ms+60000});
     }
+    verifyYmCampaigns(await call('/v2/campaigns'),cfg);
     const {campaignId,month}=job;
     if (!YM_CAMPAIGNS.includes(campaignId) || job.clientId!==YM_CLIENT || job.businessId!==Number(cfg.businessId)) {
       job=null;
       throw Error('YM_REALIZATION_SCOPE');
     }
     const {result}=await call('/v2/reports/info/'+encodeURIComponent(job.id));
-    if (['PENDING','PROCESSING'].includes(result?.status) && ms-job.started<3600000) return save(pool,key,{pending:job,nextAt:ms+60000});
+    if (['PENDING','PROCESSING'].includes(result?.status) && ms-job.started<3600000) return save(pool,key,{pending:job,retry:sync.retry,nextAt:ms+60000});
     if (result?.status!=='DONE') throw Error('YM_REALIZATION_FAILED');
     const name=reportKey(month,campaignId);
+    const positions={};
     let days={};
     if (result.subStatus!=='NO_DATA') {
       if (result.subStatus || !result.file || new URL(result.file).protocol!=='https:') throw Error('YM_REALIZATION_FILE');
@@ -95,7 +95,7 @@ export async function refreshRealization(pool,{fetcher=fetch,now=new Date()}={})
       if (!response.ok) throw Error('YM_REALIZATION_DOWNLOAD');
       const sheets=parseYandexReportZip(Buffer.from(await response.arrayBuffer()),
         [...fields.map(([file])=>file),'transferred_to_delivery.json','unredeemed.json']);
-      days=aggregateRealization(sheets,month);
+      days=aggregateRealization(sheets,month,positions);
     }
     const last=endOfMonth(month);
     const yesterday=shift(historyDay(new Date(job.started)),-1);
@@ -106,10 +106,37 @@ export async function refreshRealization(pool,{fetcher=fetch,now=new Date()}={})
       if (cache?.orders?.some(o=>!o.fake && o.campaignId===campaignId &&
           o.deliveredAt?.startsWith(month) && o.deliveredAt<=through)) throw Error('YM_REALIZATION_EMPTY');
     }
-    await save(pool,name,{month,campaignId,clientId:YM_CLIENT,complete:true,days,checkedAt:ms,through});
-    await save(pool,key,{nextAt:Math.max(ms,job.started+125000)});
+    const stream=await registerSource(pool,'droprise','ym',YM_CLIENT,'realization-'+campaignId);
+    const previous=await read(pool,name);
+    if(previous&&!inScope(previous,month,campaignId)) throw Error('YM_REALIZATION_SCOPE');
+    const client=await pool.connect();
+    try {
+      await atomic(client,async()=>{
+        if(Number((await read(client,'ymCfg'))?.businessId)!==job.businessId)throw Error('YM_REALIZATION_SCOPE');
+        for(const day of calendar(month+'-01',through)) {
+          const prior=previous?.days?.[day];
+          if(!await reconcileDay(client,stream,day,new Date(job.started),
+            snapshot(positions[day]??[],{repeated:true}),{previous:prior,nonempty:!!prior})) {
+            if(prior)days[day]=prior;
+            else delete days[day];
+          }
+        }
+        // Текущий день в месячном файле ещё не закрыт.
+        for(const day of Object.keys(days))if(day>through)delete days[day];
+        await save(client,name,{month,campaignId,clientId:YM_CLIENT,complete:true,days,checkedAt:ms,through});
+        await save(client,key,{retry:sync.retry,nextAt:Math.max(ms,job.started+125000)});
+      });
+    } finally {client.release();}
   } catch (e) {
-    await save(pool,key,{nextAt:ms+15*60000,error:/^YM_[A-Z_0-9]+$/.test(e.message)?e.message:'YM_REALIZATION_ERROR'});
+    const retry={...sync.retry};
+    if(job && YM_CAMPAIGNS.includes(job.campaignId)) {
+      retry[reportKey(job.month,job.campaignId)]=ms+3600000;
+      if(e.message==='YM_REALIZATION_EMPTY') {
+        const stream=await registerSource(pool,'droprise','ym',YM_CLIENT,'realization-'+job.campaignId);
+        await flagDay(pool,stream,job.month+'-01',now,e.message);
+      }
+    }
+    await save(pool,key,{retry,nextAt:ms+15*60000,error:/^YM_[A-Z_0-9]+$/.test(e.message)?e.message:'YM_REALIZATION_ERROR'});
   }
 }
 

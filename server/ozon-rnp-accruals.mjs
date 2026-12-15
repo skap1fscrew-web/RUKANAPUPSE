@@ -1,3 +1,4 @@
+import {loadOzonBuyoutDays,separateBuyouts} from './ozon-buyout-history.mjs';
 import accrualTypes from './ozon-accrual-types.json' with {type:'json'};
 import {historyDay} from './history-policy.mjs';
 import {moneyCents} from './logistics-history.mjs';
@@ -62,7 +63,7 @@ export function postingProducts(history) {
   return postings;
 }
 
-function financeDay(day, records, advertising, links, postings) {
+function financeDay(day, records, advertising, links, postings, sales) {
   const items = new Map();
   const seen = new Set();
   const notices = new Set();
@@ -102,7 +103,8 @@ function financeDay(day, records, advertising, links, postings) {
         reconciliationNeeded = true;
         for (const [sku, , , cents, , commission] of parts) {
           const code = links.get(String(sku));
-          if (code && commission && cents > 0) unverifiedSales.add(code);
+          if (commission && cents) sales.push({posting:String(row.unit_number??''),sku:String(sku),cents});
+        if (code && commission && cents > 0) unverifiedSales.add(code);
           if (code && commission && cents) unverifiedTaxSales.add(code);
         }
         continue;
@@ -111,6 +113,7 @@ function financeDay(day, records, advertising, links, postings) {
         const code = links.get(String(sku));
         if (!code && cents) reconciliationNeeded = true;
         addLine(items, code, group, title, cents);
+        if (commission && cents) sales.push({posting:String(row.unit_number??''),sku:String(sku),cents});
         if (code && commission && cents > 0) addSale(items.get(code), cents, quantity);
         if (code && commission && cents) addTaxSales(items.get(code), salesWithCoinvestment(commission,cents));
       }
@@ -179,7 +182,7 @@ export async function loadOzonRnpAccruals(pool, project, from, to, today = histo
   const until = to <= today ? to : today;
   const usePilot = project === OZON_MOSKVIN.project && accountId === OZON_MOSKVIN.accountId &&
     from <= OZON_MOSKVIN.to && until >= OZON_MOSKVIN.from;
-  const [history, catalogue, reports, pilot, taxRates] = await Promise.all([
+  const [history, catalogue, reports, pilot, taxRates, buyouts] = await Promise.all([
     pool.query(`
       select accrual_day::text as day, updated_at, payload->'accruals' as accruals
       from app_private.ozon_logistics_days
@@ -195,15 +198,17 @@ export async function loadOzonRnpAccruals(pool, project, from, to, today = histo
     config.performance ? loadOzonAdvertisingByDay(pool,table,accountId,from,until) : new Map(),
     usePilot ? loadOzonFinancePilot(pool) : null,
     loadOzonTaxSettings(pool,project,accountId,from.slice(0,7),until.slice(0,7)),
+    loadOzonBuyoutDays(pool,project,accountId,from,until),
   ]);
 
   const links = catalogueIndex(catalogue.rows[0]?.products ?? []);
   const adverts = reports;
   const postings = postingProducts(history.rows);
   const codes = new Set([...links.values()].filter(Boolean));
-  const days = new Map();
+  const days = new Map(), sales = new Map();
   for (const {day,updated_at,accruals} of history.rows) {
-    const totals = financeDay(day, accruals, adverts.get(day), links, postings);
+    sales.set(day,[]);
+    const totals = financeDay(day, accruals, adverts.get(day), links, postings, sales.get(day));
     days.set(day, {...totals, updatedAt:updated_at, preliminary:day === today});
   }
   if (pilot) {
@@ -232,11 +237,27 @@ export async function loadOzonRnpAccruals(pool, project, from, to, today = histo
       pilotItems.set(record.day, items);
     }
     for (const {day} of pilot.payload.daily) if (day >= from && day <= until) {
+      sales.delete(day);
       days.set(day,{backfillIssue:pilot.payload.salesBackfill?.failed?.[day],items:Object.fromEntries(pilotItems.get(day) ?? []), updatedAt:pilot.loadedAt});
     }
   }
   for (const [day, report] of days) {
     if (report.unavailable) continue;
+    const {unique,overlap}=separateBuyouts(sales.get(day)??[],buyouts.days.get(day)??[]);
+    const items=new Map(Object.entries(report.items));
+    if(overlap)report.incomplete=true;
+    for(const entry of unique) {
+      const code=baseCode(entry.offer)||links.get(entry.sku);
+      if(!code){report.incomplete=true;continue;}
+      codes.add(code);
+      const returned=entry.cents<0;
+      addLine(items,code,'buyout',returned?'Возвраты после выкупа':'Выкупы маркетплейсом',entry.cents);
+      const item=items.get(code);
+      addTaxSales(item,entry.cents);
+      // Продажи покупателям и их прогноз выкупа считаются отдельно.
+      item.buyoutUnits=(item.buyoutUnits??0)+(returned?-1:1)*entry.units;
+    }
+    report.items=Object.fromEntries(items);
     report.taxSettings = taxRates.get(day.slice(0,7)) ?? null;
     const calculation = ozonIncomeTaxSettings(report.taxSettings);
     if (!calculation) continue;

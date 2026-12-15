@@ -1,5 +1,6 @@
+import {batch,financePlan,flagDay,reconcileDay,registerSource,snapshot} from './finance-history.mjs';
 import {inflateRawSync} from 'node:zlib';
-import {historyDay,isFrozenDay} from './history-policy.mjs';
+import {historyDay} from './history-policy.mjs';
 import {YM_CLIENT,YM_CAMPAIGNS,verifyYmCampaigns} from './yandex-scope.mjs';
 
 const BASE='https://api.partner.market.yandex.ru';
@@ -43,7 +44,9 @@ export function aggregateYandexLogistics(sheets,from,to,{reportId,checkedAt=new 
 // Только JSON-листы отчёта. Ограничиваем размер архива и распаковки;
 // имена файлов не используются как пути файловой системы.
 export function parseYandexLogisticsZip(zip){
- return parseYandexReportZip(zip,[...FILES,...SERVICE_FILES],FILES);
+ const sheets=parseYandexReportZip(zip,[...FILES,...SERVICE_FILES]);
+ if(!FILES.some(name=>sheets[name]))throw Error('YM_LOGISTICS_SHEETS');
+ return {...Object.fromEntries(FILES.map(name=>[name,[]])),...sheets};
 }
 export function parseYandexReportZip(zip,allowed,defaults=[]){
  if(zip.length>32*1024*1024||zip.length<22)throw Error('YM_REPORT_ZIP_SIZE');
@@ -66,7 +69,7 @@ export function parseYandexReportZip(zip,allowed,defaults=[]){
 
 // Листы одного отчёта, запрошенного по трём campaignIds. В сводке, как и для
 // доставки, показываем стоимость до зачёта баллов. Скидки не списываем дважды.
-export function aggregateYandexServices(sheets,from,to,businessId){
+export function aggregateYandexServices(sheets,from,to,businessId,positions={}){
  const owners=new Set(),days={};
  if(!SERVICE_FILES.some(name=>sheets[name]?.length))return days;
  for(let day=from;day<=to;day=shift(day,1))days[day]={
@@ -87,6 +90,7 @@ export function aggregateYandexServices(sheets,from,to,businessId){
   const lines=code?(day.items[code]??={}):day.account;
   if(!code&&!['order_processing.json','storage_of_returns.json'].includes(name))day.unassigned=true;
   const cents=Math.round(Number(price)*100)+Math.round(Number(points)*100);
+  (positions[date]??=[]).push([[name,row.orderId??'',row.shopSku??''].join('/'),name,-cents,row]);
   lines[name]=(lines[name]??0)+cents;
   if(!Number.isSafeInteger(lines[name]))return {};
  }
@@ -106,38 +110,59 @@ export async function refreshYandexLogistics(pool,{fetcher=fetch,now=new Date()}
  const key='ymLogisticsSync',sync=await read(pool,key)||{};
  // При первом подключении листов услуг не ждём очередного шестичасового
  // обновления старой логистики. Запрос в работе и паузы после ошибок сохраняем.
- const firstServices=!sync.servicesChecked&&!sync.pending&&!sync.error&&ms-Date.parse(sync.checkedAt)>125000;
+ const firstServices=sync.servicesChecked==null&&!sync.pending&&!sync.error&&ms-Date.parse(sync.checkedAt)>125000;
  if(sync.nextAt&&ms<sync.nextAt&&!firstServices)return;
  const call=async(path,body)=>{const r=await fetcher(BASE+path,{method:body?'POST':'GET',headers:{'Api-Key':cfg.apiKey,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(45000)});if(!r.ok)throw Error('YM_HTTP_'+r.status);const data=await r.json();if(data.status==='ERROR'||data.errors?.length)throw Error('YM_API_ERROR');return data;};
  try{
-  verifyYmCampaigns(await call('/v2/campaigns'),cfg);
   if(!sync.pending){
-   const saved=new Set((await pool.query(`select l.key from droprise_settings l
-    join droprise_settings s on s.key='ymServicesDay:'||right(l.key,10)
-    where l.key like 'ymLogisticsDay:%' and l.value->>'complete'='true' and l.value->>'version'='1'
-      and s.value->>'complete'='true' and s.value->>'version'='1'`)).rows.map(x=>x.key.slice(15)));
-   let from=shift(today,-7);for(let d=shift(today,-41);d<from;d=shift(d,1))if(!saved.has(d)){from=d;break;}
-   const response=await call('/v2/reports/united-marketplace-services/generate?format=JSON&language=RU',{businessId:cfg.businessId,campaignIds:YM_CAMPAIGNS,dateFrom:from,dateTo:today});
+   const planned=[];
+   for(const source of ['logistics','services']){
+    const stream=await registerSource(pool,'droprise','ym',YM_CLIENT,source);
+    planned.push(...await financePlan(pool,stream,now,{current:true}));
+   }
+   const range=batch(planned,28);
+   if(!range)return;
+   const {from,to}=range;
+   verifyYmCampaigns(await call('/v2/campaigns'),cfg);
+   const response=await call('/v2/reports/united-marketplace-services/generate?format=JSON&language=RU',{businessId:cfg.businessId,campaignIds:YM_CAMPAIGNS,dateFrom:from,dateTo:to});
    if(!response.result?.reportId)throw Error('YM_REPORT_ID');
-   await save(pool,key,{...sync,error:null,pending:{id:response.result.reportId,from,to:today,clientId:YM_CLIENT,campaignIds:YM_CAMPAIGNS,businessId:Number(cfg.businessId)},nextAt:ms+60000});return;
+   await save(pool,key,{...sync,error:null,pending:{id:response.result.reportId,from,to,started:ms,clientId:YM_CLIENT,campaignIds:YM_CAMPAIGNS,businessId:Number(cfg.businessId)},nextAt:ms+60000});return;
   }
+  verifyYmCampaigns(await call('/v2/campaigns'),cfg);
   const job=sync.pending;if(job.clientId!==YM_CLIENT||job.businessId!==Number(cfg.businessId)||JSON.stringify(job.campaignIds)!==JSON.stringify(YM_CAMPAIGNS))throw Error('YM_REPORT_SCOPE');
   const data=await call('/v2/reports/info/'+encodeURIComponent(job.id)),state=data.result?.status;
-  if(['PENDING','PROCESSING'].includes(state)){await save(pool,key,{...sync,nextAt:ms+60000});return;}
+  if(['PENDING','PROCESSING'].includes(state)&&ms-(job.started??ms)<3600000){await save(pool,key,{...sync,nextAt:ms+60000});return;}
   if(state!=='DONE'||!data.result.file){await save(pool,key,{...sync,pending:null,error:'YM_REPORT_FAILED',nextAt:ms+3600000});return;}
   const url=new URL(data.result.file);if(url.protocol!=='https:')throw Error('YM_REPORT_URL');
   const response=await fetcher(url.href,{signal:AbortSignal.timeout(45000)});if(!response.ok)throw Error('YM_DOWNLOAD_'+response.status);
   const sheets=parseYandexLogisticsZip(Buffer.from(await response.arrayBuffer()));
   const days=aggregateYandexLogistics(sheets,job.from,job.to,{reportId:job.id,checkedAt:now.toISOString()});
-  const services=aggregateYandexServices(sheets,job.from,job.to,cfg.businessId);
+  const positions={};
+  const services=aggregateYandexServices(sheets,job.from,job.to,cfg.businessId,positions);
+  const logisticsStream=await registerSource(pool,'droprise','ym',YM_CLIENT,'logistics');
+  const servicesStream=await registerSource(pool,'droprise','ym',YM_CLIENT,'services');
   const client=await pool.connect();try{await client.query('BEGIN');await client.query("select set_config('app.actor','yandex-full-logistics',true)");
-   for(const[day,value]of Object.entries(days)){const old=await read(client,'ymLogisticsDay:'+day);if(isFrozenDay(day,today)&&old?.complete&&old.version===1)continue;await save(client,'ymLogisticsDay:'+day,value);}
-   for(const [day,value] of Object.entries(services)){
-    const name='ymServicesDay:'+day;
-    if(isFrozenDay(day,today)&&(await read(client,name))?.complete)continue;
-    await save(client,name,{...value,reportId:job.id,checkedAt:now.toISOString()});
+   const current=await read(client,'ymCfg');
+   if(Number(current?.businessId)!==job.businessId)throw Error('YM_REPORT_SCOPE');
+   const checked=new Date(job.started??ms);
+   for(const [day,value] of Object.entries(days)){
+    const name='ymLogisticsDay:'+day;
+    const previous=await read(client,name);
+    const entries=Object.values(value.items).flatMap(item=>item.rows.map(row=>[
+     [row.file,row.orderId,row.shopSku].join('/'),row.file,-row.grossCents,row]));
+    if(value.issues.length)await flagDay(client,logisticsStream,day,now,'YM_LOGISTICS_SKU');
+    else if(await reconcileDay(client,logisticsStream,day,checked,snapshot(entries,{repeated:true}),
+      {previous,nonempty:!!Object.keys(previous?.items??{}).length})){
+     await save(client,name,value);
+    }
+    const svc=services[day];
+    if(!svc){await flagDay(client,servicesStream,day,now,'YM_SERVICES_MISSING');continue;}
+    const old=await read(client,'ymServicesDay:'+day);
+    const nonempty=!!(Object.keys(old?.items??{}).length||Object.keys(old?.account??{}).length);
+    if(await reconcileDay(client,servicesStream,day,checked,snapshot(positions[day]??[],{repeated:true}),{previous:old,nonempty}))
+     await save(client,'ymServicesDay:'+day,{...svc,reportId:job.id,checkedAt:now.toISOString()});
    }
-   await save(client,key,{error:null,pending:null,from:job.from,to:job.to,reportId:job.id,servicesChecked:true,checkedAt:now.toISOString(),nextAt:ms+6*3600000});await client.query('COMMIT');
+   await save(client,key,{error:null,pending:null,from:job.from,to:job.to,reportId:job.id,servicesChecked:!!Object.keys(services).length,checkedAt:now.toISOString(),nextAt:Math.max(ms+60000,(job.started??ms)+125000)});await client.query('COMMIT');
   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
  }catch(e){await save(pool,key,{...sync,error:/^YM_[A-Z_0-9]+$/.test(e.message)?e.message:'YM_LOGISTICS_FAILED',nextAt:ms+15*60000});}
 }

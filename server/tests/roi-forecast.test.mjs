@@ -41,7 +41,7 @@ test('SQL и дневной кэш изолируют проект, не сох�
  await db.query('insert into droprise_products values($1,$2)',['p',JSON.stringify({code,...f.params.items[code]})]);
  await db.query('insert into products values($1,$2)',['p',JSON.stringify({code,commissionOz:'99'})]);
  for(const [key,value] of [['ozCfg',{clientId:'moskvin',apiKey:'never-return-this'}],['unitConst',{tax:'8'}],['ozSum',f.orders],['ozAd',f.advertising],['inventoryCost:'+day,f.cost]])await db.query('insert into droprise_settings values($1,$2)',[key,JSON.stringify(value)]);
- for(const row of f.logistics)await db.query('insert into app_private.ozon_logistics_days values($1,$2,$3)',['droprise',row.day,JSON.stringify(row.payload)]);
+ for(const row of f.logistics)await db.query('insert into app_private.ozon_logistics_days values($1,$2,$3)',['droprise',row.day,JSON.stringify({...row.payload,accountId:'moskvin'})]);
  await db.query('insert into app_private.ozon_buyer_price_cache values($1,$2,$3)',['droprise','ozBuyerDay:'+day,JSON.stringify(f.buyer)]);
  await db.query('insert into app_private.price_snapshots values($1,$2,$3,$4,$5)',['droprise',day,'moskvin',day+'T20:59:00Z',JSON.stringify(f.price.payload)]);
  const pool={query:async(sql,params)=>{if(sql.startsWith('insert'))writes++;return db.query(sql,params);}};

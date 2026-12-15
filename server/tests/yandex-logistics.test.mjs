@@ -30,9 +30,9 @@ test('Старая денежная логистика не подставляе
  const result=overlayYandexLogistics(old,aggregateYandexLogistics(sheets,from,to));assert.equal(result[from].items['04765'].logistics,996.15);assert.equal(result[from].items['04765'].orders,2);assert.equal(result[from].items['04765'].priceBefore,16483);assert.equal(old[from].items['04765'].logistics,825.87);
  assert.equal(ymLogistics(old,'04765',from,to).value,null);
 });
-test('Очередь сохраняет reportId, не спамит API, не перезаписывает старые полные дни и берёт только Москвина',async()=>{
+test('Очередь сохраняет reportId, не спамит API, сверяет старые дни и берёт только Москвина',async()=>{
  const db=new PGlite(),pool={query:db.query.bind(db),connect:async()=>({query:db.query.bind(db),release(){}})};let generated=0,polled=0;
- try{await db.exec('create table droprise_settings(key text primary key,value jsonb,updated_at timestamptz default now());');await db.query('insert into droprise_settings values($1,$2)',['ymCfg',JSON.stringify(cfg)]);
+ try{await db.exec('create schema app_private');await db.exec(await readFile(new URL('../sql/014-finance.sql',import.meta.url),'utf8'));await db.exec('create table droprise_settings(key text primary key,value jsonb,updated_at timestamptz default now());');await db.query('insert into droprise_settings values($1,$2)',['ymCfg',JSON.stringify(cfg)]);
   await db.query('insert into droprise_settings values($1,$2)',['ymLogisticsDay:'+from,JSON.stringify({complete:true,version:1,clientId:330876903,items:{'04765':{fullLogistics:true,logistics:999}}})]);
   const fetcher=async(url,opt)=>{
    if(String(url).endsWith('/campaigns'))return Response.json({campaigns});
@@ -44,12 +44,12 @@ test('Очередь сохраняет reportId, не спамит API, не п
   await refreshYandexLogistics(pool,{fetcher,now:at(.5)});assert.equal(generated,1);assert.equal(polled,0);
   await refreshYandexLogistics(pool,{fetcher,now:at(1)});await refreshYandexLogistics(pool,{fetcher,now:at(2)});assert.equal(generated,1);assert.equal(polled,2);
   state=(await db.query("select value from droprise_settings where key='ymLogisticsSync'")).rows[0].value;assert.equal(state.pending,null);assert.equal(state.error,null);assert.ok(state.nextAt>at(2).getTime());
-  assert.equal((await db.query('select value from droprise_settings where key=$1',['ymLogisticsDay:'+from])).rows[0].value.items['04765'].logistics,999);
+  assert.equal((await db.query('select value from droprise_settings where key=$1',['ymLogisticsDay:'+from])).rows[0].value.items['04765'].logistics,996.15);
   assert.equal((await db.query("select value from droprise_settings where key='ymLogisticsDay:2026-11-21'")).rows[0].value.items['04765'].logistics,996.15);
  }finally{await db.close();}
 });
 test('Ошибка не стирает успех, сохраняет незавершённый reportId и даёт паузу минимум 15 минут',async()=>{
- const db=new PGlite();try{await db.exec('create table droprise_settings(key text primary key,value jsonb,updated_at timestamptz default now());');
+ const db=new PGlite();try{await db.exec('create schema app_private');await db.exec(await readFile(new URL('../sql/014-finance.sql',import.meta.url),'utf8'));await db.exec('create table droprise_settings(key text primary key,value jsonb,updated_at timestamptz default now());');
  const pending={id:'r',from,to,clientId:330876903,businessId:1,campaignIds:YM_CAMPAIGNS};for(const[key,value]of [['ymCfg',cfg],['ymLogisticsSync',{pending}],['ymLogisticsDay:'+from,{complete:true,version:1,items:{ok:true}}]])await db.query('insert into droprise_settings values($1,$2)',[key,JSON.stringify(value)]);
  await refreshYandexLogistics(db,{now:at(0),fetcher:async url=>String(url).endsWith('/campaigns')?Response.json({campaigns}):new Response('',{status:429})});const value=(await db.query("select value from droprise_settings where key='ymLogisticsSync'")).rows[0].value;assert.equal(value.pending.id,'r');assert.equal(value.error,'YM_HTTP_429');assert.equal(value.nextAt,at(15).getTime());assert.equal((await db.query('select value from droprise_settings where key=$1',['ymLogisticsDay:'+from])).rows[0].value.items.ok,true);
  }finally{await db.close();}

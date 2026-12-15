@@ -68,6 +68,10 @@ const timer=setInterval(async()=>{
   if(rows[0].locked){try{const response=await (await loadFunction('tg-tick'))(new Request(`${origin}/functions/v1/tg-tick`,{method:'POST',headers:{'x-tick-secret':process.env.TG_WEBHOOK_SECRET||''}}));if(!response.ok)console.error('tick_response_error',response.status);}finally{await connection.query('select pg_advisory_unlock(74380913)');}}
  }catch{console.error('tick_failed');}finally{connection?.release();tickRunning=false;}
 },60000);timer.unref();
+if(process.env.APP_READ_ONLY!=='true') {
+ for (const file of ['006-logistics-history.sql','008-ozon-finance-pilots.sql','014-finance.sql'])
+  await pool.query(await readFile(new URL('./sql/'+file,import.meta.url),'utf8'));
+}
 const stopStockHistory=await startStockHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.STOCK_HISTORY_ENABLED!=='false'});
 const stopYandexStock=process.env.APP_READ_ONLY!=='true'&&process.env.STOCK_HISTORY_ENABLED!=='false'?startYandexStock(pool):()=>{};
 const stopRatingHistory=process.env.APP_READ_ONLY!=='true'?startRatingHistory(pool):()=>{};

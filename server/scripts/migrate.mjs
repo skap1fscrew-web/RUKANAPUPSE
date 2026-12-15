@@ -8,7 +8,7 @@ try {
   '001-core.sql','002-blogger.sql','003-stock-history.sql','004-price-history.sql',
   '005-wb-price-history.sql','006-logistics-history.sql','007-redemption-history.sql','008-ozon-finance-pilots.sql','009-ozon-sale-costs.sql',
   '010-ozon-buyout-days.sql','011-product-abc-review.sql',
-  '008-buyer-price-history.sql','012-ai-read.sql','013-ai-mcp.sql',
+  '008-buyer-price-history.sql','012-ai-read.sql','013-ai-mcp.sql','014-finance.sql',
  ];
  try {
   await client.query('BEGIN');

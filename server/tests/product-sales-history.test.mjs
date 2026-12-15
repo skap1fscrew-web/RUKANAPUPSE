@@ -32,7 +32,7 @@ test('Продажи берутся из кабинета Москвина, за
     };
     await insertHistory('2026-10-01',{'05588':{soldUnits:100}});
     await insertHistory('2026-11-02',{'05588':{soldUnits:7,returnedUnits:3}},'738786',4);
-    await insertHistory('2026-11-03',{});
+    await insertHistory('2026-11-03',{},'738786',5);
     await insertHistory('2026-11-04',{'05588':{soldUnits:999}},'another-account');
     await insertHistory('2026-11-06',{'05588':{units:5}},'738786',1);
     await insertHistory('2026-12-01',{'05588':{soldUnits:999}});

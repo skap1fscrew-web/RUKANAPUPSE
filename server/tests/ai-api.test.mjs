@@ -27,7 +27,7 @@ const get=async(path,key)=>{
 const setting=(key,value)=>db.query('insert into droprise_settings values ($1,$2)',[key,JSON.stringify(value)]);
 before(async()=>{
   for (const name of ['001-core','003-stock-history','006-logistics-history','008-buyer-price-history',
-    '009-ozon-sale-costs','010-ozon-buyout-days','012-ai-read'])
+    '009-ozon-sale-costs','010-ozon-buyout-days','012-ai-read','014-finance'])
     await db.exec(await readFile(new URL('../sql/'+name+'.sql',import.meta.url),'utf8'));
   await db.query('insert into allowed_emails values ($1)',[email]);
   await db.query("insert into app_private.users(id,email,password_hash) values(gen_random_uuid(),$1,'HIDDEN')",[email]);
@@ -143,8 +143,12 @@ test('WB · права, охват периода, артикул и остат�
   const ads=await get('ads?project=droprise&market=wb'+range,await grant(['ads'],['wb']));
   assert.equal(ads.totals.adSpend,50);
   assert.equal(ads.days[0].adSpend,50);
+  await db.exec(`insert into app_private.finance_sources values ('a','droprise','wb','HIDDEN','daily'),
+    ('b','melori','wb','HIDDEN','private')`);
   const full=await get(path+range+'&code=001',await grant(['summary','ads','profit'],['wb']));
   assert.equal(full.totals.profit,390);
+  assert.deepEqual(full.reconciliation.map(x=>x.source),['daily']);
+  assert.ok(!('reconciliation' in ads));
   assert.equal(full.totals.roiPct,130);
   assert.equal(full.totals.drrPct,5);
   await db.query("insert into app_private.stock_snapshots values('droprise','wb',$1,'test',now(),now(),$2)",

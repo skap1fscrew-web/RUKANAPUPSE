@@ -33,16 +33,23 @@ test('Проверенный пример 05522 за 20 и 21 сентября',
 });
 
 test('Логистика Мелори загружается из своего кабинета и сохраняется отдельно от Дропрайса',async()=>{
- let saved;
- const pool={query:async(sql,params)=>{
-  if(sql.includes("where key='ozCfg'")){assert.ok(sql.includes('from settings '));return {rows:[{value:{clientId:'chatova',apiKey:'test-secret'}}]};}
-  if(sql.includes('stock_snapshots')){assert.equal(params[0],'melori');return {rows:[{payload:{products:[{offer_id:'06205_M',sku:1}]}}]};}
-  if(sql.startsWith('select 1'))return {rowCount:0,rows:[]};
-  if(sql.startsWith('insert')){saved={project:params[0],day:params[1],payload:JSON.parse(params[2])};return {rows:[]};}
-  throw Error('Unexpected query');
- }};
- await syncLogistics(pool,'melori',['2026-11-30'],{logger:{info(){}},fetcher:async(url,options)=>{assert.equal(options.headers['Client-Id'],'chatova');assert.equal(JSON.parse(options.body).date,'2026-11-30');return Response.json({accruals:[posting(1,'melori',[service(32,'-100')])]});}});
- assert.equal(saved.project,'melori');assert.equal(saved.payload.accountId,'chatova');assert.equal(saved.payload.items['06205'].average,100);assert.ok(!JSON.stringify(saved).includes('test-secret'));
+ const db=new PGlite();
+ try{
+  await db.exec(`create schema app_private;
+   create table settings(key text primary key,value jsonb);
+   insert into settings values ('ozCfg','{"clientId":"2175209","apiKey":"test-secret"}');`);
+  for(const name of ['003-stock-history','006-logistics-history','008-ozon-finance-pilots','014-finance'])
+   await db.exec(await readFile(new URL('../sql/'+name+'.sql',import.meta.url),'utf8'));
+  await db.query(`insert into app_private.stock_snapshots(project,marketplace,snapshot_day,account_id,started_at,payload)
+    values ('melori','ozon','2026-11-30','2175209',now(),$1)`,[JSON.stringify({products:[{offer_id:'06205_M',sku:1}]})]);
+  await syncLogistics(db,'melori',['2026-11-30'],{fetcher:async(url,options)=>{
+   assert.equal(options.headers['Client-Id'],'2175209');
+   assert.equal(JSON.parse(options.body).date,'2026-11-30');
+   return Response.json({accruals:[{...posting(1,'melori',[service(32,'-100')]),date:'2026-11-30',total_amount:money(900)}]});
+  }});
+  const saved=(await db.query('select * from app_private.ozon_logistics_days')).rows[0];
+  assert.equal(saved.project,'melori');assert.equal(saved.payload.accountId,'2175209');assert.equal(saved.payload.items['06205'].average,100);assert.ok(!JSON.stringify(saved).includes('test-secret'));
+ }finally{await db.close();}
 });
 
 test('Пропуски внутри истории начислений догружаются без замены соседних дней',async()=>{
@@ -51,12 +58,14 @@ test('Пропуски внутри истории начислений догр
   await db.exec(`
    create schema app_private;
    create table droprise_settings(key text primary key,value jsonb);
-   create table app_private.stock_snapshots(project text,marketplace text,snapshot_day date,payload jsonb);
+   create table app_private.stock_snapshots(project text,marketplace text,snapshot_day date,account_id text,payload jsonb);
    insert into droprise_settings values ('ozCfg','{"clientId":"738786","apiKey":"test-secret"}');
    insert into app_private.stock_snapshots values
-    ('droprise','ozon','2026-11-26','{"products":[{"offer_id":"05522","sku":1}]}');
+    ('droprise','ozon','2026-11-26','738786','{"products":[{"offer_id":"05522","sku":1}]}');
   `);
   await db.exec(await readFile(new URL('../sql/006-logistics-history.sql',import.meta.url),'utf8'));
+  for(const name of ['008-ozon-finance-pilots','014-finance'])
+   await db.exec(await readFile(new URL('../sql/'+name+'.sql',import.meta.url),'utf8'));
   const snapshot=(day,accountId,accruals)=>db.query(`
    insert into app_private.ozon_logistics_days(project,accrual_day,payload) values ('droprise',$1,$2)
   `,[day,JSON.stringify({accountId,source:'/v1/finance/accrual/by-day',accruals})]);
@@ -69,7 +78,7 @@ test('Пропуски внутри истории начислений догр
    const {date}=JSON.parse(request.body);
    assert.equal(request.headers['Client-Id'],'738786');
    requested.push(date);
-   return Response.json({accruals:[{...posting(Number(date.slice(-2)),date,[service(29,'-100')]),date}]});
+   return Response.json({accruals:[{...posting(Number(date.slice(-2)),date,[service(29,'-100')]),date,total_amount:money(900)}]});
   }});
   assert.deepEqual(requested,['2026-11-25','2026-11-24']);
   const {rows}=await db.query(`
@@ -79,5 +88,16 @@ test('Пропуски внутри истории начислений догр
   assert.deepEqual(rows.map(({day,id})=>[day,id]),[
    ['2026-11-20',null],['2026-11-23','23'],['2026-11-24','24'],['2026-11-25','25'],['2026-11-26','26'],
   ]);
+  const raw=(date,amount)=>({date,accrual_id:27,total_amount:money(amount)});
+  await snapshot('2026-11-27',undefined,[raw('2026-11-27',100)]);
+  await snapshot('2026-11-28',null,[raw('2026-11-28',101)]);
+  await snapshot('2026-11-29','other',[raw('2026-11-29',100)]);
+  await snapshot('2026-11-30','738786',[]);
+  const warnings=[];
+  await syncLogistics(db,'droprise',[],{recoverThrough:'2026-12-11',logger:{warn:(_,r)=>warnings.push(r.day)},
+   fetcher:async(_,request)=>Response.json({accruals:[raw(JSON.parse(request.body).date,100)]})});
+  assert.deepEqual(warnings,['2026-11-28']);
+  const verified=await db.query("select payload->>'accountId' as account from app_private.ozon_logistics_days where accrual_day>='2026-11-27' order by accrual_day");
+  assert.deepEqual(verified.rows.map(r=>r.account),['738786',null,'other','738786']);
  }finally{await db.close();}
 });

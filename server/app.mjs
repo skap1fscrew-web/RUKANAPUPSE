@@ -21,7 +21,7 @@ import {addOzonRnpProfit} from './ozon-rnp-profit.mjs';
 import {loadProductSalesHistory} from './product-sales-history.mjs';
 import {decideProductAbcReview, readProductAbcReview, saveManualProductAbc} from './product-abc-review.mjs';
 import {loadTaxSettings,saveTaxSettings} from './tax-settings.mjs';
-import {isFrozenDay,historyCutoff,historyDay} from './history-policy.mjs';
+import {historyDay} from './history-policy.mjs';
 import {ApiError,runQuery,changes} from './data.mjs';
 import {login,session,logout,sessionCookie,requireCsrf,requestReset,resetPassword,sameSecret,rateLimit,sha} from './auth.mjs';
 import {legacyRest} from './legacy-rest.mjs';
@@ -267,16 +267,19 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,aiE
     const valid=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
     if(!['melori','droprise'].includes(project)||!valid(from)||!valid(to)||from>to||Date.parse(to)-Date.parse(from)>62*86400000||![7,28].includes(window))throw new ApiError(400,'Некорректный период');
     if(from>historyDay())return json({days:{},window});
-    const finance=(await pool.query('select distinct on (accrual_day) accrual_day::text,payload from (select accrual_day,payload,updated_at from app_private.ozon_logistics_days where project=$1 and accrual_day between $2 and $3 union all select accrual_day,payload,updated_at from app_private.ozon_redemption_finance_days where project=$1 and accrual_day between $2 and $3) s order by accrual_day,updated_at desc',[project,shiftDay(from,-window),shiftDay(to,-1)])).rows;
-    const returns=(await pool.query('select payload from app_private.ozon_returns_history where project=$1',[project])).rows[0]?.payload||{};
-    const products=(await pool.query("select payload->'products' as products from app_private.stock_snapshots where project=$1 and marketplace='ozon' order by snapshot_day desc limit 1",[project])).rows[0]?.products||[];
+    const table=project==='melori'?'settings':'droprise_settings';
+    const finance=(await pool.query(`select h.accrual_day::text,h.payload from app_private.ozon_logistics_days h
+      join ${table} cfg on cfg.key='ozCfg' and cfg.value->>'clientId'=h.payload->>'accountId'
+      where h.project=$1 and h.accrual_day between $2 and $3
+        and h.payload->>'source'='/v1/finance/accrual/by-day' and jsonb_typeof(h.payload->'accruals')='array'`,
+      [project,shiftDay(from,-window),shiftDay(to,-1)])).rows;
+    const returns=(await pool.query(`select payload from app_private.ozon_returns_history where project=$1
+      and payload->>'accountId'=(select value->>'clientId' from ${table} where key='ozCfg')`,[project])).rows[0]?.payload||{};
+    const products=(await pool.query(`select payload->'products' as products from app_private.stock_snapshots
+      where project=$1 and marketplace='ozon' and account_id=(select value->>'clientId' from ${table} where key='ozCfg')
+      order by snapshot_day desc limit 1`,[project])).rows[0]?.products||[];
     const skuMap={};for(const p of products)for(const sku of [p.sku,...(p.sources||[]).map(x=>x.sku)])if(sku)skuMap[String(sku)]=String(p.offer_id).split('_')[0];
-    const days=redemptionForecast(finance,returns,skuMap,from,to,window),table=project==='melori'?'settings':'droprise_settings';
-    const saved=(await pool.query(`select key,value from ${table} where key >= $1 and key <= $2`,[`redemptionForecast:${window}:${from}`,`redemptionForecast:${window}:${to}`])).rows;
-    for(const row of saved){const day=row.key.split(':').at(-1);if(day<=historyDay()&&isFrozenDay(day))days[day]=row.value;}
-    if(!readOnly)for(const [day,value] of Object.entries(days))if(Object.keys(value.items||{}).length&&Object.values(value.items).every(x=>x.percent!=null)){
-     await pool.query(`insert into ${table}(key,value) values($1,$2::jsonb) on conflict(key) do update set value=excluded.value where ${table}.key >= $3`,[`redemptionForecast:${window}:${day}`,JSON.stringify(value),`redemptionForecast:${window}:${historyCutoff()}`]);
-    }
+    const days=redemptionForecast(finance,returns,skuMap,from,to,window);
     return json({days,window});
    }
    if(path==='/api/buyer-price-history'&&request.method==='GET') {
@@ -316,7 +319,9 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,aiE
     }
     const priceTable=marketplace==='wb'?'wb_price_snapshots':'price_snapshots';
     const prices=(await pool.query(`select snapshot_day::text,captured_at,payload from app_private.${priceTable} where project=$1 and snapshot_day between $2 and $3 order by snapshot_day`,[project,priceFrom,to])).rows;
-    const logistics=marketplace==='ozon'?(await pool.query('select accrual_day::text,updated_at,payload from app_private.ozon_logistics_days where project=$1 and accrual_day between $2 and $3 order by accrual_day',[project,from,to])).rows:[];
+    const logistics=marketplace==='ozon'?(await pool.query(`select accrual_day::text,updated_at,payload-'accruals' as payload from app_private.ozon_logistics_days
+     where project=$1 and accrual_day between $2 and $3 and payload->>'accountId'=(select value->>'clientId'
+      from ${project==='melori'?'settings':'droprise_settings'} where key='ozCfg') order by accrual_day`,[project,from,to])).rows:[];
     const logisticsDays=Object.fromEntries(logistics.map(row=>[row.accrual_day,{items:Object.fromEntries(Object.entries(row.payload.items||{}).map(([code,item])=>[code,{...logisticsPerSale(item),expenseCents:item.expenseCents,services:item.services,postings:Object.values(item.postings||{})}])),updatedAt:row.updated_at}]));
     return json({...stockHistoryView(snapshots,marketplace),priceDays:priceHistoryView(prices,marketplace),logisticsDays});
    }

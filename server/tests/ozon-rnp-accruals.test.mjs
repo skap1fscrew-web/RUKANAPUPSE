@@ -129,6 +129,15 @@ test('Окно начислений сверяет суммы по товару,
     assert.equal(verified.items['05532'].tax.salesCents,100000);
     assert.equal(verified.items['05532'].tax.realizationCents,105000);
     assert.equal(verified.items['05532'].tax.totalCents,6000);
+    await db.exec('create table app_private.ozon_buyout_days(project text,account_id text,operation_day date,entries jsonb,fetched_at timestamptz)');
+    const entry={posting:'own',sku:'22',offer:'05532_S',units:1,cents:40000};
+    await db.query("insert into app_private.ozon_buyout_days values ('droprise','738786','2026-12-04',$1,now())",
+      [JSON.stringify([entry])]);
+    const combined=(await loadOzonRnpAccruals(db,'droprise','2026-12-04','2026-12-04','2026-12-04')).days['2026-12-04'].items['05532'];
+    assert.equal(combined.amountCents,140000);
+    assert.equal(combined.buyoutUnits,1);
+    assert.deepEqual(combined.sales,verified.items['05532'].sales);
+    assert.equal(combined.tax.totalCents,8400);
   } finally {await db.close();}
 });
 

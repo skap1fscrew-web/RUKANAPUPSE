@@ -6,7 +6,7 @@ import {catalogueIndex,FINANCE_SOURCE,loadOzonAdvertisingByDay,postingProducts} 
 import {ozonIncomeTax,ozonIncomeTaxSettings,salesWithCoinvestment} from './ozon-rnp-tax.mjs';
 import {loadOzonTaxSettings} from './tax-settings.mjs';
 import {resolveOzonJournalCosts} from './ozon-journal-costs.mjs';
-import {loadOzonBuyoutDays} from './ozon-buyout-history.mjs';
+import {loadOzonBuyoutDays,separateBuyouts} from './ozon-buyout-history.mjs';
 import {journalCategory} from './ozon-journal-categories.mjs';
 import {lookupOzonProductDisplays,ozonProductDisplay} from './ozon-product-display.mjs';
 
@@ -19,7 +19,6 @@ const baseCode = value => String(value ?? '').split('_')[0];
 const dayRange = (from,to) => Array.from({length:Math.round((Date.parse(to)-Date.parse(from))/86400000)+1},
   (_,i) => new Date(Date.parse(from)+i*86400000).toISOString().slice(0,10));
 const isMoneyError = error => String(error.message).startsWith('LOGISTICS_');
-const saleKey = sale => JSON.stringify([sale.posting,sale.sku,Math.sign(sale.cents)]);
 
 export function liveJournalDay(snapshot, links, adverts, postings) {
   const {day,accruals} = snapshot;
@@ -123,13 +122,8 @@ function registerProduct(products,row) {
 }
 
 function addMarketplaceBuyouts(day,entries,links,productNames) {
-  const regularSales = new Set(day.sales.filter(sale=>sale.posting&&sale.sku).map(saleKey));
-  let overlap = false;
-  for (const entry of entries) {
-    if (regularSales.has(saleKey(entry))) {
-      overlap = true;
-      continue;
-    }
+  const {unique,overlap}=separateBuyouts(day.sales,entries);
+  for (const entry of unique) {
     const {posting,sku,cents,units,name,offer} = entry;
     const code = baseCode(offer) || links.get(sku);
     if (code && name && !productNames.has(code)) productNames.set(code,name);
@@ -345,7 +339,7 @@ export async function loadOzonFinanceJournal(pool,project,from,to,{today=history
   const accountId = config?.account_id;
   if (!accountId) return null;
   const isMoskvin = project===OZON_MOSKVIN.project&&accountId===OZON_MOSKVIN.accountId;
-  const [history,catalogue,adverts,pilot,taxRates,latest,buyoutDays] = await Promise.all([
+  const [history,catalogue,adverts,pilot,taxRates,latest,{days:buyoutDays,monthlyDays}] = await Promise.all([
     pool.query(`select accrual_day::text as day, updated_at, payload->'accruals' as accruals
       from app_private.ozon_logistics_days where project=$1 and accrual_day between $2::date and $3::date
        and payload->>'accountId'=$4 and payload->>'source'=$5 and jsonb_typeof(payload->'accruals')='array'
@@ -408,5 +402,6 @@ export async function loadOzonFinanceJournal(pool,project,from,to,{today=history
   const first=isMoskvin&&(!dates.first||OZON_MOSKVIN.from<dates.first)?OZON_MOSKVIN.from:dates.first;
   const report = summarizeOzonJournal([...dayMap.values()],from,to,dates.last??(pilot?OZON_MOSKVIN.to:null),today,taxRates,productNames,buyoutMissingDays);
   const products = await addProductDisplays(report.products,catalogueProducts,recordedOffers,{clientId:accountId,apiKey:config.api_key},fetcher);
+  report.coverage.monthlyBuyoutDays=monthlyDays;
   return {...report,products,first,accountId};
 }

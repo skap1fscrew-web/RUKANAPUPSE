@@ -1,6 +1,7 @@
 import {logisticsPerSale} from './logistics-history.mjs';
 import {ozonEconomics} from '../src/lib/ozonEconomics.js';
 import {collectPrices} from './price-history.mjs';
+import {recalculateFinance} from './finance-history.mjs';
 import {historyDay,isFrozenDay} from './history-policy.mjs';
 import {isDeepStrictEqual} from 'node:util';
 export const ROI_START='2026-12-01';
@@ -80,14 +81,15 @@ export async function loadForecastInputs(pool,project,from,to){
   pool.query(`select id,data from ${productTable}`),
   pool.query(`select key,value from ${table} where key in ('ozCfg','unitConst','ozSum','ozAd','ozRoiTariffFallback:2026-12-01') or key between $1 and $2 or key between $3 and $4`,['inventoryCost:'+from,'inventoryCost:'+to,'ozRoiDay:'+from,'ozRoiDay:'+to]),
   pool.query("select id,created_at,row_key,case when table_name=$1 then 'product' else 'setting' end as kind,old_value from app_private.audit where created_at >= $3::timestamptz and (table_name=$1 or (table_name=$2 and row_key in ('unitConst','ozCfg'))) order by created_at,id",[productTable,table,from+'T21:00:00Z']),
-  pool.query('select accrual_day::text as day,payload from app_private.ozon_logistics_days where project=$1 and accrual_day between $2 and $3',[project,shift(from,-14),shift(to,-1)]),
+  pool.query(`select accrual_day::text as day,payload-'accruals' as payload from app_private.ozon_logistics_days
+     where project=$1 and accrual_day between $2 and $3 and payload->>'accountId'=(select value->>'clientId' from ${table} where key='ozCfg')`,[project,shift(from,-14),shift(to,-1)]),
   pool.query('select key,payload from app_private.ozon_buyer_price_cache where project=$1 and key between $2 and $3',[project,'ozBuyerDay:'+from,'ozBuyerDay:'+to]),
   pool.query('select snapshot_day::text as day,account_id,captured_at,payload from app_private.price_snapshots where project=$1 and snapshot_day between $2 and $3',[project,from,to]),
  ]);
  return {products:products.rows,settings:Object.fromEntries(settings.rows.map(x=>[x.key,x.value])),audit:audit.rows,logistics:logistics.rows,buyers:Object.fromEntries(buyers.rows.map(x=>[x.key.slice(11),x.payload])),prices:Object.fromEntries(prices.rows.map(x=>[x.day,x]))};
 }
-export async function refreshForecasts(pool,project,{now=new Date(),fetcher=fetch}={}){
- const today=historyDay(now),from=[ROI_START,shift(today,-7)].sort().at(-1),table=project==='melori'?'settings':'droprise_settings';
+export async function refreshForecasts(pool,project,{now=new Date(),fetcher=fetch,affected=new Set()}={}){
+ const today=historyDay(now),from=[...affected,[ROI_START,shift(today,-7)].sort().at(-1)].sort()[0],table=project==='melori'?'settings':'droprise_settings';
  if(today<ROI_START)return;
  const data=await loadForecastInputs(pool,project,from,today);let fallback=data.settings['ozRoiTariffFallback:'+ROI_START];
  // Единственное согласованное исключение: стартовая дата 01.12, текущий тариф получен 02.12.
@@ -97,7 +99,7 @@ export async function refreshForecasts(pool,project,{now=new Date(),fetcher=fetc
   await pool.query(`insert into ${table}(key,value) values($1,$2::jsonb) on conflict do nothing`,['ozRoiTariffFallback:'+ROI_START,JSON.stringify(fallback)]);
  }catch{/* Недоступный тариф оставляет явный пропуск, повтор через следующий проход. */}}
  for(let day=from;day<=today;day=shift(day,1)){
-  const previous=data.settings['ozRoiDay:'+day];if(previous&&isFrozenDay(day,today))continue;
+  const previous=data.settings['ozRoiDay:'+day];if(isFrozenDay(day,today)&&!affected.has(day))continue;
   const value=JSON.parse(JSON.stringify(forecastDay({day,today,params:parametersAtDay(data.products,data.settings,data.audit,day),orders:data.settings.ozSum,advertising:data.settings.ozAd,cost:data.settings['inventoryCost:'+day],logistics:data.logistics,buyer:data.buyers[day],price:data.prices[day],fallback})));
   const {calculatedAt,...stablePrevious}=previous||{};
   if(isDeepStrictEqual(stablePrevious,value))continue;
@@ -106,6 +108,6 @@ export async function refreshForecasts(pool,project,{now=new Date(),fetcher=fetc
 }
 export function startRoiForecasts(pool,{enabled=true,logger=console}={}){
  if(!enabled)return()=>{};let running=false;
- const tick=async()=>{if(running)return;running=true;let client;try{client=await pool.connect();if(!(await client.query('select pg_try_advisory_lock(74380921) as locked')).rows[0].locked)return;try{for(const project of ['droprise','melori'])await refreshForecasts(pool,project);}finally{await client.query('select pg_advisory_unlock(74380921)');}}catch{logger.error('roi_forecast_failed');}finally{client?.release();running=false;}};
+ const tick=async()=>{if(running)return;running=true;let client;try{client=await pool.connect();if(!(await client.query('select pg_try_advisory_lock(74380921) as locked')).rows[0].locked)return;try{for(const project of ['droprise','melori'])await recalculateFinance(pool,project,'ozon',historyDay(),affected=>refreshForecasts(pool,project,{affected}));}finally{await client.query('select pg_advisory_unlock(74380921)');}}catch{logger.error('roi_forecast_failed');}finally{client?.release();running=false;}};
  void tick();const timer=setInterval(()=>void tick(),300000);timer.unref();return()=>clearInterval(timer);
 }

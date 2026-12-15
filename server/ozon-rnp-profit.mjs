@@ -29,6 +29,13 @@ export async function loadCostsBefore(pool,project,codes,day) {
   return new Map(rows.map(({code,day,item,uncertain}) => [code,unitCost(day,{items:{[code]:item},uncertain},code)]));
 }
 
+function costUnits(item,signedCosts) {
+  if(signedCosts)return item.costUnits;
+  const sold=item.sales?item.sales.units:0;
+  if(!Number.isSafeInteger(sold)||sold<0)return null;
+  return sold+(item.buyoutUnits??0);
+}
+
 function profitFor(item,report,cost,day,signedCosts) {
   if (signedCosts && item.incomplete) return {unavailable:'Часть операций по товару требует сверки'};
   const noConfirmedTax = item.tax == null;
@@ -37,8 +44,8 @@ function profitFor(item,report,cost,day,signedCosts) {
   if (noConfirmedTax && (hasTaxOperations || (!signedCosts && report.incomplete) || report.taxIncomplete)) {
     return {unavailable:'Нет подтверждённой суммы налога'};
   }
-  const units = signedCosts ? item.costUnits : (item.sales ? item.sales.units : 0);
-  if (!Number.isSafeInteger(units) || (!signedCosts && units < 0)) return {unavailable:'Нет подтверждённого количества продаж'};
+  const units = costUnits(item,signedCosts);
+  if (!Number.isSafeInteger(units)) return {unavailable:'Нет подтверждённого количества продаж'};
   if (units !== 0 && !cost) return {unavailable:'Нет себестоимости за эту или более раннюю дату'};
   const taxCents = item.tax?.totalCents ?? 0;
   const costCents = units ? Math.sign(units) * Math.round(cost.unit * Math.abs(units) * 100) : 0;
@@ -59,7 +66,7 @@ export async function addOzonRnpProfit(pool,project,from,to,result,{signedCosts=
   const days = Object.entries(result.days).filter(([,report]) => !report.unavailable && Object.keys(report.items).length);
   if (!days.length) return result;
   const sales = days.flatMap(([day,report]) => Object.entries(report.items)
-    .filter(([,item]) => item.tax && (signedCosts ? item.costUnits !== 0 && Number.isSafeInteger(item.costUnits) : item.sales?.units > 0)).map(([code]) => [day,code]));
+    .filter(([,item]) => item.tax && costUnits(item,signedCosts)).map(([code]) => [day,code]));
   const history = sales.length ? (await loadInventoryCostHistory(pool,project,from,to)).days : {};
   const datedCosts = Object.entries(history).sort(([a],[b]) => b.localeCompare(a));
   const availableCost = (day,code) => {

@@ -38,6 +38,21 @@ async function reportFor(db,{project,market,from,to,code},resource) {
   return {...report,stats:ozonOrderStats(raw,snapshots,{codes,ozData,includeCancelled})};
 }
 
+// Только статус и время для текущего проекта, без идентификаторов и сумм кабинета.
+async function reconciliation(db,{project,market,from,to}) {
+  if(!(await db.query("select to_regclass('app_private.finance_status') as available")).rows[0]?.available)return [];
+  const {rows}=await db.query(`select s.source,
+    max(d.checked_at) as updated, count(d.day) filter(where d.issue is null and d.checked_at is not null) as days,
+    count(d.day) filter(where d.issue is not null) as issues,
+    (select jsonb_object_agg(to_char(v.month,'YYYY-MM'),v.status) from app_private.finance_status v
+     where v.stream=s.id and v.month between date_trunc('month',$3::date) and $4::date) as months
+    from app_private.finance_sources s left join app_private.finance_days d
+    on d.stream=s.id and d.day between $3::date and $4::date
+    where s.project=$1 and s.market=$2 group by s.id,s.source order by s.source`,[project,market,from,to]);
+  return rows.map(({source,days,issues,updated,months})=>({source:source.split('-')[0],days:Number(days),
+    issues:Number(issues),updated,months:months??{}}));
+}
+
 export async function readMetrics(db,resource,query,scopes) {
   const report=await reportFor(db,query,resource);
   if (!report) throw new ApiError(404,'Нет отчёта для указанной выборки');
@@ -90,6 +105,7 @@ export async function readMetrics(db,resource,query,scopes) {
     partial:Object.values(coverage).some(n=>n<coverage.days) || !!report.partial ||
       !!metrics.all.partial || !!metrics.all.partialProfit || market==='ym'};
   if (withAds && market==='ym') result.adBasis='Только буст продаж';
+  if(withProfit)result.reconciliation=await reconciliation(db,query);
   if (resource==='rnp') return {...result,days};
   const totals=fields(metrics.all,ads);
   if (!adOnly) {

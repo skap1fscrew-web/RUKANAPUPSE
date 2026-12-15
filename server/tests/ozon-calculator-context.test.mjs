@@ -52,7 +52,7 @@ test('SQL читает только выбранный проект, после�
   const data=fixture();
   for(const [key,value] of [['ozCfg',{clientId:'moskvin',apiKey:'never-return-this'}],['ozSum',data.orders],['ozAd',data.advertising],['inventoryCost:2026-11-17',{version:2,items:{[code]:{average:1600}}}],['inventoryCost:2026-12-03',{version:2,direct:true,items:{[code]:{average:9999}}}],['inventoryCost:2026-12-02',{version:2,direct:true,uncertain:true,items:{other:{average:8888}}}]])await db.query('insert into droprise_settings values($1,$2)',[key,JSON.stringify(value)]);
   await db.query('insert into settings values($1,$2)',['inventoryCost:2026-12-02',JSON.stringify({version:2,direct:true,items:{[code]:{average:7777}}})]);
-  for(const row of data.logistics)await db.query('insert into app_private.ozon_logistics_days values($1,$2,$3)',['droprise',row.day,JSON.stringify({items:{[code]:row.item}})]);
+  for(const row of data.logistics)await db.query('insert into app_private.ozon_logistics_days values($1,$2,$3)',['droprise',row.day,JSON.stringify({accountId:'moskvin',items:{[code]:row.item}})]);
   for(const row of data.buyers)await db.query('insert into app_private.ozon_buyer_price_cache values($1,$2,$3)',['droprise',row.key,JSON.stringify(row.payload)]);
   const result=await loadCalculatorContext(db,'droprise',code,{now:new Date('2026-12-01T22:00:00Z')});
   assert.equal(result.cost.value,1600);assert.equal(result.cost.day,'2026-11-17');assert.equal(result.logistics.value,280);assert.ok(Math.abs(result.spp.value-14)<1e-10);

@@ -49,7 +49,8 @@ export async function loadCalculatorContext(pool,project,code,{now=new Date()}={
  const table=project==='melori'?'settings':'droprise_settings',today=historyDay(now),from=shift(today,-14),to=shift(today,-1);
  const [settings,logistics,buyers,cost,prices]=await Promise.all([
   pool.query(`select key,value from ${table} where key = any($1::text[])`,[['ozSum','ozAd','ozCfg']]),
-  pool.query("select accrual_day::text as day,payload->'items'->$4::text as item from app_private.ozon_logistics_days where project=$1 and accrual_day between $2 and $3",[project,from,to,code]),
+  pool.query(`select accrual_day::text as day,payload->'items'->$4::text as item from app_private.ozon_logistics_days
+    where project=$1 and accrual_day between $2 and $3 and payload->>'accountId'=(select value->>'clientId' from ${table} where key='ozCfg')`,[project,from,to,code]),
   pool.query('select key,payload from app_private.ozon_buyer_price_cache where project=$1 and key between $2 and $3',[project,'ozBuyerDay:'+from,'ozBuyerDay:'+to]),
   pool.query(`select key,value from ${table} where key >= 'inventoryCost:' and key <= $1 and value->>'version'='2' and (key < 'inventoryCost:2026-12-01' or value->>'direct'='true') and (value->'items'->$2::text->>'average') is not null order by key desc limit 1`,['inventoryCost:'+today,code]),
   pool.query(`select snapshot_day::text,captured_at,account_id,payload from app_private.price_snapshots where project=$1 and snapshot_day<=$2 and account_id=(select value->>'clientId' from ${table} where key='ozCfg') and exists (select 1 from jsonb_array_elements(payload->'items') offer where split_part(offer->>'offer_id','_',1)=$3 and offer->'price'->>'currency_code'='RUB') order by snapshot_day desc limit 1`,[project,today,code]),

@@ -1,4 +1,4 @@
-import {fetchOzonAccrualDay,fetchOzonFinanceSource,moneyCents} from './logistics-history.mjs';
+import {fetchOzonFinanceSource,moneyCents} from './logistics-history.mjs';
 import {loadOzonFinancePilot,ozonSellerTotalCents,OZON_MOSKVIN,validOzonFinanceRange} from './ozon-finance-summary.mjs';
 import {salesWithCoinvestment} from './ozon-rnp-tax.mjs';
 
@@ -142,7 +142,14 @@ async function backfill(pool,fetcher,logger) {
         if (!products.some(needsSales)) continue;
         try {
           const fixed = await enrichOzonOctoberSales({daily:[record],products},catalogue,
-            day=>fetchOzonAccrualDay(config,day,fetcher),fetchMissingProducts,{requireFinanceTotals:false});
+            async day=>{
+              const saved=(await connection.query(`select payload->'accruals' as rows
+                from app_private.ozon_logistics_days where project=$1 and accrual_day=$2
+                and payload->>'accountId'=$3 and payload->>'source'='/v1/finance/accrual/by-day'`,
+                [project,day,accountId])).rows[0];
+              if(!Array.isArray(saved?.rows))throw Error('WAITING_FOR_HISTORY');
+              return saved.rows;
+            },fetchMissingProducts,{requireFinanceTotals:false});
           for (const [index, product] of products.entries()) changes.set(product,fixed.products[index]);
         } catch (error) {
           failures[record.day] = /^[A-Z0-9_]+$/.test(error.message) ? error.message : 'ERROR';
@@ -164,12 +171,18 @@ async function backfill(pool,fetcher,logger) {
 
 export function startOzonOctoberSalesBackfill(pool,{enabled=true,fetcher=fetch,logger=console}={}) {
   if (!enabled) return () => {};
-  const timer = setTimeout(() => {
+  let running=false;
+  const tick=()=>{
+    if(running)return;
+    running=true;
     backfill(pool,fetcher,logger).catch(error => {
       const reason = /^[A-Z0-9_]+$/.test(error.message) ? error.message : 'ERROR';
       logger.error('ozon_october_sales_backfill_failed',reason);
-    });
-  },15000);
+    }).finally(()=>{running=false;});
+  };
+  const initial=setTimeout(tick,15000);
+  const timer=setInterval(tick,3600000);
+  initial.unref();
   timer.unref();
-  return () => clearTimeout(timer);
+  return () => {clearTimeout(initial);clearInterval(timer);};
 }

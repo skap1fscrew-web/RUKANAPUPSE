@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 import {liveJournalDay,loadOzonFinanceJournal,summarizeOzonJournal} from '../ozon-finance-journal.mjs';
-import {enrichBuyoutSellerPrices,fetchOzonBuyoutDay} from '../ozon-buyout-history.mjs';
+import {enrichBuyoutSellerPrices,fetchOzonBuyoutDay,syncBuyoutProject} from '../ozon-buyout-history.mjs';
 import {journalCategory} from '../ozon-journal-categories.mjs';
 
 const rub = amount => ({amount:String(amount),currency:'RUB'});
@@ -13,6 +13,21 @@ const purchase=(id,day,sku,quantity,price,commission,posting='111-222-1',sellerP
   unit_number:posting,
   posting:{products:[{sku,quantity,commission:{sale_amount:rub(price),sale_price:rub(price),seller_price:rub(sellerPrice),
     sale_commission:rub(commission),coinvestment:rub(0),bonus:rub(0)}}]},
+});
+
+test('Лимит Ozon останавливает запросы выкупов до Retry-After и не записывает пустые дни',async t=>{
+  const fetcher=t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:429,headers:{'retry-after':'718'}}));
+  const db={query:async sql=>{
+    if(sql.includes('ozCfg'))return {rows:[{value:{clientId:'738786',apiKey:'test'}}]};
+    if(sql.includes('max(month)'))return {rows:[{month:null}]};
+    if(sql.includes('app_private.finance_'))return {rows:[]};
+    if(sql.includes('with history'))return {rows:[{day:first},{day:second}]};
+    throw Error('unexpected query');
+  }};
+  const retry=new Map(),start=Date.now();
+  for(let i=0;i<2;i++)await syncBuyoutProject(db,'droprise',today,retry,new AbortController().signal,{error(){}});
+  assert.equal(fetcher.mock.callCount(),1);
+  assert.ok(retry.get('limit:738786')>=start+718000);
 });
 
 test('Догрузка цен выкупа за период сохраняет начисления и требует точного совпадения',()=>{

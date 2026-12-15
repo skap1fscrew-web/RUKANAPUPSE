@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
@@ -237,11 +238,13 @@ test('ЯМ · прибыль за вычетом возвратов, услуг,
 });
 
 test('ЯМ · очередь реализации проверяет владельца, опрашивает отчёт и выдерживает лимит',async()=>{
-  const data=new Map([['ymCfg',{apiKey:'test',businessId:1}]]);
-  const pool={query:async(sql,[k,v])=>{
-    if(sql.startsWith('insert'))data.set(k,JSON.parse(v));
-    return {rows:(Array.isArray(k)?k:[k]).filter(name=>data.has(name)).map(key=>({key,value:data.get(key)}))};
-  }};
+  const db=new PGlite();
+  try {
+  await db.exec('create schema app_private; create table droprise_settings(key text primary key,value jsonb,updated_at timestamptz)');
+  await db.exec(await readFile(new URL('../sql/014-finance.sql',import.meta.url),'utf8'));
+  await db.query('insert into droprise_settings(key,value) values($1,$2)',['ymCfg',JSON.stringify({apiKey:'test',businessId:1})]);
+  const pool={query:db.query.bind(db),connect:async()=>({query:db.query.bind(db),release(){}})};
+  const read=async key=>(await db.query('select value from droprise_settings where key=$1',[key])).rows[0].value;
   let generated=0,polled=0;
   const campaigns=YM_CAMPAIGNS.map(id=>({id,clientId:YM_CLIENT,business:{id:1},apiAvailability:'AVAILABLE'}));
   const fetcher=async(url,opt)=>{
@@ -257,9 +260,10 @@ test('ЯМ · очередь реализации проверяет владе�
   const at=t=>refreshRealization(pool,{fetcher,now:new Date(Date.parse('2026-12-14T08:00:00Z')+t*1000)});
   await at(0);await at(30);assert.equal(polled,0);
   await at(60);await at(120);assert.equal(generated,1);assert.equal(polled,1);
-  assert.equal(data.get('ymRealization:v1:2026-12:'+YM_CAMPAIGNS[0]).through,'2026-12-13');
+  assert.equal((await read('ymRealization:v1:2026-12:'+YM_CAMPAIGNS[0])).through,'2026-12-13');
   await at(130);assert.equal(generated,2);
   campaigns[1].clientId=999;
   await at(200);assert.equal(polled,1);
-  assert.equal(data.get('ymRealizationSync').error,'YM_OWNER_MISMATCH');
+  assert.equal((await read('ymRealizationSync')).error,'YM_OWNER_MISMATCH');
+  }finally{await db.close();}
 });
