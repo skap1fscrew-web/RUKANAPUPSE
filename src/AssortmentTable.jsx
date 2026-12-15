@@ -34,6 +34,7 @@ import { applyStage, mkLog, stageOf, STAGES, STAGE_ORDER, uid, withJobHistory } 
 import OperationsGantt from "./OperationsGantt";
 import OperationFields from "./OperationFields";
 import { isoYMD, normRecur, occurrenceDays, operationDraft, operationFromDraft, filterOperations, focusDeadlines, focusProductGroups, ganttDayAt, kanbanCount } from "./lib/taskBoard";
+import { collectTrashedTasks, purgeOperations, restoreTask, trashTask } from "./lib/taskTrash";
 import { stableJson } from "./lib/stableJson";
 import { usePurchaseBatches } from "./lib/usePurchaseBatches";
 import ProjectSwitch from "./ProjectSwitch";
@@ -1062,10 +1063,9 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     .sort((a, b) => batchArchive[b.id].localeCompare(batchArchive[a.id])), [purchaseBatches, batchArchive]);
   const [jobs, setJobs] = useState([]); // блок «Задачи» — задачи с датой [{id,title,date,done,labelId,productId}]
   const liveJobs = useMemo(() => jobs.filter((j) => j && !j.deletedAt), [jobs]); // без корзины
-  const trashJobs = useMemo(() => jobs.filter((j) => j && j.deletedAt).sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt))), [jobs]);
   const [trashOpen, setTrashOpen] = useState(false);
   const [trashSec, setTrashSec] = useState("jobs"); // раздел корзины при открытии
-  const [undoDel, setUndoDel] = useState(null); // {id,title,kind} — плашка «Вернуть»; kind: job | product | function
+  const [undoDel, setUndoDel] = useState(null); // {id,title,kind} — плашка «Вернуть»; kind: job | op | product | function
   const [jobEditor, setJobEditorState] = useState(null);
   function setJobEditor(job) {
     if (job?.id && job.id === pinnedTaskId && job.type !== "op") onMinimizePinnedTask?.();
@@ -1115,6 +1115,9 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const [kanbanCols, setKanbanCols] = useState(() => KANBAN_DEFAULT.slice()); // колонки Канбана — [{id, name, color}]
   const [opTypes, setOpTypes] = useState([]); // операционные задачи (регулярные строки Ганта) — [{id, name, recur}]
   const [opDone, setOpDone] = useState({}); // отметки выполнения операционных задач — {opId:{"YYYY-MM-DD":true}}
+  const liveOpTypes = useMemo(() => opTypes.filter(op => op && !op.deletedAt), [opTypes]);
+  const trashJobs = useMemo(() => collectTrashedTasks(jobs, opTypes), [jobs, opTypes]);
+  const purgedSettings = useRef(new WeakSet());
   const [opEditor, setOpEditor] = useState(null); // открытая настройка операционной задачи (из Ганта)
   const [purchActiveId, setPurchActiveId] = useState(null); // id открытой партии закупки (для экспорта)
   const [ganttModal, setGanttModal] = useState(null);
@@ -1601,7 +1604,8 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             const prev = syncedRef.current.settings[key];
             const nowEmpty = js === "[]" || js === "{}" || js === '""';
             const prevNonEmpty = prev && prev !== "[]" && prev !== "{}" && prev !== '""' && prev !== "null";
-            if (nowEmpty && prevNonEmpty) {
+            // Только конкретный результат окончательной очистки может обнулить список и отметки.
+            if (nowEmpty && prevNonEmpty && !purgedSettings.current.has(value)) {
               console.warn(`[Настройки] пропускаю обнуление «${key}» — в базе есть данные, а стейт пуст.`);
               continue;
             }
@@ -1726,7 +1730,8 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         const liveLists = listSettingsRef.current;
         if (key in liveLists) {
           const incoming = Array.isArray(value) ? value : [];
-          if (incoming.length === 0 && (liveLists[key] || []).length > 0) return;
+          const clearedTrash = key === "opTypes" && Array.isArray(value) && liveLists.opTypes.every(op => op?.deletedAt);
+          if (incoming.length === 0 && (liveLists[key] || []).length > 0 && !clearedTrash) return;
         }
         // Нормализуемые настройки сверяем и храним в syncedRef в НОРМАЛИЗОВАННОМ виде.
         // Иначе (норм. ≠ сырое) каждая вкладка пере-сохраняет только что полученное,
@@ -1851,12 +1856,34 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   });
   const removeJob = (id) => setJobs((js) => js.filter((j) => j.id !== id));
   // Корзина: задача не стирается, а помечается deletedAt (хранится 30 дней, видна всем)
-  const trashJob = (id) => {
-    const j = jobs.find((x) => x.id === id);
-    setJobs((js) => js.map((x) => x.id === id ? { ...x, deletedAt: new Date().toISOString(), deletedBy: (myProfile && myProfile.id) || userEmail || null } : x));
-    if (j) setUndoDel({ id, title: j.title || "Без названия" });
+  const trashJob = (id, isOperation = false) => {
+    const task = (isOperation ? liveOpTypes : liveJobs).find(x => x.id === id);
+    if (!task) return;
+    const deletedBy = myProfile?.id || userEmail || null;
+    const deletedAt = new Date().toISOString();
+    const update = isOperation ? setOpTypes : setJobs;
+    update(list => trashTask(list, id, deletedBy, deletedAt));
+    setUndoDel({ id, kind: isOperation ? "op" : "job", title: (isOperation ? task.name : task.title) || "Без названия" });
   };
-  const restoreJob = (id) => setJobs((js) => js.map((x) => { if (x.id !== id) return x; const { deletedAt, deletedBy, ...rest } = x; return rest; }));
+  const restoreJob = (id, isOperation = false) => {
+    const update = isOperation ? setOpTypes : setJobs;
+    update(list => restoreTask(list, id));
+    setUndoDel(undo => undo?.id === id && undo.kind === (isOperation ? "op" : "job") ? null : undo);
+  };
+  const purgeOpTypes = (ids) => {
+    const next = purgeOperations(opTypes, opDone, ids);
+    if (!next) return;
+    purgedSettings.current.add(next.opTypes);
+    purgedSettings.current.add(next.opDone);
+    setOpTypes(next.opTypes);
+    setOpDone(next.opDone);
+  };
+  const purgeJobs = (rows) => {
+    const jobIds = new Set(rows.filter(row => !row.isOperation).map(row => row.id));
+    if (jobIds.size) setJobs(list => list.filter(j => !j.deletedAt || !jobIds.has(j.id)));
+    purgeOpTypes(rows.filter(row => row.isOperation).map(row => row.id));
+    setUndoDel(undo => undo && rows.some(row => row.id === undo.id && (row.isOperation ? "op" : "job") === undo.kind) ? null : undo);
+  };
   useEffect(() => { if (!undoDel) return; const t = setTimeout(() => setUndoDel(null), 8000); return () => clearTimeout(t); }, [undoDel]);
   // автоочистка: старше 30 дней удаляем окончательно
   useEffect(() => {
@@ -1864,6 +1891,8 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     const lim = Date.now() - 30 * 86400000;
     const old = jobs.filter((j) => j && j.deletedAt && new Date(j.deletedAt).getTime() < lim).map((j) => j.id);
     if (old.length) setJobs((js) => js.filter((j) => !old.includes(j.id)));
+    const oldOps = opTypes.filter(op => op?.deletedAt && Date.parse(op.deletedAt) < lim);
+    if (oldOps.length) purgeOpTypes(oldOps.map(op => op.id));
     const oldP = allProducts.filter((p) => p && p.deletedAt && new Date(p.deletedAt).getTime() < lim).map((p) => p.id);
     if (oldP.length) setProducts((ps) => ps.filter((p) => !oldP.includes(p.id)));
     setDuties((d0) => { const keep = (d0.functions || []).filter((f) => !(f.deletedAt && new Date(f.deletedAt).getTime() < lim)); return keep.length === (d0.functions || []).length ? d0 : { ...d0, functions: keep }; });
@@ -1871,11 +1900,14 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const upsertOpType = (o) => setOpTypes((list) => {
     const i = list.findIndex((x) => x.id === o.id);
     if (i === -1) return [...list, o];
+    if (list[i].deletedAt) return list;
     const copy = list.slice();
     copy[i] = { ...list[i], ...o };
     return copy;
   });
-  const removeOpType = (id) => setOpTypes((list) => (list || []).filter((x) => x.id !== id));
+  // Смена типа черновика не считается удалением задачи.
+  const discardOperationDraft = (id) => setOpTypes(list =>
+    list.some(op => op.id === id && !op.deletedAt) ? list.filter(op => op.id !== id || op.deletedAt) : list);
   const toggleOpDone = (opId, ds) => setOpDone((m) => { const day = { ...((m || {})[opId] || {}) }; if (day[ds]) delete day[ds]; else day[ds] = true; return { ...(m || {}), [opId]: day }; });
   // Корзина товаров: не стираем, а помечаем deletedAt (хранится 30 дней, видна всем)
   const removeProduct = (id) => {
@@ -1909,11 +1941,11 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             onChange={setDuties}
             deletedBy={(myProfile && myProfile.id) || userEmail || null}
             onTrashed={(f) => setUndoDel({ id: f.id, title: f.name || "Функция", kind: "function" })}
-            opNames={(opTypes || []).map((o) => o.name)}
+            opNames={liveOpTypes.map((o) => o.name)}
             onAddOp={(name, recur) => {
               const t = (name || "").trim();
               if (!t) return "empty";
-              if ((opTypes || []).some((o) => o.name === t)) return "exists";
+              if (liveOpTypes.some((o) => o.name === t)) return "exists";
               setOpTypes((list) => [...(list || []), { id: uid(), name: t, recur: normRecur(recur) }]);
               return "added";
             }}
@@ -3261,7 +3293,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             onUpdateJob={upsertJob}
             products={products}
             batches={purchaseBatches}
-            opTypes={opTypes}
+            opTypes={liveOpTypes}
             opDone={opDone}
             onToggleDone={toggleOpDone}
             onEditOp={(op) => setJobEditor(operationDraft(op))}
@@ -3304,21 +3336,21 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           taskTags={taskTags}
           people={profiles}
           products={products}
-          opTypes={opTypes}
+          opTypes={liveOpTypes}
           batches={purchaseBatches}
-          onDuplicate={(src) => { const { _new, ...rest } = src; const copy = { ...rest, id: uid(), title: (src.title || "Задача") + " (копия)", createdAt: isoYMD(new Date()), stage: "wait", done: false, files: Array.isArray(src.files) ? src.files : [] }; if (copy.type === "op") return; upsertJob(copy); removeOpType(copy.id); setJobEditor({ ...copy }); }}
+          onDuplicate={(src) => { const { _new, ...rest } = src; const copy = { ...rest, id: uid(), title: (src.title || "Задача") + " (копия)", createdAt: isoYMD(new Date()), stage: "wait", done: false, files: Array.isArray(src.files) ? src.files : [] }; if (copy.type === "op") return; upsertJob(copy); setJobEditor({ ...copy }); }}
           onChange={(j) => {
             const { _new, ...rest } = j;
             if (!rest.title.trim()) return;
             if (rest.type === "op") {
               upsertOpType(operationFromDraft(rest));
-              removeJob(rest.id);
+              if (_new) removeJob(rest.id);
             } else {
               upsertJob(rest);
-              removeOpType(rest.id);
+              if (_new) discardOperationDraft(rest.id);
             }
           }}
-          onDelete={(id) => { if (jobs.some((x) => x.id === id)) trashJob(id); removeOpType(id); setJobEditor(null); }}
+          onDelete={(id) => { trashJob(id, jobEditor.type === "op"); setJobEditor(null); }}
           onOpenProduct={(pid) => { if (pid) { setJobEditor(null); setCardModal(pid); } }}
           onClose={() => setJobEditor(null)}
         />
@@ -3341,7 +3373,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         <OpTypeModal
           opType={opEditor}
           onSave={(o) => { upsertOpType(o); setOpEditor(null); }}
-          onDelete={(id) => { removeOpType(id); setOpEditor(null); }}
+          onDelete={(id) => { trashJob(id, true); setOpEditor(null); }}
           onClose={() => setOpEditor(null)}
         />
       )}
@@ -3363,8 +3395,9 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           setTaskLabels={setTaskLabels}
           taskTags={taskTags}
           setTaskTags={setTaskTags}
-          opTypes={opTypes}
+          opTypes={liveOpTypes}
           setOpTypes={setOpTypes}
+          onTrashOperation={id => trashJob(id, true)}
           subjects={subjects}
           setSubjects={setSubjects}
           prodCycle={prodCycle}
@@ -3497,7 +3530,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         <div className="fixed left-1/2 bottom-6 z-[96] flex -translate-x-1/2 items-center gap-3 rounded-xl bg-neutral-900 px-4 py-2.5 text-sm text-white shadow-xl">
           <Trash2 size={15} className="shrink-0 text-neutral-400" />
           <span className="max-w-[260px] truncate">«{undoDel.title}» — в корзине</span>
-          <button onClick={() => { (undoDel.kind === "product" ? restoreProduct : undoDel.kind === "function" ? restoreFunction : restoreJob)(undoDel.id); setUndoDel(null); }} className="shrink-0 font-bold text-amber-300 hover:underline">Вернуть</button>
+          <button onClick={() => { (undoDel.kind === "product" ? restoreProduct : undoDel.kind === "function" ? restoreFunction : restoreJob)(undoDel.id, undoDel.kind === "op"); setUndoDel(null); }} className="shrink-0 font-bold text-amber-300 hover:underline">Вернуть</button>
         </div>
       )}
       {trashOpen && <TrashPanel key={trashSec} jobs={trashJobs} people={profiles} products={allProducts}
@@ -3507,7 +3540,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         onRestoreBatch={(id) => setBatchArchived(id, false)}
         onRestoreProduct={restoreProduct} onPurgeProducts={purgeProducts}
         onRestoreFunction={restoreFunction} onPurgeFunctions={purgeFunctions} myId={myProfile ? myProfile.id : null}
-        userEmail={userEmail} onRestore={restoreJob} onPurge={(ids) => setJobs((js) => js.filter((j) => !ids.includes(j.id)))}
+        userEmail={userEmail} onRestore={restoreJob} onPurge={purgeJobs}
         onClose={() => setTrashOpen(false)} />}
 
       {/* Всплывающее подтверждение */}
@@ -8038,6 +8071,7 @@ function TrashPanel({ jobs, people = [], products = [], trashProducts = [], tras
   const [sec, setSec] = useState(startSection);
   const isBatchArchive = sec === "batches";
   const panelTitle = isBatchArchive ? "Архив партий" : "Корзина";
+  const panelRef = useRef(null);
   const [tab, setTab] = useState("all");
   const [confirm1, setConfirm1] = useState(null); // id | "all"
   useEffect(() => { setConfirm1(null); }, [sec]);
@@ -8045,14 +8079,24 @@ function TrashPanel({ jobs, people = [], products = [], trashProducts = [], tras
   const prodById = Object.fromEntries((products || []).map((p) => [p.id, p]));
   const areaById = Object.fromEntries((areas || []).map((a) => [a.id, a]));
   const isMine = (j) => j.deletedBy && (j.deletedBy === myId || j.deletedBy === userEmail);
-  const list = jobs.filter((j) => tab === "all" ? true : tab === "mine" ? isMine(j) : tab === "project" ? jobType(j) === "project" : jobType(j) !== "project");
+  const taskGroup = j => j.isOperation ? "op" : jobType(j) === "project" ? "project" : "other";
+  const list = tab === "all" ? jobs : jobs.filter(j => tab === "mine" ? isMine(j) : taskGroup(j) === tab);
   const daysLeft = (j) => Math.max(0, 30 - Math.floor((Date.now() - new Date(j.deletedAt).getTime()) / 86400000));
   const fmtDT = (iso) => { const d = new Date(iso); const t = new Date(); const hm = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }); if (d.toDateString() === t.toDateString()) return "сегодня " + hm; const y = new Date(t.getTime() - 86400000); if (d.toDateString() === y.toDateString()) return "вчера " + hm; return d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }); };
-  const tabs = [["all", "Все", jobs.length], ["mine", "Мои", jobs.filter(isMine).length], ["project", "Проектные", jobs.filter((j) => jobType(j) === "project").length], ["other", "Прочие", jobs.filter((j) => jobType(j) !== "project").length]];
+  const tabs = [
+    ["all", "Все", jobs.length], ["mine", "Мои", jobs.filter(isMine).length],
+    ...[["op", "Операционные"], ["project", "Проектные"], ["other", "Прочие"]]
+      .map(([key, label]) => [key, label, jobs.filter(j => taskGroup(j) === key).length]),
+  ];
   const byOf = (x) => personById[x.deletedBy] || (x.deletedBy ? Object.values(personById).find((p) => p.email === x.deletedBy) : null);
   const total = isBatchArchive ? archivedBatches.length : jobs.length + trashProducts.length + trashFunctions.length;
   const curItems = sec === "products" ? trashProducts : sec === "functions" ? trashFunctions : jobs;
-  const purgeIds = (ids) => { if (sec === "products") onPurgeProducts(ids); else if (sec === "functions") onPurgeFunctions(ids); else onPurge(ids); };
+  const purgeConfirmed = () => {
+    const items = confirm1 === "all" ? curItems : curItems.filter(item => (sec === "jobs" ? item.trashKey : item.id) === confirm1);
+    if (sec === "jobs") onPurge(items);
+    else (sec === "products" ? onPurgeProducts : onPurgeFunctions)(items.map(item => item.id));
+    setConfirm1(null);
+  };
   const noun = sec === "products" ? "товары" : sec === "functions" ? "функции" : "задачи";
   const metaLine = (x) => { const by = byOf(x); const dl = daysLeft(x); return (<>
     <span className="inline-flex items-center gap-1">{by ? <PersonAvatar p={by} size={16} /> : null}удалил{by ? " " + profileLabel(by) : ""} · {fmtDT(x.deletedAt)}</span>
@@ -8066,7 +8110,7 @@ function TrashPanel({ jobs, people = [], products = [], trashProducts = [], tras
   );
   return (
     <div className="fixed inset-0 z-[97] flex justify-end bg-black/30" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={panelTitle}
+      <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={panelTitle}
         className="flex h-full w-full max-w-[480px] flex-col bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
         <div className="flex items-center gap-2 border-b border-neutral-100 px-4 py-3">
@@ -8082,15 +8126,15 @@ function TrashPanel({ jobs, people = [], products = [], trashProducts = [], tras
           {[["products", "Товары", trashProducts.length], ["functions", "Функции", trashFunctions.length], ["jobs", "Задачи", jobs.length]].map(([k, n, c]) => <button key={k} onClick={() => setSec(k)} className={"rounded-full px-3 py-1 text-xs font-bold transition " + (sec === k ? "bg-neutral-900 text-white" : "bg-neutral-100 text-neutral-500 hover:bg-neutral-200")}>{n} {c}</button>)}
         </div>}
         {sec === "jobs" && (
-          <div className="flex gap-1.5 border-b border-neutral-100 px-4 py-2">
-            {tabs.map(([k, n, c]) => <button key={k} onClick={() => setTab(k)} className={"rounded-full px-2.5 py-1 text-xs font-semibold transition " + (tab === k ? "bg-neutral-200 text-neutral-800" : "bg-neutral-50 text-neutral-400 hover:bg-neutral-100")}>{n} {c}</button>)}
+          <div className="flex flex-wrap gap-1 border-b border-neutral-100 px-4 py-2">
+            {tabs.map(([k, n, c]) => <button key={k} aria-pressed={tab === k} onClick={() => { setTab(k); setConfirm1(null); }} className={"whitespace-nowrap rounded-full px-2 py-1 text-xs font-semibold transition " + (tab === k ? "bg-neutral-200 text-neutral-800" : "bg-neutral-50 text-neutral-500 hover:bg-neutral-100")}>{n} {c}</button>)}
           </div>
         )}
         {confirm1 && (
           <div className="m-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-neutral-700">
             <b>Удалить навсегда?</b> {confirm1 === "all" ? `Все ${noun} в корзине (${curItems.length}) будут стёрты без возможности вернуть.` : "Вернуть будет нельзя."}
             <div className="mt-2 flex gap-2">
-              <button onClick={() => { purgeIds(confirm1 === "all" ? curItems.map((x) => x.id) : [confirm1]); setConfirm1(null); }} className="rounded-lg bg-rose-600 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-700">Удалить навсегда</button>
+              <button onClick={purgeConfirmed} className="rounded-lg bg-rose-600 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-700">Удалить навсегда</button>
               <button onClick={() => setConfirm1(null)} className="rounded-lg border border-neutral-200 bg-white px-3 py-1 text-xs font-semibold text-neutral-600">Отмена</button>
             </div>
           </div>
@@ -8144,17 +8188,17 @@ function TrashPanel({ jobs, people = [], products = [], trashProducts = [], tras
           ); })}
           {sec === "jobs" && list.length === 0 && <div className="px-6 py-16 text-center text-sm text-neutral-400">{jobs.length ? "В этом разделе пусто" : "Корзина задач пуста"}</div>}
           {sec === "jobs" && list.map((j) => { const st = STAGES[stageOf(j)]; const prod = prodById[j.productId]; return (
-            <div key={j.id} className="flex items-start gap-2.5 border-b border-neutral-50 px-4 py-3">
+            <div key={j.trashKey} className="flex items-start gap-2.5 border-b border-neutral-50 px-4 py-3">
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-semibold text-neutral-500 line-through decoration-neutral-300">{(j.title || "Без названия")}</div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] text-neutral-400">
-                  <span className="rounded bg-neutral-100 px-1.5 font-semibold text-neutral-500">{(JOB_TYPES[jobType(j)] || {}).label || "Задача"}</span>
-                  <span className="rounded px-1.5 font-semibold" style={{ background: st.bg, color: st.color }}>{st.label}</span>
+                  <span className="rounded bg-neutral-100 px-1.5 font-semibold text-neutral-500">{j.isOperation ? "Операционная" : JOB_TYPES[jobType(j)].label}</span>
+                  {!j.isOperation && <span className="rounded px-1.5 font-semibold" style={{ background: st.bg, color: st.color }}>{st.label}</span>}
                   {prod && <span>{prod.code || prod.name}</span>}
                   {metaLine(j)}
                 </div>
               </div>
-              {actions(j.id, onRestore)}
+              {actions(j.trashKey, () => { panelRef.current?.focus({ preventScroll: true }); onRestore(j.id, j.isOperation); })}
             </div>
           ); })}
         </div>
@@ -11638,7 +11682,7 @@ function StrategyBoard({ strategy, onChange, onCreateTask, onOpenTask, template,
   );
 }
 
-function SettingsModal({ upsertSetting, project = "melori", serverReadOnly, tgLinks = {}, tgBot = "", saveTgBot, myProfileId = null, statuses, setStatuses, defaultTasks, setDefaultTasks, taskLabels, setTaskLabels, taskTags, setTaskTags, taskTriggers = [], setTaskTriggers, cycleTriggers = [], setCycleTriggers, opTypes, setOpTypes, subjects, setSubjects, prodCycle, setProdCycle, taskPeople = [], initialTab, navCfg, setNavCfg, mq, setMq, uiZoom, setUiZoom, wbApiKey, setWbApiKey, onFetchWb, wbAdKey, setWbAdKey, onFetchAd, adLoading, adMsg, ozCfg = {}, setOzCfg, onFetchOz, ozLoading = false, ozMsg = "", msCfg = {}, setMsCfg, onFetchMs, msLoading = false, msMsg = "", msData = null, onClose }) {
+function SettingsModal({ upsertSetting, project = "melori", serverReadOnly, tgLinks = {}, tgBot = "", saveTgBot, myProfileId = null, statuses, setStatuses, defaultTasks, setDefaultTasks, taskLabels, setTaskLabels, taskTags, setTaskTags, taskTriggers = [], setTaskTriggers, cycleTriggers = [], setCycleTriggers, opTypes, setOpTypes, onTrashOperation, subjects, setSubjects, prodCycle, setProdCycle, taskPeople = [], initialTab, navCfg, setNavCfg, mq, setMq, uiZoom, setUiZoom, wbApiKey, setWbApiKey, onFetchWb, wbAdKey, setWbAdKey, onFetchAd, adLoading, adMsg, ozCfg = {}, setOzCfg, onFetchOz, ozLoading = false, ozMsg = "", msCfg = {}, setMsCfg, onFetchMs, msLoading = false, msMsg = "", msData = null, onClose }) {
   const [tab, setTab] = useState(() => (initialTab === "wbapi" || initialTab === "oz" || initialTab === "tg" ? "integr" : initialTab || "statuses"));
   const [intg, setIntg] = useState(() => (initialTab === "oz" ? "oz" : initialTab === "tg" ? "tg" : "wb")); // раздел «Интеграции»: wb | oz | tg
   const [ymConnection, setYmConnection] = useState(null);
@@ -11745,7 +11789,6 @@ function SettingsModal({ upsertSetting, project = "melori", serverReadOnly, tgLi
   };
   const setOpTypeName = (id, name) => setOpTypes((list) => (list || []).map((x) => (x.id === id ? { ...x, name } : x)));
   const setOpTypeRecur = (id, recur) => setOpTypes((list) => (list || []).map((x) => (x.id === id ? { ...x, recur } : x)));
-  const removeOpType = (id) => setOpTypes((list) => (list || []).filter((x) => x.id !== id));
 
   // --- статусы ---
   const [sName, setSName] = useState("");
@@ -11942,7 +11985,7 @@ function SettingsModal({ upsertSetting, project = "melori", serverReadOnly, tgLi
                           />
                           <div className="truncate text-[11px] text-neutral-400">{describeRecur(o.recur)}</div>
                         </div>
-                        <button onClick={() => removeOpType(o.id)} className="shrink-0 rounded p-0.5 text-neutral-300 opacity-0 transition hover:bg-red-50 hover:text-red-500 group-hover:opacity-100" title="Удалить"><Trash2 size={14} /></button>
+                        <button onClick={() => onTrashOperation(o.id)} className="shrink-0 rounded p-0.5 text-neutral-300 opacity-0 transition hover:bg-red-50 hover:text-red-500 group-hover:opacity-100" title="Удалить"><Trash2 size={14} /></button>
                       </div>
                       {open && (
                         <div className="border-t border-neutral-100 bg-neutral-50/50 px-3 py-3">
