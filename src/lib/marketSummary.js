@@ -54,7 +54,6 @@ export function marketSummary(raw,codes=new Set()) {
   if (!raw) return null;
   const selected = code=>!codes.size || codes.has(code);
   const wb = raw.market==="wb";
-  const rows=[],costParts=[],taxParts=[],notices=new Set();
   const serviceDays=wb?0:Object.values(raw.days).filter(data=>data.services).length;
   const salesDays=wb?0:Object.values(raw.days).filter(data=>data.realization).length;
   const profitDays=new Set(),excluded=new Map();
@@ -67,6 +66,20 @@ export function marketSummary(raw,codes=new Set()) {
       }
     }
   }
+  // Набор исключённых артикулов ЯМ один и тот же для всего периода и отдельных дней.
+  const context={wb,codes,selected,excluded};
+  const report=summarize(raw.days,context,profitDays,serviceDays,salesDays);
+  const dailyMetrics={};
+  for (const [day,data] of Object.entries(raw.days)) {
+    const daily=summarize({[day]:data},context,new Set(profitDays.has(day)?[day]:[]),
+      Number(!!data.services),Number(!!data.realization),report.metrics.all.profitCents!=null);
+    dailyMetrics[day]={...daily.metrics.all,ads:daily.ads};
+  }
+  return {...report,dailyMetrics,stats:dailyStats(raw,selected)};
+}
+
+function summarize(days,{wb,codes,selected,excluded},profitDays,serviceDays,salesDays,periodHasProfit=false) {
+  const rows=[],costParts=[],taxParts=[],notices=new Set();
   let realization=0,units=0,cost=0,profit=0,penalties=0,spend=0,freight=0,deliveries=0;
   let covered=0,coveredRealization=0,missing=0,missingAds=false,missingLogistics=false,unresolved=0;
   function line(day,code,category,title,cents,source,scope="item",note) {
@@ -109,7 +122,7 @@ export function marketSummary(raw,codes=new Set()) {
       }
     }
   }
-  for (const [day,data] of Object.entries(raw.days)) {
+  for (const [day,data] of Object.entries(days)) {
     if (!data.items) missing++;
     if (!wb) {
       if (!data.logistics || data.logisticsIssues) missingLogistics=true;
@@ -192,18 +205,18 @@ export function marketSummary(raw,codes=new Set()) {
       internal(day,code,item,p,included,"WB");
     }
   }
-  const length=Object.keys(raw.days).length;
+  const length=Object.keys(days).length;
   if (!wb && serviceDays<length) notices.add(serviceDays?"Услуги ЯМ за "+serviceDays+" из "+length+" дн.":"Размещение показано по дате заказа. Отчёт об услугах ещё не загружен.");
   if (missing) notices.add((wb?"Отчёты WB":"Заказы ЯМ")+" за "+(length-missing)+" из "+length+" дн.");
   if (missingAds) notices.add("Расходы на рекламу подтверждены не за все дни.");
   if (missingLogistics) notices.add("Данные о доставке ЯМ неполные.");
-  const pending=rows.some(row=>row.scope==="pending") || (!codes.size && Object.values(raw.days).some(d=>d.accountMissing || d.account?.incomplete));
+  const pending=rows.some(row=>row.scope==="pending") || (!codes.size && Object.values(days).some(d=>d.accountMissing || d.account?.incomplete));
   const partialProfit=wb ? !!(pending || unresolved) : excluded.size>0;
   if (partialProfit) notices.add("ЧП, ROI и маржинальность только по проверенной части. Операции без привязки или расчёта — в «К сверке».");
   const available=wb && length>missing;
   const reportCoverage=available && missing ? (length-missing)+" из "+length+" дн." : null;
   const ymSales=!wb && salesDays>0;
-  const ymProfit=ymSales && covered>0;
+  const ymProfit=ymSales && (covered>0 || (periodHasProfit && profitDays.size>0));
   if (ymSales && salesDays<length) notices.add("Реализация ЯМ за "+salesDays+" из "+length+" дн.");
   if (!wb && !salesDays) notices.add("Ожидаем отчёты о реализации по трём магазинам ЯМ.");
   if (ymProfit) {
@@ -224,5 +237,5 @@ export function marketSummary(raw,codes=new Set()) {
     penaltyCents:available?penalties:null,
   };
   return {rows,costParts,taxParts,metrics:{all:metric},ads:{expenseCents,ratio:wb?ratio(expenseCents,realization):null},
-    stats:dailyStats(raw,selected),notices:[...notices],partial:!available||missing>0||missingAds||partialProfit};
+    notices:[...notices],partial:!available||missing>0||missingAds||partialProfit};
 }

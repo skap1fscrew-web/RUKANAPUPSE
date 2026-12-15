@@ -1,6 +1,7 @@
 // У разных товаров разные знаменатели. Считаем доли и среднюю по исходным суммам.
-function combinedMetrics(products) {
-  const values=products.map(row=>row.metrics).filter(Boolean);
+function combinedMetrics(products,day) {
+  const values=products.map(row=>day?row.dailyMetrics?.[day]:row.metrics).filter(Boolean);
+  if(day&&products.length&&!values.length)return {profitCents:0,realizationCents:0,penaltyCents:0};
   if(!values.length)return {profitCents:null,costCents:null,roi:null,margin:null};
   if(values.length===1)return values[0];
   const covered=values.filter(m=>m.profitCents!=null);
@@ -30,7 +31,8 @@ export function filterOzonJournal(report,codes) {
   if(!report||!codes.size)return report;
   const matches=row=>codes.has(row.code);
   const products=report.products.filter(matches);
-  return {...report,products,
+  const dailyMetrics=Object.fromEntries(Object.keys(report.dailyMetrics??{}).map(day=>[day,combinedMetrics(products,day)]));
+  return {...report,products,dailyMetrics,
     rows:report.rows.filter(row=>row.scope==="item"&&matches(row)),
     costParts:report.costParts.filter(matches),
     taxParts:(report.taxParts??[]).filter(matches),

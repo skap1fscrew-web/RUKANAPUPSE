@@ -250,6 +250,7 @@ function taxGroups(rows,sales,rates) {
 
 export function summarizeOzonJournal(days,from,to,latest,today,taxRates,productNames,buyoutMissingDays=[]) {
   const entries = [], productTotals = new Map(), profit = [], itemProfit = [], costParts = [], taxParts = [];
+  const dailyMetrics = {};
   let productsIncomplete = false, estimated = false, itemEstimated = false;
   for (const date of days) {
     const {day,rows,sales} = date;
@@ -263,6 +264,12 @@ export function summarizeOzonJournal(days,from,to,latest,today,taxRates,productN
       if (product&&row.scope==='item') product.accruals+=row.cents;
     }
     const groups = taxGroups(rows,sales,ozonIncomeTaxSettings(taxRates.get(day.slice(0,7))));
+    // Те же налоговые группы, что и в итогах. Отсутствие финансового отчёта не означает нулевой день.
+    const availableDay = date.financeAvailable!==false;
+    const completeDay = !buyoutMissingDays.includes(day);
+    const estimatedDay = provisional||sales.some(sale=>sale.approximate);
+    const dayMetrics = entries => economics(entries,completeDay,estimatedDay,true,true);
+    if (availableDay) dailyMetrics[day]=dayMetrics([...groups.values()]);
     for (const entry of groups.values()) {
       profit.push(entry);
       if (entry.hasTax&&covered(entry)) {
@@ -271,6 +278,10 @@ export function summarizeOzonJournal(days,from,to,latest,today,taxRates,productN
       }
       const product = registerProduct(productTotals,entry);
       if (product) {
+        if (availableDay) {
+          product.dailyMetrics??={};
+          product.dailyMetrics[day]=dayMetrics([entry]);
+        }
         product.profit.push(entry);
         itemProfit.push(entry);
       }
@@ -290,7 +301,7 @@ export function summarizeOzonJournal(days,from,to,latest,today,taxRates,productN
   const unallocated = entries.some(row=>row.scope==='pending');
   const products = [...productTotals.values()].map(({profit:groups,...row}) => ({...row,name:productNames.get(row.code)||row.code,
     metrics:economics(groups,complete,itemEstimated,days.length>0,hasFinanceDays)})).sort((a,b)=>a.code.localeCompare(b.code,'ru',{numeric:true}));
-  return {from,to,latest,missingDays,rows:entries.sort((a,b)=>b.day.localeCompare(a.day)),
+  return {from,to,latest,missingDays,dailyMetrics,rows:entries.sort((a,b)=>b.day.localeCompare(a.day)),
     costParts:costParts.sort((a,b)=>b.day.localeCompare(a.day)),taxParts,products,
     metrics:{all:economics(profit,complete,estimated,days.length>0,hasFinanceDays),
       items:economics(itemProfit,complete,itemEstimated||unallocated,days.length>0,hasFinanceDays)},

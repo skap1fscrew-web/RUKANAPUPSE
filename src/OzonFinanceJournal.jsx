@@ -1,6 +1,8 @@
+import {ozonOrderStats} from "./lib/ozonOrderStats";
+import {orderTile} from "./lib/summaryChart";
 import {marketSummary} from "./lib/marketSummary";
 import React, {useEffect,useId,useMemo,useRef,useState} from "react";
-import {X,ChevronRight,Wallet,TrendingUp,Percent,ShoppingBag,Megaphone,PieChart,Truck,TriangleAlert,Layers,Store,ListChecks} from "lucide-react";
+import {X,ChevronRight,Wallet,TrendingUp,Percent,ShoppingBag,ShoppingCart,Megaphone,PieChart,Truck,TriangleAlert,Layers,Store,ListChecks} from "lucide-react";
 import {advertisingMetrics,categoryOf} from "./lib/ozonJournalAds";
 import {journalWarnings} from "./lib/ozonJournalWarnings";
 import {historyDay} from "./lib/historyPolicy";
@@ -68,15 +70,17 @@ function recentPeriod() {
 }
 
 const dashboards = [
+  ["orders","Заказы до СПП"],
   ["profit","Чистая прибыль"],["realization","Реализация"],
   ["roi","ROI"],["margin","Маржинальность"],
   ["adSpend","Расходы на рекламу"],["adRatio","ДРР от реализации"],
   ["logistics","Средняя логистика"],["penalties","Штрафы"],
 ];
 
-const dashboardOptions=[...dashboards,["statistics","Статистика заказов"]];
+const dashboardOptions=[...dashboards,["statistics","График и заказанные товары"]];
 
 const tileStyles = {
+  orders:[ShoppingCart,"bg-[#EBF3FF] text-[#166BD3]"],
   profit: [Wallet,"bg-[#FEE8EE] text-[#AA354C]"],
   roi: [TrendingUp,"bg-[#FEEEF0] text-[#AA354C]"],
   margin: [Percent,"bg-[#FDEFF4] text-[#AA354C]"],
@@ -87,7 +91,7 @@ const tileStyles = {
   penalties: [TriangleAlert,"bg-[#FFF1E4] text-[#A65015]"],
 };
 
-function DashboardTile({id,label,stat}) {
+function DashboardTile({id,label,stat,onSelect}) {
   const {value,amount,quantity,caption,tip}=stat;
   const decimal=value.indexOf(",");
   const [Icon,base]=tileStyles[id];
@@ -101,7 +105,7 @@ function DashboardTile({id,label,stat}) {
     document.addEventListener("keydown",dismiss);
     return ()=>document.removeEventListener("keydown",dismiss);
   },[open]);
-  return <div className={`relative flex min-w-0 flex-col justify-center rounded-[10px] px-2 py-2 sm:px-3 sm:py-[9px] ${palette}`}
+  return <div className={`relative flex min-w-0 flex-col justify-center rounded-[10px] px-2 py-2 sm:px-3 sm:py-[9px] ${id==="orders"?"col-span-full":""} ${palette}`}
     onPointerEnter={event=>{if(event.pointerType==="mouse")setOpen(true);}}
     onPointerLeave={event=>{if(event.pointerType==="mouse")setOpen(false);}}>
     <dt>
@@ -109,7 +113,7 @@ function DashboardTile({id,label,stat}) {
         className="flex w-full items-center gap-1.5 text-left text-xs font-semibold tracking-[-0.02em] after:absolute after:inset-0 after:rounded-[10px] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-[#477AB1]"
         onFocus={event=>{if(event.currentTarget.matches(":focus-visible"))setOpen(true);}}
         onBlur={()=>setOpen(false)}
-        onClick={event=>{event.currentTarget.focus({preventScroll:true});setOpen(true);}}>
+        onClick={event=>{event.currentTarget.focus({preventScroll:true});setOpen(true);onSelect?.(id);}}>
         <Icon size={14} className="hidden shrink-0 sm:block" aria-hidden="true"/>
         <span className="mr-auto text-[#1E2024]">{label}</span>
       </button>
@@ -217,7 +221,7 @@ const rowForms={one:"строка",few:"строки",many:"строк"};
 const plural=new Intl.PluralRules("ru-RU");
 const rowCount=count=>count+" "+(rowForms[plural.select(count)]??"строк");
 
-function Efficiency({market,metric,scope,visible,ads,split}) {
+function Efficiency({market,metric,scope,visible,ads,split,orders,onSelect}) {
   if(!visible.length)return null;
   const stats={
     profit:{value:tileMoney(metric.profitCents,true),amount:metric.profitCents,
@@ -274,12 +278,14 @@ function Efficiency({market,metric,scope,visible,ads,split}) {
       if(market==="ym" && id!=="logistics") stat.tip=stat.reason;
     }
   }
-  const columns=visible.length===1?"grid-cols-1":split||visible.length<=2?"grid-cols-2":
-    visible.length%3===0?"grid-cols-2 md:grid-cols-3":"grid-cols-2 md:grid-cols-4";
+  if(orders)stats.orders=orders;
+  const count=visible.filter(([id])=>id!=="orders").length;
+  const columns=count<=1?"grid-cols-1":split||count<=2?"grid-cols-2":
+    count%3===0?"grid-cols-2 md:grid-cols-3":"grid-cols-2 md:grid-cols-4";
   return <section className="mb-3 min-w-0"
     aria-label={"Эффективность "+scope+" за период"}>
     <dl className={`grid auto-rows-fr gap-2 ${columns}`}>
-      {visible.map(([id,label])=><DashboardTile key={id} id={id} label={label} stat={stats[id]}/>)}
+      {visible.map(([id,label])=><DashboardTile key={id} id={id} label={id==="orders"&&market==="ym"?"Заказы до скидки":label} stat={stats[id]} onSelect={onSelect}/>)}
     </dl>
   </section>;
 }
@@ -508,6 +514,8 @@ function MarketJournal({ozData,project,accountId,products,userId,market,setMarke
   const [retry,setRetry]=useState(0);
   const [response,setResponse]=useState(null);
   const params=new URLSearchParams({project,...period,...(ozon?{}:{market})}).toString();
+  const [chartIds,setChartIds]=useState(["profit"]);
+  const [chartMoney,setChartMoney]=useState(true);
   const showStats=isVisible("statistics")&&scope==="all";
   const orderHistory=useOrderHistory(ozon&&accountId&&scope==="all"?params:null);
   const responseKey=`${accountId}:${params}:${retry}`;
@@ -527,6 +535,8 @@ function MarketJournal({ozData,project,accountId,products,userId,market,setMarke
   const codes=useMemo(()=>new Set(scope==="all"?selected:[]),[scope,selected]);
   const selectionKey=JSON.stringify([...codes]);
   const report=useMemo(()=>ozon?filterOzonJournal(rawReport,codes):marketSummary(rawReport,codes),[rawReport,codes,ozon]);
+  const stats=useMemo(()=>!report||scope!=="all"?null:report.stats??
+    ozonOrderStats(rawReport,orderHistory.days,{codes,ozData}),[report,scope,rawReport,orderHistory.days,codes,ozData]);
   const metric=report?.metrics.all;
   const ads=useMemo(()=>report?.ads??advertisingMetrics(report,metric?.realizationCents),[report,metric]);
   const byCode=useMemo(()=>{
@@ -598,7 +608,7 @@ function MarketJournal({ozData,project,accountId,products,userId,market,setMarke
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
         {ozon&&report&&<JournalWarnings key={`${scope}:${selectionKey}`} report={report} metric={metric} itemsOnly={codes.size>0}/>}
-        <DashboardMenu toolbar options={dashboardOptions} isVisible={isVisible} onToggle={toggleDashboard}
+        <DashboardMenu toolbar options={dashboardOptions.map(item=>item[0]==="orders"&&market==="ym"?["orders","Заказы до скидки"]:item)} isVisible={isVisible} onToggle={toggleDashboard}
           hint="Для сводки проекта в этом браузере"/>
       </div>
     </header>
@@ -609,14 +619,15 @@ function MarketJournal({ozData,project,accountId,products,userId,market,setMarke
     {report&&<div className="min-w-0 px-3 pb-4 pt-1 sm:px-4">
       <div className={showStats?"grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,1.04fr)_minmax(0,1fr)]":"min-w-0"}>
         <div className="min-w-0">
-          {(ozon||scope==="all")&&<Efficiency market={market} visible={dashboards.filter(([id])=>isVisible(id))} metric={metric} ads={ads} split={showStats}
+          {(ozon||scope==="all")&&<Efficiency market={market} visible={dashboards.filter(([id])=>isVisible(id)&&(id!=="orders"||stats))}
+            orders={stats&&orderTile(stats,orderHistory,market)} onSelect={showStats?id=>setChartIds([id]):null} metric={metric} ads={ads} split={showStats}
             scope={codes.size===1?`товара ${selected[0]}`:codes.size?"выбранных товаров":"кабинета"}/>}
           {!ozon&&<p className={subtle+" mb-2"}>{[owner,...report.notices].join(" ")}</p>}
           <Journal market={market} partial={report.partial} missingDays={report.missingDays?.length} key={`${responseKey}:${scope}:${selectionKey}`} rows={rows} cost={cost} tax={tax} scope={codes.size?"item":scope}
             byCode={byCode}/>
         </div>
-        {showStats&&<OzonOrderStats ozData={ozData} key={responseKey+":"+selectionKey} report={rawReport} history={orderHistory}
-          market={market} provided={report.stats} codes={codes} byCode={byCode}/>}
+        {showStats&&<OzonOrderStats key={responseKey+":"+selectionKey} report={report} history={orderHistory}
+          market={market} stats={stats} chartIds={chartIds} setChartIds={setChartIds} money={chartMoney} setMoney={setChartMoney} codes={codes} byCode={byCode}/>}
       </div>
     </div>}
   </div>;
