@@ -5,9 +5,46 @@ export function shiftRnpDay(day, offset) {
 export const groupNumber = (value, digits = 0) => value.toLocaleString('ru-RU', {maximumFractionDigits: digits});
 const known = Number.isFinite;
 
-export function totalStockValue(own, market) {
-  if (own == null || market == null || !known(Number(own)) || !known(Number(market))) return null;
-  return Number(own) + Number(market);
+// В карточках, созданных до импорта WB, номер может быть пустым.
+// Используем точное соответствие кода из каталога текущего проекта, без записи в карточку.
+export function wbStockLookup(products, catalogue) {
+  const ids = new Map(), owners = new Map();
+  function record(map, key, value) {
+    map.set(key, map.has(key) && map.get(key) !== value ? null : value);
+  }
+  for (const product of products || []) {
+    if (!product || product.deletedAt) continue;
+    const nm = String(product.wb ?? '').trim();
+    if (nm) record(owners, nm, String(product.code ?? '').trim());
+  }
+  for (const card of Array.isArray(catalogue) ? catalogue : []) {
+    const code = String(card?.code ?? '').trim();
+    const nm = String(card?.wb ?? '').trim();
+    if (!code || !/^\d+$/.test(nm)) continue;
+    record(owners, nm, code);
+    record(ids, code, nm);
+  }
+  return product => {
+    const manual = String(product.wb ?? '').trim();
+    if (manual) return manual;
+    const code = String(product.code ?? '').trim();
+    const nm = ids.get(code);
+    return nm && owners.get(nm) === code ? nm : '';
+  };
+}
+
+function stockNumber(value) {
+  if (typeof value === 'string' && value.trim()) value = Number(value);
+  return known(value) ? value : null;
+}
+
+// Для строки РНП и её сортировки. Запас в днях по-прежнему требует оба источника.
+export function stockDisplay(own, market) {
+  const warehouse = stockNumber(own);
+  const platform = stockNumber(market);
+  const partial = (warehouse == null) !== (platform == null);
+  const value = warehouse == null ? platform : platform == null ? warehouse : warehouse + platform;
+  return {value, partial, warehouse, platform};
 }
 
 export function sortRnpProducts(products, sort, valueFor) {

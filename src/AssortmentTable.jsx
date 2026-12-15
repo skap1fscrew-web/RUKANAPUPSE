@@ -10,7 +10,7 @@ import {RNP_AUTOMATIC_ROWS,RNP_COMMENT_ROW,RNP_FINANCE_ROWS,RNP_STOCK_METRICS,RN
 import {getActiveRnpRowSet,getRnpRowCatalog,getRnpTableGroups,getVisibleRnpRowIds,normalizeRnpRowSets} from './lib/rnpRowSets';
 import {RnpOzonAccrualCell,RnpOzonAccrualPopover,RnpOzonProfit,RnpOzonSalesPrice,RnpOzonTaxCell,rnpOzonAccrualItem,useRnpAccruals} from './RnpOzonAccruals';
 import TaxSettings from './TaxSettings';
-import {groupMetrics, makeRnpGroups, rnpAbcKey, shiftRnpDay, sortRnpProducts, totalStockValue, unchangedPriceDays, validCustomGroup} from './lib/rnpGroups';
+import {groupMetrics, makeRnpGroups, rnpAbcKey, shiftRnpDay, sortRnpProducts, stockDisplay, unchangedPriceDays, validCustomGroup, wbStockLookup} from './lib/rnpGroups';
 import {OWN_WAREHOUSES, scopedMsStock, cardStockSources} from './lib/projectStock';
 import {ProductStockDetails, ProductStockPreview} from './ProductStock';
 import {ProductSalesDynamicsDetails, ProductSalesDynamicsPreview, useProductSalesHistory} from './ProductSalesDynamics';
@@ -10317,9 +10317,11 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
       .catch(() => { if (!controller.signal.aborted) setRedemption({}); });
     return () => controller.abort();
   }, [redemptionScope]);
+  const wbCatalogue = marketplace === "wb" ? availability?.discovered : null;
+  const wbStockId = useMemo(() => wbStockLookup(products, wbCatalogue), [products, wbCatalogue]);
   const stockDay = (p, day, own = false) => {
     const snapshot = stockHistory.scope === stockScope ? (own ? stockHistory.ownDays?.[day] : stockHistory.days?.[day]) : null;
-    const key = !own && marketplace === "wb" ? String(p.wb || "") : String(p.code || "");
+    const key = !own && marketplace === "wb" ? wbStockId(p) : String(p.code || "");
     const confirmedValue = own ? snapshot?.ownItems?.[key]?.quantity : snapshot?.items?.[key];
     const historical = inventoryHistory.scope === inventoryScope ? inventoryHistory.days?.[day] : null;
     if(day >= "2026-12-01") {
@@ -10408,8 +10410,9 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
       if (!linked) continue;
       const own = historicalStock?.ownWarehouse?.items?.[code] ?? (historicalStock?.direct ? historicalStock.stock?.own?.[code] : null);
       const closed = Date.parse(`${groupDay}T20:59:00Z`);
+      const stockKey = marketplace === "wb" ? wbStockId(product) : code;
       const snapshotStock = marketplace === "ym" ? ymStock?.items?.[code]
-        : Date.parse(marketStock?.capturedAt) >= closed ? marketStock.items?.[key] : null;
+        : Date.parse(marketStock?.capturedAt) >= closed ? marketStock.items?.[stockKey] : null;
       const marketplaceStock = (historicalStock?.direct ? historicalStock.stock?.[marketplace]?.[code] : null) ?? snapshotStock;
       const age = marketplace === "ym" ? null : unchangedPriceDays(priceDays || {}, key, groupDay, groupPriceFrom);
       const orders = [], sums = [], spend = [];
@@ -10443,7 +10446,7 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
     if (sort === "roi") return roiItems?.[product.code]?.roi;
     const own = stockDay(product, groupDay, true);
     const market = marketplace === "ym" ? yandexStockDay(product, groupDay) : stockDay(product, groupDay);
-    return totalStockValue(own.value, market.value);
+    return stockDisplay(own.value, market.value).value;
   });
   const batchScope = JSON.stringify([groupScope, activeGroup?.id, sort, st, pur, saleFilter, abcFilter, q.trim().toLowerCase()]);
   const productLimit = productBatch?.scope === batchScope ? productBatch.limit : RNP_PRODUCT_BATCH_SIZE;
@@ -10784,13 +10787,11 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
                       if (t.kind === "totalStock") {
                         const own = stockDay(p, d.key, true);
                         const market = marketplace === "ym" ? yandexStockDay(p, d.key) : stockDay(p, d.key);
-                        const hasOwn = own.value != null && Number.isFinite(Number(own.value));
-                        const hasMarket = market.value != null && Number.isFinite(Number(market.value));
-                        const value = totalStockValue(own.value, market.value);
-                        const uncertain = value != null && (own.uncertain || market.uncertain);
-                        const ownText = hasOwn ? `${Number(own.value).toLocaleString("ru-RU")} шт.` : "нет данных";
-                        const marketText = hasMarket ? `${Number(market.value).toLocaleString("ru-RU")} шт.` : "нет данных";
-                        const title = `Наш склад: ${ownText}. Склады ${marketplaceLabel}: ${marketText}.${uncertain ? " Остаток предварительный." : ""}${uncertain && marketplace !== "ym" && market.source ? " " + market.source + "." : ""}`;
+                        const {value, partial, warehouse, platform} = stockDisplay(own.value, market.value);
+                        const uncertain = value != null && (partial || own.uncertain || market.uncertain);
+                        const describe = n => n == null ? "нет данных." : `${n.toLocaleString("ru-RU")} шт.`;
+                        const note = partial ? " Показана только известная часть остатка." : uncertain ? " Остаток предварительный." : "";
+                        const title = `Наш склад: ${describe(warehouse)} Склады ${marketplaceLabel}: ${describe(platform)}${note}${market.uncertain && marketplace !== "ym" && market.source ? " " + market.source + "." : ""}`;
                         return <td key={d.key} title={title} data-uncertain={uncertain || undefined} style={{padding:0,height:27,textAlign:"center",fontWeight:600,fontSize:12,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value == null ? "—" : value.toLocaleString("ru-RU")}</td>;
                       }
                       if(marketplace==="ym"&&RNP_AUTOMATIC_ROWS.includes(t.id)&&t.id!=="inventoryCost"){

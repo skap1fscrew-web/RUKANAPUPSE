@@ -1,13 +1,39 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makeRnpGroups, rnpAbcKey, sortRnpProducts, totalStockValue } from "../src/lib/rnpGroups.js";
+import { makeRnpGroups, rnpAbcKey, sortRnpProducts, stockDisplay, wbStockLookup } from "../src/lib/rnpGroups.js";
+
+test("Остаток ВБ находится по очищенному номеру или единственной карточке каталога", () => {
+  const products = [{code:"06202",wb:" 1416311748 "},{code:"06153",wb:""},{code:"06281"}];
+  const find = wbStockLookup(products, [{code:"06153",wb:"1176079711"},{code:"06281",wb:"2442165336"}]);
+  const items = {"1416311748":30,"1176079711":111};
+  assert.equal(stockDisplay(5,items[find(products[0])]).value,35);
+  assert.equal(items[find(products[1])],111);
+  assert.equal(stockDisplay(98,items[find(products[2])]).partial,true);
+  assert.equal(wbStockLookup(products, null)(products[1]),"");
+});
+
+test("Не подставляем неоднозначный номер ВБ или номер другого артикула", () => {
+  const find=wbStockLookup([{code:"5",wb:" 42"}],[
+    {code:"1",wb:"41"},{code:"1",wb:"51"},{code:"2",wb:"42"},
+    {code:"3",wb:"43"},{code:"4",wb:"43"}]);
+  for (const code of ["1","2","3","4"]) assert.equal(find({code}),"");
+  assert.equal(find({code:"1",wb:" 51"}),"51");
+});
 
 test("Общий остаток суммирует оба склада и отличает ноль от пропуска", () => {
-  assert.equal(totalStockValue(0, 0), 0);
-  assert.equal(totalStockValue("17", 5), 22);
-  assert.equal(totalStockValue(null, 15), null);
-  assert.equal(totalStockValue(12, undefined), null);
-  assert.equal(totalStockValue(NaN, 15), null);
+  assert.deepEqual(stockDisplay(0, 0), {value:0, partial:false, warehouse:0, platform:0});
+  assert.equal(stockDisplay("17", 5).value, 22);
+  assert.deepEqual(stockDisplay(5, 0), {value:5, partial:false, warehouse:5, platform:0});
+  assert.deepEqual(stockDisplay(5, undefined), {value:5, partial:true, warehouse:5, platform:null});
+  assert.deepEqual(stockDisplay(null, 15), {value:15, partial:true, warehouse:null, platform:15});
+  assert.deepEqual(stockDisplay(0, ""), {value:0, partial:true, warehouse:0, platform:null});
+  assert.deepEqual(stockDisplay(NaN, undefined), {value:null, partial:false, warehouse:null, platform:null});
+});
+
+test("Сортировка учитывает известную часть остатка", () => {
+  const rows = [[null,null],[0,0],[1,2],[5,null],[null,8]];
+  assert.deepEqual(sortRnpProducts(rows, "stock", pair=>stockDisplay(...pair).value),
+    [[null,8],[5,null],[1,2],[0,0],[null,null]]);
 });
 
 test("Сортировка по остатку сохраняет весь список, включая нули и товары без данных", () => {
