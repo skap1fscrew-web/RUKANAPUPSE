@@ -22,6 +22,27 @@ function journal(items) {
 const report=journal([a,b,c]);
 const codes=new Set([a.code,b.code]);
 
+test("На дате без отчёта выкупов фильтр по товару без операций не рисует нулевую прибыль",()=>{
+  const gap="2026-12-02";
+  const raw={...report,dailyMetrics:{[gap]:{}},coverage:{buyoutMissingDays:[gap]}};
+  const metric=filterOzonJournal(raw,codes).dailyMetrics[gap];
+  assert.equal(metric.profitCents,null);
+  assert.equal(metric.marketplaceBuyoutUnits,null);
+});
+
+test("Один артикул без себестоимости блокирует суммарную прибыль и проценты, но сохраняет выкупы",()=>{
+  const raw=journal([a,{...b,costCents:null,kind:"buyout"},c]);
+  const selected=filterOzonJournal(raw,codes);
+  for(const metric of [selected.metrics.all,selected.dailyMetrics[day]]){
+    assert.equal(metric.profitCents,null);
+    assert.equal(metric.roi,null);
+    assert.equal(metric.margin,null);
+    assert.equal(metric.marketplaceBuyoutUnits,b.units);
+    assert.equal(metric.marketplaceBuyoutCents,b.cents);
+  }
+  assert.ok(filterOzonJournal(raw,new Set([a.code])).metrics.all.profitCents>0);
+});
+
 test("Результат по двум товарам совпадает с отдельным серверным расчётом за период",()=>{
   const selected=filterOzonJournal({...report,rows:[...report.rows,
     {scope:"account",kind:"advertising",day,cents:-5000},

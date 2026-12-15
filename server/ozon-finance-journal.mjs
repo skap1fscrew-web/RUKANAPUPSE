@@ -163,19 +163,25 @@ function economics(rows,complete,approximate,hasDays,hasFinanceDays) {
   const missingCost = rows.filter(entry=>!Number.isSafeInteger(entry.costCents)).length;
   const missingTax = rows.filter(entry=>!Number.isSafeInteger(entry.taxCents)).length;
   const included = rows.filter(covered);
+  // Расходы всего кабинета нельзя делить на себестоимость нескольких известных продаж.
+  const partial = !complete || !hasFinanceDays || missingCost>0 || missingTax>0;
   const hasCalculation = included.length>0 || (hasDays&&!rows.length);
   const includedAccruals = total(included,'accrualsCents');
   const accrualsCents = hasCalculation ? includedAccruals : null;
   const excludedAccrualsCents = total(rows,'accrualsCents')-includedAccruals;
   const costCents = hasCalculation ? total(included,'costCents') : null;
   const taxCents = hasCalculation ? total(included,'taxCents') : null;
-  const profitCents = hasCalculation ? accrualsCents-costCents-taxCents : null;
+  const profitCents = hasCalculation&&!partial ? accrualsCents-costCents-taxCents : null;
   const missingBeforeSpp = included.some(entry=>entry.beforeSppCents===null);
   const beforeSppCents = hasCalculation&&!missingBeforeSpp ? total(included,'beforeSppCents') : null;
   return {profitCents,accrualsCents,excludedAccrualsCents,costCents,taxCents,missingCost,missingTax,
     ...activityTotals(rows,hasFinanceDays),
+    marketplaceBuyoutCents:complete&&hasFinanceDays&&!rows.some(row=>row.missingBuyoutPrice)
+      ? total(rows,'marketplaceBuyoutCents') : null,
+    marketplaceBuyoutUnits:complete&&hasFinanceDays&&!rows.some(row=>row.missingBuyoutQuantity)
+      ? total(rows,'buyoutNetUnits') : null,
     beforeSppCents,missingBeforeSpp,
-    approximate,partial:!complete||included.length!==rows.length,
+    approximate,partial,
     roi:profitCents!=null&&costCents>0 ? profitCents/costCents*100 : null,
     margin:profitCents!=null&&beforeSppCents>0 ? profitCents/beforeSppCents*100 : null};
 }
@@ -187,6 +193,7 @@ function taxGroups(rows,sales,rates) {
     if (!groups.has(key)) groups.set(key,{
       code,costCents:0,taxCents:0,beforeSppCents:0,accrualsCents:0,
       realizationCents:0,soldUnits:0,returnedUnits:0,buyoutNetUnits:0,logisticsCents:0,penaltyCents:0,
+      marketplaceBuyoutCents:0,
       lines:{realization:{},compensation:{}},hasTax:false,
     });
     return groups.get(key);
@@ -209,7 +216,10 @@ function taxGroups(rows,sales,rates) {
   for (const sale of sales) {
     const entry = group(sale.code,sale.code?'item':'pending');
     if (sale.kind==='buyout'||sale.kind==='buyoutReturn') {
-      if (Number.isSafeInteger(sale.beforeSppCents)) entry.realizationCents+=sale.beforeSppCents;
+      if (Number.isSafeInteger(sale.beforeSppCents)) {
+        entry.realizationCents+=sale.beforeSppCents;
+        entry.marketplaceBuyoutCents+=sale.beforeSppCents;
+      }
       else entry.missingBuyoutPrice=true;
       if (Number.isSafeInteger(sale.units)&&sale.units>0) entry.buyoutNetUnits+=Math.sign(sale.cents)*sale.units;
       else entry.missingBuyoutQuantity=true;

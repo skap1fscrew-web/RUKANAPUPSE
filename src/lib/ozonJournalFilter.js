@@ -4,21 +4,22 @@ function combinedMetrics(products,day) {
   if(day&&products.length&&!values.length)return {profitCents:0,realizationCents:0,penaltyCents:0};
   if(!values.length)return {profitCents:null,costCents:null,roi:null,margin:null};
   if(values.length===1)return values[0];
-  const covered=values.filter(m=>m.profitCents!=null);
-  const sum=(field,rows=values)=>rows.length&&rows.every(m=>Number.isSafeInteger(m[field]))
-    ?rows.reduce((total,m)=>total+m[field],0):null;
-  const profitCents=sum("profitCents",covered);
-  const costCents=sum("costCents",covered);
-  const missingBeforeSpp=covered.some(m=>m.missingBeforeSpp);
-  const beforeSppCents=missingBeforeSpp?null:sum("beforeSppCents",covered);
+  const sum=field=>values.every(m=>Number.isSafeInteger(m[field]))
+    ?values.reduce((total,m)=>total+m[field],0):null;
+  const partial=values.some(m=>m.partial);
+  const profitCents=partial?null:sum("profitCents");
+  const costCents=sum("costCents");
+  const missingBeforeSpp=values.some(m=>m.missingBeforeSpp);
+  const beforeSppCents=missingBeforeSpp?null:sum("beforeSppCents");
   const expense=sum("logisticsExpenseCents"),units=sum("logisticsNetUnits");
   return {
     profitCents,costCents,beforeSppCents,missingBeforeSpp,
-    taxCents:sum("taxCents",covered),accrualsCents:sum("accrualsCents",covered),
+    taxCents:sum("taxCents"),accrualsCents:sum("accrualsCents"),
     excludedAccrualsCents:sum("excludedAccrualsCents"),
     missingCost:sum("missingCost"),missingTax:sum("missingTax"),
     substitutedCount:sum("substitutedCount"),substitutedCents:sum("substitutedCents"),
-    partial:values.some(m=>m.partial),approximate:values.some(m=>m.approximate),
+    partial,approximate:values.some(m=>m.approximate),
+    marketplaceBuyoutCents:sum("marketplaceBuyoutCents"),marketplaceBuyoutUnits:sum("marketplaceBuyoutUnits"),
     realizationCents:sum("realizationCents"),realizationUnits:sum("realizationUnits"),
     penaltyCents:sum("penaltyCents"),
     averageLogisticsCents:units>0&&expense!=null?Math.round(expense/units):null,
@@ -31,7 +32,13 @@ export function filterOzonJournal(report,codes) {
   if(!report||!codes.size)return report;
   const matches=row=>codes.has(row.code);
   const products=report.products.filter(matches);
-  const dailyMetrics=Object.fromEntries(Object.keys(report.dailyMetrics??{}).map(day=>[day,combinedMetrics(products,day)]));
+  const missingBuyouts=new Set(report.coverage?.buyoutMissingDays);
+  const dailyMetrics=Object.fromEntries(Object.keys(report.dailyMetrics??{}).map(day=>{
+    const metric=combinedMetrics(products,day);
+    if(!missingBuyouts.has(day))return [day,metric];
+    return [day,{...metric,partial:true,profitCents:null,roi:null,margin:null,
+      marketplaceBuyoutCents:null,marketplaceBuyoutUnits:null}];
+  }));
   return {...report,products,dailyMetrics,
     rows:report.rows.filter(row=>row.scope==="item"&&matches(row)),
     costParts:report.costParts.filter(matches),

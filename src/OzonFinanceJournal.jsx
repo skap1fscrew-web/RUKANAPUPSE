@@ -12,6 +12,7 @@ import OzonProductFilter from "./OzonProductFilter";
 import {filterOzonJournal} from "./lib/ozonJournalFilter";
 import DashboardMenu from "./DashboardMenu";
 import {dashboardOrder} from "./lib/dashboardOrder";
+import {marketplaceBuyouts} from "./lib/marketplaceBuyouts";
 import OzonJournalPeriod,{shiftDay} from "./OzonJournalPeriod";
 
 const scopeNames = {account:"Кабинет",pending:"К сверке",item:"Товары"};
@@ -70,7 +71,7 @@ function recentPeriod() {
   return {from:shiftDay(to,-13),to};
 }
 
-const dashboards = [
+const commonDashboards = [
   ["orders","Заказы до СПП"],
   ["profit","Чистая прибыль"],["realization","Реализация"],
   ["roi","ROI"],["margin","Маржинальность"],
@@ -81,7 +82,9 @@ const journalOptions = [
   ["account",scopeNames.account],["pending",scopeNames.pending],
 ];
 
-const dashboardLabels=Object.fromEntries([...dashboards,...journalOptions]);
+const ozonDashboards=[commonDashboards[1],commonDashboards[0],commonDashboards[2],
+  ["marketplaceBuyouts","Выкупы маркетплейсом"],...commonDashboards.slice(3)];
+const dashboardLabels=Object.fromEntries([...ozonDashboards,...journalOptions]);
 const fixedOptions=[["statistics","График и заказанные товары"]];
 
 const tileStyles = {
@@ -255,7 +258,53 @@ function JournalTile({id,tile,filtered,expanded,panelId,onToggle}) {
   </div>;
 }
 
-function Efficiency({market,metric,scope,visible,ads,split,orders,onSelect}) {
+const buyoutMoney=new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2});
+const buyoutPrice=cents=>cents==null?"—":buyoutMoney.format(cents/100)+" ₽";
+
+function MarketplaceBuyoutTile({label,metric,parts,byCode}) {
+  const [open,setOpen]=useState(false);
+  const [all,setAll]=useState(false);
+  const id=useId();
+  const rows=useMemo(()=>marketplaceBuyouts(parts),[parts]);
+  const {marketplaceBuyoutCents:cents,marketplaceBuyoutUnits:units}=metric;
+  const incomplete=cents==null||units==null;
+  const caption=incomplete?"Недостаточно данных":"В составе реализации · до СПП";
+  const show=rows.length>0;
+  return <div className={`col-span-full min-w-0 rounded-[10px] ${incomplete?"bg-[#F4F5F7] text-[#626879]":"bg-[#F0EBFE] text-[#714BB1]"}`}>
+    <dt className="relative">
+      <button type="button" disabled={!show} aria-expanded={show?open:undefined} aria-controls={show?id:undefined}
+        onClick={()=>setOpen(!open)}
+        className="flex w-full flex-wrap items-center gap-x-2 gap-y-1.5 rounded-[10px] px-2 py-2 text-left sm:px-3 sm:py-[9px] focus-visible:ring-2 focus-visible:ring-[#477AB1]">
+        <span className="flex w-full items-center gap-1.5 text-xs font-semibold tracking-[-0.02em]">
+          <Store size={14} aria-hidden="true"/><span className="mr-auto text-[#1E2024]">{label}</span>
+          {show&&<ChevronDown size={15} aria-hidden="true" className={open?"rotate-180":""}/>}
+        </span>
+        <strong className="text-xl font-bold leading-[1.15] tracking-[-0.035em] tabular-nums">{buyoutPrice(cents)}</strong>
+        <span className="order-last w-full text-[11px] font-medium sm:order-none sm:w-auto">{caption}</span>
+        {units!=null&&<span className="ml-auto rounded-md bg-white px-1.5 py-0.5 text-[11px] font-semibold">{units.toLocaleString("ru-RU")} шт.</span>}
+      </button>
+    </dt>
+    <dd id={id} hidden={!open} className="mx-1.5 mb-1.5 rounded-lg bg-white px-2.5 text-xs text-[#1E2024]">
+      {incomplete&&<p className="pt-2 text-[#626879]">Только доступные операции</p>}
+      <table className="w-full text-left tabular-nums">
+        <thead className="text-[11px] text-[#626879]"><tr>
+          <th className="py-2 font-medium">Товар</th><th className="text-right font-medium">Шт.</th>
+          <th className="whitespace-nowrap pl-2 text-right font-medium">До СПП</th>
+        </tr></thead>
+        <tbody>{(all?rows:rows.slice(0,5)).map(row=><tr key={row.code} className="border-t border-[#E2E6EE]">
+          <td className="py-2 pr-2 [overflow-wrap:anywhere]"><span className="mr-2 text-[#626879]">{row.code}</span>
+            {displayName(byCode.get(row.code)?.name,row.code)}</td>
+          <td className="text-right">{row.units??"—"}</td>
+          <td className="whitespace-nowrap pl-2 text-right font-semibold">{buyoutPrice(row.cents)}</td>
+        </tr>)}</tbody>
+      </table>
+      {rows.length>5&&<button type="button" className="w-full border-t py-3 font-semibold text-[#714BB1]"
+        aria-expanded={all} onClick={()=>setAll(!all)}>{all?"Оставить первые 5":`Показать все (${rows.length})`}</button>}
+    </dd>
+  </div>;
+}
+
+function Efficiency({market,metric,scope,visible,ads,split,orders,onSelect,parts,byCode}) {
   if(!visible.length)return null;
   const stats={
     profit:{value:tileMoney(metric.profitCents,true),amount:metric.profitCents,
@@ -312,14 +361,18 @@ function Efficiency({market,metric,scope,visible,ads,split,orders,onSelect}) {
       if(market==="ym" && id!=="logistics") stat.tip=stat.reason;
     }
   }
+  if(market==="ozon")for(const id of ["profit","roi","margin"]){
+    if(stats[id].value==="—")stats[id].reason="Недостаточно данных";
+  }
   if(orders)stats.orders=orders;
-  const count=visible.length-1;
+  const count=visible.filter(([id],i)=>i>0&&id!=="marketplaceBuyouts").length;
   const columns=count<=1?"grid-cols-1":split||count<=2?"grid-cols-2":
     count%3===0?"grid-cols-2 md:grid-cols-3":"grid-cols-2 md:grid-cols-4";
   return <section className="mb-3 min-w-0"
     aria-label={"Эффективность "+scope+" за период"}>
-    <dl className={`grid auto-rows-fr gap-2 ${columns}`}>
-      {visible.map(([id,label])=>
+    <dl className={`grid gap-2 ${columns}`}>
+      {visible.map(([id,label])=>id==="marketplaceBuyouts"?
+        <MarketplaceBuyoutTile key={id} label={label} metric={metric} parts={parts} byCode={byCode}/>:
         <DashboardTile key={id} id={id} label={label} stat={stats[id]} onSelect={onSelect}/>)}
     </dl>
   </section>;
@@ -551,6 +604,7 @@ export default function OzonFinanceJournal(props) {
 
 function MarketJournal({ozData,project,accountId,products,userId,market,setMarket,period,setPeriod}) {
   const ozon=market==="ozon";
+  const dashboards=ozon?ozonDashboards:commonDashboards;
   const unavailable=ozon&&!accountId;
   const owner=market==="ym"?"ИП Москвин · FBY, FBS и Экспресс. Услуги до зачёта баллов. Общая реклама нескольких ИП исключена.":
     (project==="droprise"?"ИП Капитин":"ИП Чатова")+" · Комиссия уже учтена в перечислении WB. Налог предварительный.";
@@ -679,7 +733,7 @@ function MarketJournal({ozData,project,accountId,products,userId,market,setMarke
     {report&&<div className="min-w-0 px-3 pb-4 pt-1 sm:px-4">
       <div className={showStats?"grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,1.04fr)_minmax(0,1fr)]":"min-w-0"}>
         <div className="min-w-0">
-          <Efficiency key={"tiles:"+responseKey+":"+selectionKey} market={market}
+          <Efficiency key={"tiles:"+responseKey+":"+selectionKey} market={market} parts={report.costParts} byCode={byCode}
             visible={orderedTiles.slice(0,dashboards.length).filter(([id])=>isVisible(id)&&(id!=="orders"||stats))}
             orders={stats&&orderTile(stats,orderHistory,market)} onSelect={showStats?id=>setChartIds([id]):null} metric={metric} ads={ads} split={showStats}
             scope={codes.size===1?`товара ${selected[0]}`:codes.size?"выбранных товаров":"кабинета"}/>

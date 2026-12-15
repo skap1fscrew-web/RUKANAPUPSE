@@ -56,7 +56,10 @@ test("Ozon · прибыль по датам совпадает с итогом,
     const report=filterOzonJournal(raw,new Set(codes));
     const [a,b,c]=chartDays(report,stats,"ozon");
     assert.ok(a.profit>0);
-    assert.equal(a.profit+b.profit,report.metrics.all.profitCents);
+    assert.equal(report.metrics.all.profitCents,null);
+    const full=summarizeOzonJournal([date(from,["A","B","C"]),date(second,["B"])],from,second,to,to,
+      new Map([["2026-12",{regime:"ausn-income",rate:8,vatRate:0}]]),new Map());
+    assert.equal(a.profit+b.profit,filterOzonJournal(full,new Set(codes)).metrics.all.profitCents);
     assert.equal(a.realization+b.realization,report.metrics.all.realizationCents);
     assert.equal(a.adSpend,codes.length?400*codes.length:1300);
     assert.equal(a.adRatio,a.adSpend/a.realization*100);

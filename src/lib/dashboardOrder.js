@@ -1,7 +1,12 @@
 // В сохранённом порядке могут остаться устаревшие ключи. Новые плитки добавляем в конец.
 export function dashboardOrder(ids, saved) {
   const known = Array.isArray(saved) ? saved.filter(id => ids.includes(id)) : [];
-  return [...new Set([...known, ...ids])];
+  const order=[...new Set([...known, ...ids])];
+  if(ids.includes("marketplaceBuyouts")&&!known.includes("marketplaceBuyouts")&&order.includes("realization")){
+    order.splice(order.indexOf("marketplaceBuyouts"),1);
+    order.splice(order.indexOf("realization")+1,0,"marketplaceBuyouts");
+  }
+  return order;
 }
 
 export function moveDashboard(ids, from, to, groupStart = ids.length) {

@@ -144,7 +144,8 @@ test('Журнал сверяет сальдо с Ozon, сохраняет се�
     assert.equal(returnCost.costCents,-100000);
     assert.equal(returnCost.saleDay,first);
     assert.equal(returnCost.sourceDay,first);
-    assert.equal(returned.metrics.all.profitCents,-80000);
+    assert.equal(returned.metrics.all.profitCents,null);
+    assert.equal(returned.dailyMetrics[second].profitCents,null);
     assert.equal(returned.metrics.all.partial,true);
     assert.equal(returned.metrics.all.missingCost,1);
     assert.equal(returned.metrics.all.accrualsCents,-200000);
@@ -152,11 +153,11 @@ test('Журнал сверяет сальдо с Ozon, сохраняет се�
     assert.equal(returned.metrics.all.margin,null);
 
     const joint=await loadOzonFinanceJournal(db,'droprise',first,second,{today});
-    assert.equal(joint.metrics.all.profitCents,64000);
+    assert.equal(joint.metrics.all.profitCents,null);
     assert.equal(joint.metrics.all.costCents,100000);
-    assert.equal(joint.metrics.all.roi,64);
+    assert.equal(joint.metrics.all.roi,null);
     assert.equal(joint.metrics.all.beforeSppCents,325000);
-    assert.equal(joint.metrics.all.margin,64000/325000*100);
+    assert.equal(joint.metrics.all.margin,null);
     assert.equal(joint.products.find(row=>row.code==='05532').metrics.beforeSppCents,325000);
     assert.equal(joint.costParts.find(row=>row.sku==='33').included,false);
     assert.equal(joint.costParts.find(row=>row.sku==='33').costStatus,'no-cost-snapshot');
@@ -209,6 +210,8 @@ test('Журнал сверяет сальдо с Ozon, сохраняет се�
     assert.equal(bought.metrics.all.profitCents,198000);
     assert.equal(bought.metrics.all.realizationCents,1400000);
     assert.equal(bought.metrics.all.realizationUnits,4);
+    assert.equal(bought.metrics.all.marketplaceBuyoutCents,900000);
+    assert.equal(bought.metrics.all.marketplaceBuyoutUnits,2);
     assert.equal(bought.metrics.all.beforeSppCents,1550000);
     assert.equal(bought.metrics.all.margin,198000/1550000*100);
     const refunded=await loadOzonFinanceJournal(db,'droprise',second,second,{today});
@@ -217,6 +220,8 @@ test('Журнал сверяет сальдо с Ozon, сохраняет се�
     assert.equal(refunded.metrics.all.beforeSppCents,-775000);
     assert.equal(refunded.metrics.all.realizationCents,-630000);
     assert.equal(refunded.metrics.all.realizationUnits,-1);
+    assert.equal(refunded.metrics.all.marketplaceBuyoutCents,-450000);
+    assert.equal(refunded.metrics.all.marketplaceBuyoutUnits,-1);
 
     const [legacyBuyout]=await loadBuyout(first,buyoutResponse(4500,2));
     delete legacyBuyout.beforeSppCents;
@@ -226,11 +231,16 @@ test('Журнал сверяет сальдо с Ozon, сохраняет се�
     assert.equal(legacy.metrics.all.margin,null);
     assert.equal(legacy.metrics.all.missingBeforeSpp,true);
     assert.equal(legacy.metrics.all.realizationCents,null);
+    assert.equal(legacy.metrics.all.marketplaceBuyoutCents,null);
+    assert.equal(legacy.metrics.all.marketplaceBuyoutUnits,2);
 
     await buyoutDay(first,await loadBuyout(first,buyoutResponse(5000,2,'111-222-1')));
     const overlap=await loadOzonFinanceJournal(db,'droprise',first,first,{today});
     assert.equal(overlap.rows.reduce((sum,row)=>sum+row.cents,0),384000);
     assert.deepEqual(overlap.coverage.buyoutMissingDays,[first]);
+    assert.equal(overlap.metrics.all.marketplaceBuyoutCents,null);
+    assert.equal(overlap.metrics.all.marketplaceBuyoutUnits,null);
+    assert.equal(overlap.metrics.all.profitCents,null);
 
     await setting('ozCfg',{clientId:'738786',apiKey:'fixture'});
     await db.query("update app_private.stock_snapshots set payload=$1 where project='droprise'",[JSON.stringify({products:[

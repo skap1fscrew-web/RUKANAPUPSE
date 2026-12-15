@@ -65,6 +65,27 @@ export async function loadInventoryCostHistory(pool,project,from,to){
  return {days};
 }
 
+export async function costProducts(pool,project){
+ if(!Object.hasOwn(STORES,project))throw Error('PROJECT');
+ const table=settingsTable(project);
+ // Продажи остаются в истории Ozon и после удаления карточки из рабочего каталога.
+ // Из снимка берём только коды. Остатки и цены по-прежнему нужны на расчётную дату.
+ const {rows}=await pool.query(`select data, false as ozon_only from ${project==='melori'?'products':'droprise_products'}
+  union all
+  select distinct jsonb_build_object('code',split_part(product->>'offer_id','_',1)), true
+  from (
+   select payload->'products' as products from app_private.stock_snapshots
+   where project=$1 and marketplace='ozon'
+    and account_id=(select value->>'clientId' from ${table} where key='ozCfg')
+   order by snapshot_day desc limit 1
+  ) catalogue cross join lateral jsonb_array_elements(catalogue.products) product
+  where split_part(product->>'offer_id','_',1) ~ '^[0-9]+$'`,[project]);
+ const products=rows.filter(row=>!row.ozon_only&&row.data?.code&&!row.data.deletedAt).map(row=>row.data);
+ const known=new Set(products.map(product=>String(product.code)));
+ for(const {data,ozon_only} of rows)if(ozon_only&&!known.has(data.code))products.push(data);
+ return products;
+}
+
 export async function calculateCostDay(pool,project,day,{persist=true,onProgress=()=>{}}={}){
  const table=settingsTable(project),stores=STORES[project];if(!stores)throw Error('PROJECT');
  const direct=day>=DIRECT_STOCK_FROM;
@@ -80,7 +101,7 @@ export async function calculateCostDay(pool,project,day,{persist=true,onProgress
   if(!snapshots.wb||!snapshots.ozon||(project==='droprise'&&!(ymTime>=Date.parse(day+'T20:59:00Z')&&ymTime<Date.parse(day+'T21:00:00Z'))))throw Error('DIRECT_STOCK_SNAPSHOT_MISSING');
  }
  const {call,pages}=await moyskladReader(pool,fetch);
- const products=(await pool.query(`select data from ${project==='melori'?'products':'droprise_products'}`)).rows.map(x=>x.data).filter(x=>!x.deletedAt&&x.code);
+ const products=await costProducts(pool,project);
  const codes=new Set(products.map(x=>String(x.code))),byCode={},ids={},stock={},excludedExpectations={};
  const sourceStock=direct?directQuantities(products,snapshots,ym):null;
  const moment=day===moscowDay()?new Date(Date.now()+3*3600000).toISOString().slice(0,19).replace('T',' '):endOfDay(day);

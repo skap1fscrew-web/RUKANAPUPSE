@@ -1,6 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {valueLayers,calculateCostDay,captureOwnWarehouseDay,loadInventoryCostHistory,runInventoryClosingDay} from '../inventory-cost.mjs';
+import {valueLayers,calculateCostDay,captureOwnWarehouseDay,loadInventoryCostHistory,runInventoryClosingDay,costProducts} from '../inventory-cost.mjs';
+import {PGlite} from '@electric-sql/pglite';
+test('Для себестоимости берём также архивные коды из каталога Ozon нужного кабинета',async()=>{
+ const db=new PGlite();
+ try{
+  await db.exec(`create schema app_private;
+   create table app_private.stock_snapshots(project text,marketplace text,account_id text,snapshot_day date,payload jsonb);
+   create table droprise_products(data jsonb);
+   create table droprise_settings(key text,value jsonb);
+   insert into droprise_settings values ('ozCfg','{"clientId":"738786"}');
+   insert into droprise_products values ('{"code":"05532","wb":"42"}'),('{"code":"01111","deletedAt":1}');
+   insert into app_private.stock_snapshots values
+    ('droprise','ozon','other','2026-12-01','{"products":[{"offer_id":"00001"}]}'),
+    ('droprise','ozon','738786','2026-11-30','{"products":[{"offer_id":"05532"},{"offer_id":"04754_A"},{"offer_id":"04754_B"}]}');`);
+  assert.deepEqual((await costProducts(db,'droprise')).sort((a,b)=>a.code.localeCompare(b.code)),
+    [{code:'04754'},{code:'05532',wb:'42'}]);
+ }finally{await db.close();}
+});
 test('Остаток покрывается последней и предпоследней приёмкой',()=>{
  const x=valueLayers(70,[{quantity:50,price:1100},{quantity:50,price:1000}]);assert.equal(x.average,75000/70);assert.deepEqual(x.layers.map(x=>x.quantity),[50,20]);
 });
@@ -9,7 +26,7 @@ test('Нерублёвая партия не превращается в нул�
 test('Историческая дата применяется API внутри filter, текущий остаток не попадает в историю',async()=>{
  const original=globalThis.fetch;let saved;
  const pool={query:async(sql,params)=>{
-  if(sql.includes('union all'))return {rows:[{value:{token:'test'}}]};
+  if(sql.includes("key='msCfg'"))return {rows:[{value:{token:'test'}}]};
   if(sql.startsWith('select data'))return {rows:[{data:{code:'05588'}}]};
   if(sql.startsWith('insert')){saved=JSON.parse(params[1]);return {rows:[]};}
   throw Error('Unexpected query');
@@ -30,7 +47,7 @@ test('Историческая дата применяется API внутри 
 
 test('Ожидание 100 шт. не меняет себестоимость при переходе собственного остатка с 0 на 1',async()=>{
  const original=globalThis.fetch,href='https://api.moysklad.ru/api/remap/1.2/entity/product/waiting-regression';
- const pool={query:async sql=>sql.includes('union all')?{rows:[{value:{token:'test'}}]}:{rows:[{data:{code:'05532'}}]}};
+ const pool={query:async sql=>sql.includes("key='msCfg'")?{rows:[{value:{token:'test'}}]}:{rows:[{data:{code:'05532'}}]}};
  globalThis.fetch=async input=>{
   const url=new URL(input),filter=url.searchParams.get('filter')||'';
   if(url.pathname.endsWith('/report/stock/all')){
@@ -53,7 +70,7 @@ test('Ожидание 100 шт. не меняет себестоимость п
 
 test('Проведённое перемещение между выбранными складами не добавляет запас повторно; новая приёмка обновляет кэш',async()=>{
  const original=globalThis.fetch,href='https://api.moysklad.ru/api/remap/1.2/entity/product/move-regression';let day='2026-11-20',receiptCalls=0;
- const pool={query:async sql=>sql.includes('union all')?{rows:[{value:{token:'test'}}]}:{rows:[{data:{code:'MOVE'}}]}};
+ const pool={query:async sql=>sql.includes("key='msCfg'")?{rows:[{value:{token:'test'}}]}:{rows:[{data:{code:'MOVE'}}]}};
  globalThis.fetch=async input=>{
   const url=new URL(input),filter=url.searchParams.get('filter')||'';
   if(url.pathname.endsWith('/report/stock/all')){
@@ -77,7 +94,7 @@ test('Проведённое перемещение между выбранны�
 test('Большая приёмка загружается один раз за расчёт, позиции разных товаров не смешиваются',async()=>{
  const original=globalThis.fetch,base='https://api.moysklad.ru/api/remap/1.2/entity/product/';let positionCalls=0;
  const positions=['A','B'].map((code,i)=>({quantity:10,price:(i+1)*10000,assortment:{meta:{href:base+code}}}));
- const pool={query:async sql=>sql.includes('union all')?{rows:[{value:{token:'test'}}]}:{rows:['A','B'].map(code=>({data:{code}}))}};
+ const pool={query:async sql=>sql.includes("key='msCfg'")?{rows:[{value:{token:'test'}}]}:{rows:['A','B'].map(code=>({data:{code}}))}};
  globalThis.fetch=async input=>{
   const url=new URL(input),path=url.pathname,filter=url.searchParams.get('filter')||'';
   if(path.endsWith('/report/stock/all'))return Response.json({meta:{size:2},rows:['A','B'].map(code=>({code,stock:filter.includes('c77ced7f-5a34-11ed-0a80-09e60001cf68')?2:0,inTransit:0,meta:{href:base+code}}))});
@@ -91,7 +108,7 @@ test('Большая приёмка загружается один раз за 
 
 test('Отрицательный размер не стирает количество остальных размеров модели',async()=>{
  const original=globalThis.fetch,base='https://api.moysklad.ru/api/remap/1.2/entity/product/';
- const pool={query:async sql=>sql.includes('union all')?{rows:[{value:{token:'test'}}]}:{rows:[{data:{code:'SIZES'}}]}};
+ const pool={query:async sql=>sql.includes("key='msCfg'")?{rows:[{value:{token:'test'}}]}:{rows:[{data:{code:'SIZES'}}]}};
  globalThis.fetch=async input=>{
   const url=new URL(input),path=url.pathname,filter=url.searchParams.get('filter')||'';
   if(path.endsWith('/report/stock/all'))return Response.json({meta:{size:2},rows:[['positive',3],['negative',-1]].map(([size,n])=>({code:'SIZES_'+size,stock:filter.includes('bbe5af03-3f62-11ef-0a80-0c8d000a772e')?n:0,inTransit:0,meta:{href:base+size}}))});
@@ -104,7 +121,7 @@ test('Отрицательный размер не стирает количес
 test('Свой склад за 2 декабря виден в РНП при отсутствии себестоимости и снимка Ozon',async()=>{
  let row;
  const pool={async query(sql,params){
-  if(sql.includes('union all'))return {rows:[{value:{token:'test'}}]};
+  if(sql.includes("key='msCfg'"))return {rows:[{value:{token:'test'}}]};
   if(sql.startsWith('insert')){
    assert.match(sql,/insert into droprise_settings/);
    row={key:params[0],value:JSON.parse(params[1])};
