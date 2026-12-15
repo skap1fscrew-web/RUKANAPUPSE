@@ -49,13 +49,13 @@ async function authorize(db, token) {
 export function createAnalyticsApi(pool,logger) {
   let active=0;
   const usage=new Map();
-  return async (request,url,json) => {
+  return async (request,url,json,oauthGrant) => {
     const resource=url.pathname.slice('/api/ai/'.length);
     if (!Object.hasOwn(filters,resource)) return json({error:'Не найдено'},404);
     if (request.method!=='GET') return json({error:'Разрешено только чтение'},405,{Allow:'GET'});
     const denied=()=>json({error:'Нужен действующий ключ аналитики'},401,{'WWW-Authenticate':'Bearer'});
     const token=/^Bearer (ap_read_[A-Za-z0-9_-]{43})$/.exec(request.headers.get('authorization')??'')?.[1];
-    if (!token) return denied();
+    if (!token && !oauthGrant) return denied();
     if (active>=2) return json({error:'Повторите запрос позже'},429,{'Retry-After':'5'});
     active++;
     let db,grant,query,status=500;
@@ -63,7 +63,7 @@ export function createAnalyticsApi(pool,logger) {
       db=await pool.connect();
       await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
       await db.query("SET LOCAL statement_timeout = '10s'");
-      grant=await authorize(db,token);
+      grant=oauthGrant ? await oauthGrant(db) : await authorize(db,token);
       if (!grant) return denied();
       const now=Date.now();
       for (const [id,entry] of usage) if (entry.until<=now) usage.delete(id);

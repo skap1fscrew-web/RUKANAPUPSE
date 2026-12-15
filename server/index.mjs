@@ -9,6 +9,7 @@ import {resolve,extname} from 'node:path';
 import pg from 'pg';
 import nodemailer from 'nodemailer';
 import {createApp} from './app.mjs';
+import {isMcpPath} from './ai-mcp-http.mjs';
 import {startStockHistory} from './stock-history.mjs';
 import {startInventoryHistory} from './inventory-cost.mjs';
 import {startYandexStock} from './direct-stock.mjs';
@@ -33,13 +34,15 @@ process.env.SUPABASE_SERVICE_ROLE_KEY=process.env.INTERNAL_SERVICE_KEY;
 const loadFunction=async name=>{if(!functions.has(name))functions.set(name,import(`./functions/${name}.mjs`).then(m=>m.default));return functions.get(name);};
 const transport=process.env.SMTP_HOST?nodemailer.createTransport({host:process.env.SMTP_HOST,port:Number(process.env.SMTP_PORT||587),secure:process.env.SMTP_PORT==='465',requireTLS:process.env.SMTP_PORT!=='465',auth:{user:process.env.SMTP_USER,pass:process.env.SMTP_PASSWORD}}):null;
 const app=createApp({pool,origin,serviceKey:process.env.INTERNAL_SERVICE_KEY,readOnly:process.env.APP_READ_ONLY==='true',aiEnabled:process.env.AI_READ_API==='true',telegramEnabled,
+ mcpGrantId:process.env.AI_MCP_GRANT_ID,
  sendMail:transport?(mail=>transport.sendMail({...mail,from:process.env.SMTP_FROM})):null,loadFunction});
 const staticRoot=resolve(process.env.STATIC_ROOT||new URL('../dist',import.meta.url).pathname);
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon'};
 const server=createServer(async(req,res)=>{
  try {
   const url=new URL(req.url,origin);
-  if(!url.pathname.startsWith('/api/')&&!url.pathname.startsWith('/functions/')&&!url.pathname.startsWith('/rest/')&&url.pathname!=='/healthz') {
+  const mcp=isMcpPath(url.pathname);
+  if(!mcp&&!url.pathname.startsWith('/api/')&&!url.pathname.startsWith('/functions/')&&!url.pathname.startsWith('/rest/')&&url.pathname!=='/healthz') {
    if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405);res.end();return;}
    let file=resolve(staticRoot,'.'+decodeURIComponent(url.pathname));
    if(file!==staticRoot&&!file.startsWith(staticRoot+'/')){res.writeHead(404);res.end();return;}
@@ -47,7 +50,7 @@ const server=createServer(async(req,res)=>{
    const body=await readFile(file);res.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream','Cache-Control':file.endsWith('index.html')?'no-cache':'public,max-age=86400','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin'});res.end(req.method==='HEAD'?null:body);return;
   }
   let length=0;const chunks=[];
-  for await(const chunk of req){length+=chunk.length;if(length>16*1024*1024){res.writeHead(413);res.end();return;}chunks.push(chunk);}
+  for await(const chunk of req){length+=chunk.length;if(length>(mcp?65536:16*1024*1024)){res.writeHead(413);res.end();return;}chunks.push(chunk);}
   const headers=new Headers();for(const [k,v] of Object.entries(req.headers)){if(v)headers.set(k,Array.isArray(v)?v.join(','):v);}
   const response=await app(new Request(url,{method:req.method,headers,...(chunks.length?{body:Buffer.concat(chunks)}:{})}),{ip:req.socket.remoteAddress});
   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));
