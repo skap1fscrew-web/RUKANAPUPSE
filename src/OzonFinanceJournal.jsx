@@ -258,8 +258,8 @@ function JournalTile({id,tile,filtered,expanded,panelId,onToggle}) {
   </div>;
 }
 
-const buyoutMoney=new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2});
-const buyoutPrice=cents=>cents==null?"—":buyoutMoney.format(cents/100)+" ₽";
+const compactRubles=new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2});
+const compactMoney=cents=>cents==null?"—":compactRubles.format(cents/100)+" ₽";
 
 function MarketplaceBuyoutTile({label,metric,parts,byCode,index}) {
   const [open,setOpen]=useState(false);
@@ -280,7 +280,7 @@ function MarketplaceBuyoutTile({label,metric,parts,byCode,index}) {
           <Store size={14} className="hidden shrink-0 sm:block" aria-hidden="true"/><span className="mr-auto text-[#1E2024] [overflow-wrap:anywhere]">{label}</span>
           {show&&<ChevronDown size={15} aria-hidden="true" className={`shrink-0 ${open?"rotate-180":""}`}/>}
         </span>
-        <strong className="min-w-0 break-words text-base font-bold leading-[1.15] tracking-[-0.035em] tabular-nums sm:text-xl">{buyoutPrice(cents)}</strong>
+        <strong className="min-w-0 break-words text-base font-bold leading-[1.15] tracking-[-0.035em] tabular-nums sm:text-xl">{compactMoney(cents)}</strong>
         <span className="order-last text-[11px] font-medium sm:order-none">{caption}</span>
         {units!=null&&<span className="ml-auto rounded-md bg-white px-1.5 py-0.5 text-[11px] font-semibold">{units.toLocaleString("ru-RU")} шт.</span>}
       </button>
@@ -297,7 +297,7 @@ function MarketplaceBuyoutTile({label,metric,parts,byCode,index}) {
           <td className="py-2 pr-2 [overflow-wrap:anywhere]"><span className="mr-2 text-[#626879]">{row.code}</span>
             {displayName(byCode.get(row.code)?.name,row.code)}</td>
           <td className="text-right">{row.units??"—"}</td>
-          <td className="whitespace-nowrap pl-2 text-right font-semibold">{buyoutPrice(row.cents)}</td>
+          <td className="whitespace-nowrap pl-2 text-right font-semibold">{compactMoney(row.cents)}</td>
         </tr>)}</tbody>
       </table>
       {rows.length>5&&<button type="button" className="w-full border-t py-3 font-semibold text-[#714BB1]"
@@ -363,8 +363,19 @@ function Efficiency({market,metric,scope,visible,ads,orders,onSelect,parts,byCod
       if(market==="ym" && id!=="logistics") stat.tip=stat.reason;
     }
   }
-  if(market==="ozon")for(const id of ["profit","roi","margin"]){
-    if(stats[id].value==="—")stats[id].reason="Недостаточно данных";
+  if(market==="ozon"){
+    for(const id of ["profit","roi","margin"]){
+      if(stats[id].value==="—")stats[id].reason="Недостаточно данных";
+    }
+    const base=metric.realizationBeforeSppCents;
+    if(ads.ratio!=null){
+      stats.adRatio.caption=`${compactMoney(ads.expenseCents)} / ${compactMoney(base)} × 100 % = ${stats.adRatio.value}`;
+      stats.adRatio.tip="Расходы на рекламу делим на сумму продаж и выкупов маркетплейсом до СПП за вычетом возвратов.";
+    }else{
+      stats.adRatio.tip=ads.expenseCents==null?"Нет полных данных о расходах на рекламу за период.":
+        base==null?"Нет полной суммы реализации до СПП за период.":
+        "После вычета возвратов реализация до СПП равна нулю или отрицательна.";
+    }
   }
   if(orders)stats.orders=orders;
   return <section className="mb-3 min-w-0"
@@ -614,7 +625,8 @@ function MarketJournal({ozData,project,accountId,products,userId,market,setMarke
     const saved=readDashboardList(orderKey);
     return [dashboards,journalOptions].flatMap(group=>dashboardOrder(group.map(([id])=>id),saved));
   });
-  const orderedTiles=order.map(id=>[id,id==="orders"&&market==="ym"?"Заказы до скидки":dashboardLabels[id]]);
+  const orderedTiles=order.map(id=>[id,id==="orders"&&market==="ym"?"Заказы до скидки":
+    id==="adRatio"&&ozon?"ДРР от реализации до СПП":dashboardLabels[id]]);
   function reorderDashboards(next,commit) {
     setOrder(next);
     if(commit&&orderKey) {
