@@ -10,6 +10,7 @@ import OzonOrderStats,{useOrderHistory} from "./OzonOrderStats";
 import OzonProductFilter from "./OzonProductFilter";
 import {filterOzonJournal} from "./lib/ozonJournalFilter";
 import DashboardMenu from "./DashboardMenu";
+import {dashboardOrder} from "./lib/dashboardOrder";
 import OzonJournalPeriod,{shiftDay} from "./OzonJournalPeriod";
 
 const scopes = [["all","Все",Layers],["account","Кабинет",Store],["pending","К сверке",ListChecks]];
@@ -77,7 +78,9 @@ const dashboards = [
   ["logistics","Средняя логистика"],["penalties","Штрафы"],
 ];
 
-const dashboardOptions=[...dashboards,["statistics","График и заказанные товары"]];
+const dashboardLabels=Object.fromEntries(dashboards);
+const dashboardIds=Object.keys(dashboardLabels);
+const fixedOptions=[["statistics","График и заказанные товары"]];
 
 const tileStyles = {
   orders:[ShoppingCart,"bg-[#EBF3FF] text-[#166BD3]"],
@@ -105,7 +108,7 @@ function DashboardTile({id,label,stat,onSelect}) {
     document.addEventListener("keydown",dismiss);
     return ()=>document.removeEventListener("keydown",dismiss);
   },[open]);
-  return <div className={`relative flex min-w-0 flex-col justify-center rounded-[10px] px-2 py-2 sm:px-3 sm:py-[9px] ${id==="orders"?"col-span-full":""} ${palette}`}
+  return <div className={`relative flex min-w-0 flex-col justify-center rounded-[10px] px-2 py-2 sm:px-3 sm:py-[9px] first:col-span-full ${palette}`}
     onPointerEnter={event=>{if(event.pointerType==="mouse")setOpen(true);}}
     onPointerLeave={event=>{if(event.pointerType==="mouse")setOpen(false);}}>
     <dt>
@@ -133,7 +136,7 @@ function DashboardTile({id,label,stat,onSelect}) {
   </div>;
 }
 
-function readHidden(key) {
+function readDashboardList(key) {
   try {
     const saved=key && JSON.parse(localStorage.getItem(key));
     return Array.isArray(saved)?saved:[];
@@ -279,13 +282,13 @@ function Efficiency({market,metric,scope,visible,ads,split,orders,onSelect}) {
     }
   }
   if(orders)stats.orders=orders;
-  const count=visible.filter(([id])=>id!=="orders").length;
+  const count=visible.length-1;
   const columns=count<=1?"grid-cols-1":split||count<=2?"grid-cols-2":
     count%3===0?"grid-cols-2 md:grid-cols-3":"grid-cols-2 md:grid-cols-4";
   return <section className="mb-3 min-w-0"
     aria-label={"Эффективность "+scope+" за период"}>
     <dl className={`grid auto-rows-fr gap-2 ${columns}`}>
-      {visible.map(([id,label])=><DashboardTile key={id} id={id} label={id==="orders"&&market==="ym"?"Заказы до скидки":label} stat={stats[id]} onSelect={onSelect}/>)}
+      {visible.map(([id,label])=><DashboardTile key={id} id={id} label={label} stat={stats[id]} onSelect={onSelect}/>)}
     </dl>
   </section>;
 }
@@ -499,7 +502,17 @@ function MarketJournal({ozData,project,accountId,products,userId,market,setMarke
   const owner=market==="ym"?"ИП Москвин · FBY, FBS и Экспресс. Услуги до зачёта баллов. Общая реклама нескольких ИП исключена.":
     (project==="droprise"?"ИП Капитин":"ИП Чатова")+" · Комиссия уже учтена в перечислении WB. Налог предварительный.";
   const storageKey=userId==null?null:`${project}:${ozon?accountId:market}:${userId}:${market}Dashboards.v1`;
-  const [hidden,setHidden]=useState(()=>readHidden(storageKey));
+  const orderKey=storageKey&&storageKey+":order";
+  const [hidden,setHidden]=useState(()=>readDashboardList(storageKey));
+  const [order,setOrder]=useState(()=>dashboardOrder(dashboardIds,readDashboardList(orderKey)));
+  const orderedTiles=order.map(id=>[id,id==="orders"&&market==="ym"?"Заказы до скидки":dashboardLabels[id]]);
+  function reorderDashboards(next,commit) {
+    setOrder(next);
+    if(commit&&orderKey) {
+      try { localStorage.setItem(orderKey,JSON.stringify(next)); }
+      catch { /* Порядок доступен до закрытия сводки. */ }
+    }
+  }
   const isVisible=id=>!hidden.includes(id);
   function toggleDashboard(id) {
     const next=isVisible(id)?[...hidden,id]:hidden.filter(value=>value!==id);
@@ -608,8 +621,8 @@ function MarketJournal({ozData,project,accountId,products,userId,market,setMarke
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
         {ozon&&report&&<JournalWarnings key={`${scope}:${selectionKey}`} report={report} metric={metric} itemsOnly={codes.size>0}/>}
-        <DashboardMenu toolbar options={dashboardOptions.map(item=>item[0]==="orders"&&market==="ym"?["orders","Заказы до скидки"]:item)} isVisible={isVisible} onToggle={toggleDashboard}
-          hint="Для сводки проекта в этом браузере"/>
+        <DashboardMenu toolbar options={orderedTiles} fixedOptions={fixedOptions} onReorder={reorderDashboards}
+          isVisible={isVisible} onToggle={toggleDashboard} hint="Перетащите строки, чтобы изменить порядок"/>
       </div>
     </header>
     {!current&&<p role="status" className="p-4 text-[#626879]">Загружаем начисления…</p>}
@@ -619,7 +632,7 @@ function MarketJournal({ozData,project,accountId,products,userId,market,setMarke
     {report&&<div className="min-w-0 px-3 pb-4 pt-1 sm:px-4">
       <div className={showStats?"grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,1.04fr)_minmax(0,1fr)]":"min-w-0"}>
         <div className="min-w-0">
-          {(ozon||scope==="all")&&<Efficiency market={market} visible={dashboards.filter(([id])=>isVisible(id)&&(id!=="orders"||stats))}
+          {(ozon||scope==="all")&&<Efficiency market={market} visible={orderedTiles.filter(([id])=>isVisible(id)&&(id!=="orders"||stats))}
             orders={stats&&orderTile(stats,orderHistory,market)} onSelect={showStats?id=>setChartIds([id]):null} metric={metric} ads={ads} split={showStats}
             scope={codes.size===1?`товара ${selected[0]}`:codes.size?"выбранных товаров":"кабинета"}/>}
           {!ozon&&<p className={subtle+" mb-2"}>{[owner,...report.notices].join(" ")}</p>}
