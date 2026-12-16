@@ -23,6 +23,7 @@ const isMoneyError = error => String(error.message).startsWith('LOGISTICS_');
 export function liveJournalDay(snapshot, links, adverts, postings) {
   const {day,accruals} = snapshot;
   const rows = [], sales = [], ids = new Set();
+  const mirrors = new Map();
   let financeCents = 0, cpcCents = 0;
   let productsIncomplete = false;
   function add(row) {
@@ -67,11 +68,27 @@ export function liveJournalDay(snapshot, links, adverts, postings) {
       if (!code && amount) productsIncomplete = true;
       if (sale) {
         const units = Number(quantity);
-        sales.push({day,code:code ?? null,sku,ref,posting,cents:amount,
+        const salePart={day,code:code ?? null,sku,ref,posting,cents:amount,
           beforeSppCents:ozonSellerTotalCents(commission.seller_price,amount),
-          units:Number.isSafeInteger(units)&&units>0?units:null,taxBase:salesWithCoinvestment(commission,amount)});
+          units:Number.isSafeInteger(units)&&units>0?units:null,taxBase:salesWithCoinvestment(commission,amount)};
+        sales.push(salePart);
+        // Полное сторно и повторное начисление зеркальны вплоть до услуг доставки.
+        // Само совпадение суммы и даты не исключает реальный возврат.
+        const sign=Math.sign(amount);
+        if (posting && sku && salePart.units && raw.posting?.products?.length===1 &&
+            parts.some(([,group,,value])=>group==='logistics'&&value*sign<0)) {
+          const lines=parts.map(([id,group,,value,,,type])=>[id,group,type,value*sign]).sort();
+          const key=JSON.stringify([posting,sku,units,cents*sign,Math.abs(salePart.beforeSppCents??0),lines]);
+          const pair=mirrors.get(key)??{sold:0,refunds:[]};
+          if (sign>0) pair.sold++;
+          else pair.refunds.push(salePart);
+          mirrors.set(key,pair);
+        }
       }
     }
+  }
+  for (const {sold,refunds} of mirrors.values()) {
+    for (const refund of refunds.slice(0,sold)) refund.reversal=true;
   }
   if (adverts) {
     for (const [sku,cents] of adverts) {
@@ -97,7 +114,11 @@ function archiveJournalDay(pilot,daily,products,account,pending) {
       for (const [title,cents] of Object.entries(lines)) add({scope:code?'item':'pending',code,sku:code?null:item.code,kind,title,cents});
     }
     if (item.sold || item.returned) {
-      sales.push({day,code,cents:Object.values(item.lines.realization ?? {}).reduce((sum,cents)=>sum+cents,0),
+      const net=Object.values(item.lines.realization ?? {}).reduce((sum,cents)=>sum+cents,0);
+      const gross=item.sold ? item.salesCents : 0;
+      const returns=Number.isSafeInteger(gross) ? gross-(net-(item.lines.realization?.['Баллы за скидки']??0)) : null;
+      sales.push({day,code,cents:net,
+        ...(item.returned ? {refundCents:returns>0?returns:null,sku:item.unmapped?item.code:undefined} : {}),
         beforeSppCents:item.beforeSppCents,
         taxBase:item.salesWithCoinvestmentCents, costCents:item.costCents, archive:true,
         costStatus:item.costCents==null?'no-cost-snapshot':'archive',approximate:false,sold:item.sold,returned:item.returned});

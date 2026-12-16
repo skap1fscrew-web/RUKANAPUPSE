@@ -2,7 +2,7 @@ import {ozonOrderStats} from "./lib/ozonOrderStats";
 import {orderTile} from "./lib/summaryChart";
 import {marketSummary} from "./lib/marketSummary";
 import React, {useEffect,useId,useMemo,useRef,useState} from "react";
-import {X,ChevronDown,ChevronRight,Wallet,TrendingUp,Percent,ShoppingBag,ShoppingCart,Megaphone,PieChart,Truck,TriangleAlert,Store,ListChecks} from "lucide-react";
+import {X,ChevronDown,ChevronRight,Wallet,TrendingUp,Percent,ShoppingBag,ShoppingCart,Megaphone,PieChart,Truck,TriangleAlert,Store,ListChecks,Undo2} from "lucide-react";
 import {journalTiles,operationCount,operationLabel} from "./lib/journalTiles";
 import {advertisingMetrics,categoryOf} from "./lib/ozonJournalAds";
 import {journalWarnings} from "./lib/ozonJournalWarnings";
@@ -13,6 +13,7 @@ import {filterOzonJournal} from "./lib/ozonJournalFilter";
 import DashboardMenu from "./DashboardMenu";
 import {dashboardOrder} from "./lib/dashboardOrder";
 import {marketplaceBuyouts} from "./lib/marketplaceBuyouts";
+import {ozonReturns} from "./lib/ozonReturns";
 import OzonJournalPeriod,{shiftDay} from "./OzonJournalPeriod";
 
 const scopeNames = {account:"Кабинет",pending:"К сверке",item:"Товары"};
@@ -82,8 +83,14 @@ const journalOptions = [
   ["account",scopeNames.account],["pending",scopeNames.pending],
 ];
 
-const ozonDashboards=[commonDashboards[1],commonDashboards[0],commonDashboards[2],
-  ["marketplaceBuyouts","Выкупы маркетплейсом"],...commonDashboards.slice(3)];
+const ozonLabels=Object.fromEntries(commonDashboards);
+const ozonDashboards=[
+  ["profit",ozonLabels.profit],["roi",ozonLabels.roi],
+  ["margin",ozonLabels.margin],["orders",ozonLabels.orders],
+  ["realization",ozonLabels.realization],["returns","Возвраты"],
+  ["marketplaceBuyouts","Выкупы маркетплейсом"],["logistics",ozonLabels.logistics],
+  ["adSpend",ozonLabels.adSpend],["adRatio",ozonLabels.adRatio],["penalties",ozonLabels.penalties],
+];
 const dashboardLabels=Object.fromEntries([...ozonDashboards,...journalOptions]);
 const fixedOptions=[["statistics","График и заказанные товары"]];
 
@@ -261,37 +268,41 @@ function JournalTile({id,tile,filtered,expanded,panelId,onToggle}) {
 const compactRubles=new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2});
 const compactMoney=cents=>cents==null?"—":compactRubles.format(cents/100)+" ₽";
 
-function MarketplaceBuyoutTile({label,metric,parts,byCode,index}) {
-  const [open,setOpen]=useState(false);
+function ProductBreakdownTile({label,report,byCode,index,refund,open,onToggle}) {
   const [all,setAll]=useState(false);
   const id=useId();
-  const rows=useMemo(()=>marketplaceBuyouts(parts),[parts]);
-  const {marketplaceBuyoutCents:cents,marketplaceBuyoutUnits:units}=metric;
+  const {rows,cents,units}=useMemo(()=>refund?ozonReturns(report):{
+    rows:marketplaceBuyouts(report.costParts),cents:report.metrics.all.marketplaceBuyoutCents,
+    units:report.metrics.all.marketplaceBuyoutUnits,
+  },[refund,report]);
   const incomplete=cents==null||units==null;
-  const caption=incomplete?"Недостаточно данных":"В реализации · до СПП";
+  const caption=incomplete?"Недостаточно данных":refund?null:"В реализации · до СПП";
+  const Icon=refund?Undo2:Store;
+  const palette=refund?"bg-[#FEE8EE] text-[#AA354C]":"bg-[#F0EBFE] text-[#714BB1]";
   const show=rows.length>0;
   // Заголовок занимает место плитки, а детализация идёт под всей парой.
   return <div className="contents">
-    <dt className={`relative flex min-w-0 rounded-[10px] [grid-column:inherit] ${incomplete?"bg-[#F4F5F7] text-[#626879]":"bg-[#F0EBFE] text-[#714BB1]"}`}>
+    <dt className={`relative flex min-w-0 rounded-[10px] [grid-column:inherit] ${incomplete?"bg-[#F4F5F7] text-[#626879]":palette}`}>
       <button type="button" disabled={!show} aria-expanded={show?open:undefined} aria-controls={show?id:undefined}
-        onClick={()=>setOpen(!open)}
-        className="flex w-full flex-wrap items-center gap-x-2 gap-y-1.5 rounded-[10px] px-2 py-2 text-left sm:px-3 sm:py-[9px] focus-visible:ring-2 focus-visible:ring-[#477AB1]">
+        onClick={onToggle}
+        className="flex w-full flex-wrap items-center gap-x-2 gap-y-1.5 rounded-[10px] px-2 py-2 text-left tabular-nums [container-type:inline-size] sm:px-3 sm:py-[9px] focus-visible:ring-2 focus-visible:ring-[#477AB1]">
         <span className="flex w-full items-center gap-1.5 text-xs font-semibold tracking-[-0.02em]">
-          <Store size={14} className="hidden shrink-0 sm:block" aria-hidden="true"/><span className="mr-auto text-[#1E2024] [overflow-wrap:anywhere]">{label}</span>
+          <Icon size={14} className="hidden shrink-0 sm:block" aria-hidden="true"/><span className="mr-auto text-[#1E2024] [overflow-wrap:anywhere]">{label}</span>
           {show&&<ChevronDown size={15} aria-hidden="true" className={`shrink-0 ${open?"rotate-180":""}`}/>}
         </span>
-        <strong className="min-w-0 break-words text-base font-bold leading-[1.15] tracking-[-0.035em] tabular-nums sm:text-xl">{compactMoney(cents)}</strong>
-        <span className="order-last text-[11px] font-medium sm:order-none">{caption}</span>
+        <TileValue value={compactMoney(cents)}/>
+        {caption&&<span className="order-last text-[11px] font-medium sm:order-none">{caption}</span>}
         {units!=null&&<span className="ml-auto rounded-md bg-white px-1.5 py-0.5 text-[11px] font-semibold">{units.toLocaleString("ru-RU")} шт.</span>}
       </button>
     </dt>
     <dd id={id} hidden={!open} style={{gridRow:Math.floor(index/2)+2}}
       className="col-span-full min-w-0 rounded-lg bg-white px-2.5 text-xs text-[#1E2024] ring-1 ring-inset ring-[#E2E6EE]">
       {incomplete&&<p className="pt-2 text-[#626879]">Только доступные операции</p>}
-      <table className="w-full text-left tabular-nums">
+      {refund&&<p className="pt-2 text-[#626879]">По дате начисления Ozon. Суммы уже вычтены из реализации.</p>}
+      <table aria-label={label} className="w-full text-left tabular-nums">
         <thead className="text-[11px] text-[#626879]"><tr>
           <th className="py-2 font-medium">Товар</th><th className="text-right font-medium">Шт.</th>
-          <th className="whitespace-nowrap pl-2 text-right font-medium">До СПП</th>
+          <th className="whitespace-nowrap pl-2 text-right font-medium">{refund?"Возврат":"До СПП"}</th>
         </tr></thead>
         <tbody>{(all?rows:rows.slice(0,5)).map(row=><tr key={row.code} className="border-t border-[#E2E6EE]">
           <td className="py-2 pr-2 [overflow-wrap:anywhere]"><span className="mr-2 text-[#626879]">{row.code}</span>
@@ -300,13 +311,14 @@ function MarketplaceBuyoutTile({label,metric,parts,byCode,index}) {
           <td className="whitespace-nowrap pl-2 text-right font-semibold">{compactMoney(row.cents)}</td>
         </tr>)}</tbody>
       </table>
-      {rows.length>5&&<button type="button" className="w-full border-t py-3 font-semibold text-[#714BB1]"
+      {rows.length>5&&<button type="button" className={`w-full border-t py-3 font-semibold ${refund?"text-[#AA354C]":"text-[#714BB1]"}`}
         aria-expanded={all} onClick={()=>setAll(!all)}>{all?"Оставить первые 5":`Показать все (${rows.length})`}</button>}
     </dd>
   </div>;
 }
 
-function Efficiency({market,metric,scope,visible,ads,orders,onSelect,parts,byCode}) {
+function Efficiency({market,metric,scope,visible,ads,orders,onSelect,report,byCode}) {
+  const [expanded,setExpanded]=useState(null);
   if(!visible.length)return null;
   const stats={
     profit:{value:tileMoney(metric.profitCents,true),amount:metric.profitCents,
@@ -381,8 +393,9 @@ function Efficiency({market,metric,scope,visible,ads,orders,onSelect,parts,byCod
   return <section className="mb-3 min-w-0"
     aria-label={"Эффективность "+scope+" за период"}>
     <dl className="grid grid-cols-2 gap-2 [&>:last-child:nth-child(odd)]:col-span-full">
-      {visible.map(([id,label],index)=>id==="marketplaceBuyouts"?
-        <MarketplaceBuyoutTile key={id} index={index} label={label} metric={metric} parts={parts} byCode={byCode}/>:
+      {visible.map(([id,label],index)=>id==="marketplaceBuyouts"||id==="returns"?
+        <ProductBreakdownTile key={id} index={index} label={label} report={report} refund={id==="returns"}
+          open={expanded===id} onToggle={()=>setExpanded(expanded===id?null:id)} byCode={byCode}/>:
         <DashboardTile key={id} id={id} label={label} stat={stats[id]} onSelect={onSelect}/>)}
     </dl>
   </section>;
@@ -744,7 +757,7 @@ function MarketJournal({ozData,project,accountId,products,userId,market,setMarke
     {report&&<div className="min-w-0 px-3 pb-4 pt-1 sm:px-4">
       <div className={showStats?"grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,1.04fr)_minmax(0,1fr)]":"min-w-0"}>
         <div className="min-w-0">
-          <Efficiency key={"tiles:"+responseKey+":"+selectionKey} market={market} parts={report.costParts} byCode={byCode}
+          <Efficiency key={"tiles:"+responseKey+":"+selectionKey} market={market} report={report} byCode={byCode}
             visible={orderedTiles.slice(0,dashboards.length).filter(([id])=>isVisible(id)&&(id!=="orders"||stats))}
             orders={stats&&orderTile(stats,orderHistory,market)} onSelect={showStats?id=>setChartIds([id]):null} metric={metric} ads={ads}
             scope={codes.size===1?`товара ${selected[0]}`:codes.size?"выбранных товаров":"кабинета"}/>

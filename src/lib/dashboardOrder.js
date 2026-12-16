@@ -2,9 +2,10 @@
 export function dashboardOrder(ids, saved) {
   const known = Array.isArray(saved) ? saved.filter(id => ids.includes(id)) : [];
   const order=[...new Set([...known, ...ids])];
-  if(ids.includes("marketplaceBuyouts")&&!known.includes("marketplaceBuyouts")&&order.includes("realization")){
-    order.splice(order.indexOf("marketplaceBuyouts"),1);
-    order.splice(order.indexOf("realization")+1,0,"marketplaceBuyouts");
+  for(const id of ["marketplaceBuyouts","returns"]){
+    if(!ids.includes(id)||known.includes(id)||!order.includes("realization"))continue;
+    order.splice(order.indexOf(id),1);
+    order.splice(order.indexOf("realization")+1,0,id);
   }
   return order;
 }
