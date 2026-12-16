@@ -70,6 +70,31 @@ test("WB — общие услуги и реклама без привязки �
   assert.equal(marketSummary(raw,new Set(["555"])).rows.length,0);
 });
 
+test("Кабинет WB объединяет хранение за разные дни, отделяя нераспределённую рекламу",()=>{
+  const day=cents=>({items:{},account:{lines:{storage:{"Хранение":cents},advertising:{"Реклама":-100}}}});
+  const raw={market:"wb",days:{"2026-12-02":day(-1710),"2026-12-03":day(-1598)}};
+  const {account,pending}=journalTiles(raw.market,raw,marketSummary(raw).rows);
+  const groups=accountGroups(account.rows);
+  assert.deepEqual(groups.map(g=>[g.title,g.count,g.cents]),[["Хранение",2,-3308]]);
+  assert.deepEqual(groups[0].rows.map(r=>[r.day,r.cents,r.source]),[
+    ["2026-12-02",-1710,"Финансовый отчёт WB"],["2026-12-03",-1598,"Финансовый отчёт WB"],
+  ]);
+  assert.equal(pending.cents,-200);
+});
+
+test("Кабинет ЯМ группирует услуги по типу с учётом корректировок, исключая строки товаров",()=>{
+  const day=cents=>({items:{},realization:{},logistics:{},services:{A:{"placement.json":500}},
+    serviceAccount:{"placement.json":cents,"order_processing.json":100}});
+  const raw={market:"ym",days:{"2026-12-02":day(1500),"2026-12-03":day(-200)}};
+  const {account}=journalTiles(raw.market,raw,marketSummary(raw).rows);
+  const groups=accountGroups(account.rows);
+  assert.deepEqual(groups.map(g=>[g.title,g.count,g.cents]),[
+    ["Размещение товаров",2,-1300],["Обработка заказов",2,-200],
+  ]);
+  assert.deepEqual(groups[0].rows.map(r=>r.cents),[-1500,200]);
+  assert.equal(account.cents,-1500);
+});
+
 test("ЯМ — неполные комиссии показываются без фиктивного нуля, известные суммы выделяются",()=>{
   const raw={market:"ym",days:{"2026-12-01":{items:{A:{financeUnallocated:true,sales:0}}}}};
   const {pending}=journalTiles("ym",raw,marketSummary(raw).rows);

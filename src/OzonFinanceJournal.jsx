@@ -547,11 +547,14 @@ function AccountEntries({group}) {
   const {rows,title}=group;
   const visible=all?rows:rows.slice(0,accountPreview);
   const grouped=rows.some(row=>operationCount(row)>1);
+  const hasRefs=rows.some(row=>row.ref);
+  const hasPostings=rows.some(row=>row.posting);
   const label=grouped?rowCount:operationLabel;
   return <div className="ozon-account-entries mb-2 rounded-lg bg-white px-2.5">
     <table aria-label={title} className="w-full text-left tabular-nums">
       <thead className="text-[#626879]"><tr>
-        <th>Дата</th><th>Начисление</th><th>Отправление</th><th className="text-right">Сумма</th>
+        <th>Дата</th><th>{hasRefs?"Начисление":"Источник"}</th>
+        {hasPostings&&<th>Отправление</th>}<th className="text-right">Сумма</th>
       </tr></thead>
       <tbody>{visible.map(row=>{
         const info=[operationCount(row)>1&&operationLabel(row.count),row.sku&&"SKU "+row.sku,
@@ -563,7 +566,7 @@ function AccountEntries({group}) {
             {row.ref||row.source||"—"}
             {info&&<div className={subtle}>{info}</div>}
           </td>
-          <td><span className="ozon-account-mobile">Отправление </span>{row.posting||"—"}</td>
+          {hasPostings&&<td><span className="ozon-account-mobile">Отправление </span>{row.posting||"—"}</td>}
           <td className={numbers+" "+tone(row.cents)}>{money(row.cents,true)}</td>
         </tr>;
       })}</tbody>
@@ -715,7 +718,7 @@ function Journal({market,partial,missingDays,rows,cost,tax,filtered,byCode,tiles
           <button type="button" className="rounded-lg p-1.5 hover:bg-white" aria-label="Свернуть детализацию" onClick={()=>setDetail(null)}><X size={15}/></button>
         </div>
         {active.partial&&<p className={subtle+" py-1"}>{active.cents==null?"Нет полных данных за период":"Сумма только по доступным данным за период"}</p>}
-        {active.rows.length?(market==="ozon"&&detail==="account"
+        {active.rows.length?(detail==="account"
           ?<AccountGroups rows={active.rows}/>
           :<OperationBreakdown key={detail} rows={active.rows} byCode={byCode} preview/>):
           !active.partial&&<p className={subtle+" py-1"}>{detail==="pending"?"Нет операций к сверке":"Нет операций кабинета за этот период"}</p>}
