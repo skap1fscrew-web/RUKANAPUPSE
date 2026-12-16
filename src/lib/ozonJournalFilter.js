@@ -1,7 +1,9 @@
 // У разных товаров разные знаменатели. Считаем доли и среднюю по исходным суммам.
 function combinedMetrics(products,day) {
   const values=products.map(row=>day?row.dailyMetrics?.[day]:row.metrics).filter(Boolean);
-  if(day&&products.length&&!values.length)return {profitCents:0,realizationCents:0,penaltyCents:0};
+  if(day&&products.length&&!values.length)return {
+    profitCents:0,realizationCents:0,penaltyCents:0,taxCents:0,realizationBeforeSppCents:0,
+  };
   if(!values.length)return {profitCents:null,costCents:null,roi:null,margin:null};
   if(values.length===1)return values[0];
   const sum=field=>values.every(m=>Number.isSafeInteger(m[field]))

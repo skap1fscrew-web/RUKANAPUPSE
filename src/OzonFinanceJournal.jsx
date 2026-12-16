@@ -2,7 +2,8 @@ import {ozonOrderStats} from "./lib/ozonOrderStats";
 import {orderTile} from "./lib/summaryChart";
 import {marketSummary} from "./lib/marketSummary";
 import React, {useEffect,useId,useMemo,useRef,useState} from "react";
-import {X,ChevronDown,ChevronRight,Wallet,TrendingUp,Percent,ShoppingBag,ShoppingCart,Megaphone,PieChart,Truck,TriangleAlert,Store,ListChecks,Undo2} from "lucide-react";
+import {X,ChevronDown,ChevronRight,Wallet,TrendingUp,Percent,ShoppingBag,ShoppingCart,Megaphone,PieChart,Truck,TriangleAlert,Store,ListChecks,Undo2,ReceiptText} from "lucide-react";
+import {ozonTaxTile} from "./lib/ozonTaxTile";
 import {journalTiles,operationCount,operationLabel} from "./lib/journalTiles";
 import {advertisingMetrics,categoryOf} from "./lib/ozonJournalAds";
 import {journalWarnings} from "./lib/ozonJournalWarnings";
@@ -90,6 +91,7 @@ const ozonDashboards=[
   ["realization",ozonLabels.realization],["returns","Возвраты"],
   ["marketplaceBuyouts","Выкупы маркетплейсом"],["logistics",ozonLabels.logistics],
   ["adSpend",ozonLabels.adSpend],["adRatio",ozonLabels.adRatio],["penalties",ozonLabels.penalties],
+  ["tax",taxTitle],
 ];
 const dashboardLabels=Object.fromEntries([...ozonDashboards,...journalOptions]);
 const fixedOptions=[["statistics","График и заказанные товары"]];
@@ -268,18 +270,8 @@ function JournalTile({id,tile,filtered,expanded,panelId,onToggle}) {
 const compactRubles=new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2});
 const compactMoney=cents=>cents==null?"—":compactRubles.format(cents/100)+" ₽";
 
-function ProductBreakdownTile({label,report,byCode,index,refund,open,onToggle}) {
-  const [all,setAll]=useState(false);
+function BreakdownTile({label,index,open,onToggle,show,incomplete,Icon,palette,value,caption,badge,children}) {
   const id=useId();
-  const {rows,cents,units}=useMemo(()=>refund?ozonReturns(report):{
-    rows:marketplaceBuyouts(report.costParts),cents:report.metrics.all.marketplaceBuyoutCents,
-    units:report.metrics.all.marketplaceBuyoutUnits,
-  },[refund,report]);
-  const incomplete=cents==null||units==null;
-  const caption=incomplete?"Недостаточно данных":refund?null:"В реализации · до СПП";
-  const Icon=refund?Undo2:Store;
-  const palette=refund?"bg-[#FEE8EE] text-[#AA354C]":"bg-[#F0EBFE] text-[#714BB1]";
-  const show=rows.length>0;
   // Заголовок занимает место плитки, а детализация идёт под всей парой.
   return <div className="contents">
     <dt className={`relative flex min-w-0 rounded-[10px] [grid-column:inherit] ${incomplete?"bg-[#F4F5F7] text-[#626879]":palette}`}>
@@ -290,16 +282,69 @@ function ProductBreakdownTile({label,report,byCode,index,refund,open,onToggle}) 
           <Icon size={14} className="hidden shrink-0 sm:block" aria-hidden="true"/><span className="mr-auto text-[#1E2024] [overflow-wrap:anywhere]">{label}</span>
           {show&&<ChevronDown size={15} aria-hidden="true" className={`shrink-0 ${open?"rotate-180":""}`}/>}
         </span>
-        <TileValue value={compactMoney(cents)}/>
+        <TileValue value={value}/>
         {caption&&<span className="order-last text-[11px] font-medium sm:order-none">{caption}</span>}
-        {units!=null&&<span className="ml-auto rounded-md bg-white px-1.5 py-0.5 text-[11px] font-semibold">{units.toLocaleString("ru-RU")} шт.</span>}
+        {badge&&<span className="ml-auto rounded-md bg-white px-1.5 py-0.5 text-[11px] font-semibold">{badge}</span>}
       </button>
     </dt>
     <dd id={id} hidden={!open} style={{gridRow:Math.floor(index/2)+2}}
       className="col-span-full min-w-0 rounded-lg bg-white px-2.5 text-xs text-[#1E2024] ring-1 ring-inset ring-[#E2E6EE]">
+      {children}
+    </dd>
+  </div>;
+}
+
+const taxNumber=new Intl.NumberFormat("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2});
+const taxShare=value=>value==null?"—":taxNumber.format(value)+" %";
+const taxAmount=cents=>cents==null?"—":taxNumber.format(cents/100).replace("-","−");
+const taxDates=new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"long",timeZone:"UTC"});
+
+function TaxRow({title,row}) {
+  return <tr className="border-t border-[#E2E6EE]">
+    <th scope="row" className="py-2 text-left font-[inherit]">{title}</th>
+    <td>{taxAmount(row.base)}</td>
+    <td className="font-semibold">{taxAmount(row.cents)}</td>
+    <td>{taxShare(row.ratio)}</td>
+  </tr>;
+}
+
+function TaxTile({report,...props}) {
+  const total=useMemo(()=>ozonTaxTile(report),[report]);
+  const incomplete=total.cents==null;
+  const badge=!incomplete&&<><strong>{taxShare(total.ratio)}</strong> <span className="text-[10.5px] font-medium tracking-[-0.025em]">от реализации до СПП</span></>;
+  return <BreakdownTile {...props} Icon={ReceiptText} palette="bg-[#FFF3DA] text-[#9E5508]"
+    show={total.rows.length>0} incomplete={incomplete} value={money(total.cents,true).replace("-","−")}
+    caption={incomplete?"Недостаточно данных":null} badge={badge}>
+    {props.open&&<>
+      <h3 className="pt-3 font-semibold">Налог по дням · {taxDates.formatRange(new Date(report.from),new Date(report.to))}</h3>
+      <div className="overflow-x-auto">
+        <table aria-label="Налог по дням" className="w-full text-right tabular-nums text-[11px] sm:text-xs [&_td]:whitespace-nowrap [&_td]:pl-2">
+          <thead className="text-[11px] text-[#626879] [&_th]:font-medium"><tr>
+            <th className="py-2 text-left">Дата</th><th>Реализация до СПП, ₽</th><th>Налог, ₽</th><th>Доля</th>
+          </tr></thead>
+          <tbody>{total.rows.map(row=><TaxRow key={row.day} row={row} title={shortDay(row.day)}/>)}</tbody>
+          <tfoot className="font-semibold"><TaxRow title="Итого" row={total}/></tfoot>
+        </table>
+      </div>
+    </>}
+  </BreakdownTile>;
+}
+
+function ProductBreakdownTile({report,byCode,refund,...props}) {
+  const [all,setAll]=useState(false);
+  const {rows,cents,units}=useMemo(()=>refund?ozonReturns(report):{
+    rows:marketplaceBuyouts(report.costParts),cents:report.metrics.all.marketplaceBuyoutCents,
+    units:report.metrics.all.marketplaceBuyoutUnits,
+  },[refund,report]);
+  const incomplete=cents==null||units==null;
+  const caption=incomplete?"Недостаточно данных":refund?null:"В реализации · до СПП";
+  const palette=refund?"bg-[#FEE8EE] text-[#AA354C]":"bg-[#F0EBFE] text-[#714BB1]";
+  return <BreakdownTile {...props} Icon={refund?Undo2:Store} palette={palette} show={rows.length>0}
+    incomplete={incomplete} value={compactMoney(cents)} caption={caption}
+    badge={units!=null&&units.toLocaleString("ru-RU")+" шт."}>
       {incomplete&&<p className="pt-2 text-[#626879]">Только доступные операции</p>}
       {refund&&<p className="pt-2 text-[#626879]">По дате начисления Ozon. Суммы уже вычтены из реализации.</p>}
-      <table aria-label={label} className="w-full text-left tabular-nums">
+      <table aria-label={props.label} className="w-full text-left tabular-nums">
         <thead className="text-[11px] text-[#626879]"><tr>
           <th className="py-2 font-medium">Товар</th><th className="text-right font-medium">Шт.</th>
           <th className="whitespace-nowrap pl-2 text-right font-medium">{refund?"Возврат":"До СПП"}</th>
@@ -313,8 +358,7 @@ function ProductBreakdownTile({label,report,byCode,index,refund,open,onToggle}) 
       </table>
       {rows.length>5&&<button type="button" className={`w-full border-t py-3 font-semibold ${refund?"text-[#AA354C]":"text-[#714BB1]"}`}
         aria-expanded={all} onClick={()=>setAll(!all)}>{all?"Оставить первые 5":`Показать все (${rows.length})`}</button>}
-    </dd>
-  </div>;
+  </BreakdownTile>;
 }
 
 function Efficiency({market,metric,scope,visible,ads,orders,onSelect,report,byCode}) {
@@ -393,10 +437,13 @@ function Efficiency({market,metric,scope,visible,ads,orders,onSelect,report,byCo
   return <section className="mb-3 min-w-0"
     aria-label={"Эффективность "+scope+" за период"}>
     <dl className="grid grid-cols-2 gap-2 [&>:last-child:nth-child(odd)]:col-span-full">
-      {visible.map(([id,label],index)=>id==="marketplaceBuyouts"||id==="returns"?
-        <ProductBreakdownTile key={id} index={index} label={label} report={report} refund={id==="returns"}
-          open={expanded===id} onToggle={()=>setExpanded(expanded===id?null:id)} byCode={byCode}/>:
-        <DashboardTile key={id} id={id} label={label} stat={stats[id]} onSelect={onSelect}/>)}
+      {visible.map(([id,label],index)=>{
+        const detail={index,label,report,open:expanded===id,onToggle:()=>setExpanded(expanded===id?null:id)};
+        if(id==="tax")return <TaxTile key={id} {...detail}/>;
+        if(id==="marketplaceBuyouts"||id==="returns")
+          return <ProductBreakdownTile key={id} {...detail} refund={id==="returns"} byCode={byCode}/>;
+        return <DashboardTile key={id} id={id} label={label} stat={stats[id]} onSelect={onSelect}/>;
+      })}
     </dl>
   </section>;
 }
