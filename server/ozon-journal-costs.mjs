@@ -5,11 +5,39 @@ import {loadCostsBefore,unitCost} from './ozon-rnp-profit.mjs';
 const saleKey = sale => JSON.stringify([sale.ref,sale.sku,sale.day]);
 const postingKey = sale => JSON.stringify([sale.posting,sale.sku]);
 
+// Одну продажу Ozon может полностью сторнировать и начислить заново.
+// Проверяем все три проводки. Порядок идентификаторов не задаёт время.
+function reversedOriginal(row, candidates, history) {
+  if (row.units!==1 || candidates.length!==2 || history?.length!==3) return;
+  const previous=candidates.find(s=>s.day<row.day);
+  const rebooked=candidates.find(s=>s.day===row.day);
+  if (!previous || !rebooked) return;
+  const find=s=>history.find(h=>h.ref===s.ref&&h.day===s.day);
+  const entries=[find(previous),find(row),find(rebooked)];
+  if (entries.some(h=>!h||h.units!=='1'||h.products!==1)) return;
+  try {
+    for (const field of ['amount','total','fee','price','bonus','coinvestment','seller','delivery']) {
+      const [old,refund,next]=entries.map(h=>moneyCents(h[field]));
+      if (old!==-refund||old!==next) return;
+      if (field==='amount'&&refund!==row.cents) return;
+      if (field==='delivery'&&refund<=0) return;
+    }
+  } catch (error) {
+    if (String(error.message).startsWith('LOGISTICS_')) return;
+    throw error;
+  }
+  return previous;
+}
+
 async function earlierSales(pool,project,accountId,to,postings,source,readOnly) {
-  if (!postings.length) return [];
+  if (!postings.length) return {sales:[],transactions:new Map()};
   const [history,fixed,buyouts] = await Promise.all([pool.query(`
     select accrual_day::text as day, entry->>'accrual_id' as ref, entry->>'unit_number' as posting,
-      product->>'sku' as sku, product->'commission'->'sale_amount' as amount
+      product->>'sku' as sku, product->'commission'->'sale_amount' as amount,
+      product->>'quantity' as units, jsonb_array_length(entry->'posting'->'products') as products,
+      entry->'total_amount' as total, product->'commission'->'sale_commission' as fee,
+      product->'commission'->'sale_price' as price, product->'commission'->'bonus' as bonus,
+      product->'commission'->'coinvestment' as coinvestment, product->'commission'->'seller_price' as seller, product->'delivery'->'total_accrued' as delivery
     from app_private.ozon_logistics_days history
     cross join lateral jsonb_array_elements(case when jsonb_typeof(history.payload->'accruals')='array'
       then history.payload->'accruals' else '[]'::jsonb end) entry
@@ -36,10 +64,17 @@ async function earlierSales(pool,project,accountId,to,postings,source,readOnly) 
     if (error.code==='42P01') return {rows:[]};
     throw error;
   })]);
-  return [...history.rows.filter(row=>{
+  const transactions=new Map();
+  for (const row of history.rows) {
+    const key=postingKey(row);
+    if (!transactions.has(key)) transactions.set(key,[]);
+    transactions.get(key).push(row);
+  }
+  const sales=[...history.rows.filter(row=>{
     try { return row.ref&&row.sku&&moneyCents(row.amount)>0; }
     catch (error) { if (String(error.message).startsWith('LOGISTICS_')) return false; throw error; }
   }),...fixed.rows,...buyouts.rows];
+  return {sales,transactions};
 }
 
 async function savedCosts(pool,project,accountId,sales,readOnly) {
@@ -104,7 +139,8 @@ export async function resolveOzonJournalCosts(pool,project,accountId,days,{today
   const returnedPostings=[...new Set(returns.filter(row=>row.posting).map(row=>row.posting))];
   const to=returns.map(row=>row.day).sort().at(-1);
   const originals=new Map();
-  for (const sale of [...await earlierSales(pool,project,accountId,to,returnedPostings,source,readOnly),...localSales]) {
+  const history=await earlierSales(pool,project,accountId,to,returnedPostings,source,readOnly);
+  for (const sale of [...history.sales,...localSales]) {
     const key=postingKey(sale);
     const matches=originals.get(key)??new Map();
     matches.set(saleKey(sale),sale);
@@ -115,7 +151,9 @@ export async function resolveOzonJournalCosts(pool,project,accountId,days,{today
     const marketplaceBuyout = String(row.ref).startsWith('buyout:');
     const candidates=[...(originals.get(postingKey(row))?.values()??[])].filter(sale=>
       sale.day<=row.day && String(sale.ref).startsWith('buyout:')===marketplaceBuyout);
-    returnOrigins.set(row,row.posting?candidates.map(sale=>({...sale,code:row.code})):[]);
+    const original=marketplaceBuyout?null:reversedOriginal(row,candidates,history.transactions.get(postingKey(row)));
+    const matches=original?[original]:candidates;
+    returnOrigins.set(row,row.posting?matches.map(sale=>({...sale,code:row.code})):[]);
   }
   const requested=new Map([...localSales,...[...returnOrigins.values()].flat()].map(sale=>[saleKey(sale),sale]));
   const sales=[...requested.values()].filter(sale=>sale.code);

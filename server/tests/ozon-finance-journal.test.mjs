@@ -193,6 +193,29 @@ test('Журнал сверяет сальдо с Ozon, сохраняет се�
     const locked=await loadOzonFinanceJournal(db,'droprise',returnDay,returnDay,{today:after});
     assert.equal(locked.costParts[0].costCents,-200000);
 
+    // Проверяем сторно отдельно за день и с исходной продажей в общем диапазоне.
+    const rebookDay='2026-12-08';
+    const reversal=(id,day,sign,number,delivery=115)=>{
+      const op=purchase(id,day,22,1,9500*sign,-4275*sign,number);
+      op.posting.products[0].delivery={services:[{type_id:32,accrued:rub(-delivery*sign)}],total_accrued:rub(-delivery*sign)};
+      op.total_amount=rub((5225-delivery)*sign);
+      return op;
+    };
+    await setting('inventoryCost:'+rebookDay,snapshot(rebookDay,2200));
+    await db.query(`update app_private.ozon_logistics_days set payload=jsonb_set(payload,'{accruals}',(payload->'accruals')||$1::jsonb) where accrual_day=$2`,
+      [JSON.stringify([reversal(41,returnDay,1,'p1'),reversal(42,returnDay,1,'p2')]),returnDay]);
+    await dayData(rebookDay,[reversal(43,rebookDay,-1,'p1'),reversal(44,rebookDay,1,'p1'),
+      reversal(45,rebookDay,-1,'p2',114),reversal(46,rebookDay,1,'p2')]);
+    for (const start of [rebookDay,returnDay]) {
+      const rebill=await loadOzonFinanceJournal(db,'droprise',start,rebookDay,{today:'2026-12-09',readOnly:true});
+      const parts=rebill.costParts.filter(x=>x.day===rebookDay);
+      assert.equal(parts.find(x=>x.ref==='43').saleDay,returnDay);
+      assert.equal(parts.find(x=>x.ref==='43').costCents,-310000);
+      assert.equal(parts.find(x=>x.ref==='44').costCents,220000);
+      const mismatch=parts.find(x=>x.ref==='45');
+      assert.equal(mismatch.substitutionReason??mismatch.costStatus,'ambiguous-sale');
+    }
+
     const buyoutPosting='112-334-1';
     const buyoutResponse=(amount,quantity,number=buyoutPosting)=>({products:[{
       posting_number:number,sku:22,offer_id:'05532_blue',name:'Наушники',quantity,amount,seller_price_per_instance:4500,
