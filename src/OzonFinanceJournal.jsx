@@ -4,7 +4,8 @@ import {marketSummary} from "./lib/marketSummary";
 import React, {useEffect,useId,useMemo,useRef,useState} from "react";
 import {X,ChevronDown,ChevronRight,Wallet,TrendingUp,Percent,ShoppingBag,ShoppingCart,Megaphone,PieChart,Truck,TriangleAlert,Store,ListChecks,Undo2,ReceiptText} from "lucide-react";
 import {ozonTaxTile} from "./lib/ozonTaxTile";
-import {journalTiles,operationCount,operationLabel} from "./lib/journalTiles";
+import {accountGroups,journalTiles,operationCount,operationLabel} from "./lib/journalTiles";
+import "./OzonAccountGroups.css";
 import {advertisingMetrics,categoryOf} from "./lib/ozonJournalAds";
 import {journalWarnings} from "./lib/ozonJournalWarnings";
 import {historyDay} from "./lib/historyPolicy";
@@ -539,6 +540,64 @@ function DailyBreakdown({rows,amountOf,renderEntries}) {
   </ul>;
 }
 
+const accountPreview=4;
+
+function AccountEntries({group}) {
+  const [all,setAll]=useState(false);
+  const {rows,title}=group;
+  const visible=all?rows:rows.slice(0,accountPreview);
+  const grouped=rows.some(row=>operationCount(row)>1);
+  const label=grouped?rowCount:operationLabel;
+  return <div className="ozon-account-entries mb-2 rounded-lg bg-white px-2.5">
+    <table aria-label={title} className="w-full text-left tabular-nums">
+      <thead className="text-[#626879]"><tr>
+        <th>Дата</th><th>Начисление</th><th>Отправление</th><th className="text-right">Сумма</th>
+      </tr></thead>
+      <tbody>{visible.map(row=>{
+        const info=[operationCount(row)>1&&operationLabel(row.count),row.sku&&"SKU "+row.sku,
+          row.units&&row.units+" шт.",row.note].filter(Boolean).join(" · ");
+        return <tr key={row.id} className="border-t border-[#E1E4EA]">
+          <td className={subtle}><time dateTime={row.day} title={dateLabel(row.day)}>{shortDay(row.day)}</time></td>
+          <td>
+            {row.ref&&<span className="ozon-account-mobile">Начисление </span>}
+            {row.ref||row.source||"—"}
+            {info&&<div className={subtle}>{info}</div>}
+          </td>
+          <td><span className="ozon-account-mobile">Отправление </span>{row.posting||"—"}</td>
+          <td className={numbers+" "+tone(row.cents)}>{money(row.cents,true)}</td>
+        </tr>;
+      })}</tbody>
+    </table>
+    {rows.length>accountPreview&&<button type="button" aria-expanded={all} onClick={()=>setAll(!all)}
+      className="w-full border-t border-[#E1E4EA] py-2.5 font-semibold text-[#626879] hover:text-[#1E2024]">
+      {all?"Оставить первые "+label(accountPreview):"Показать ещё "+label(rows.length-accountPreview)}
+    </button>}
+  </div>;
+}
+
+function AccountGroups({rows}) {
+  const [open,setOpen]=useState(null);
+  const groups=useMemo(()=>accountGroups(rows),[rows]);
+  return <ul aria-label="Операции кабинета по типам" className="mt-1 [container-type:inline-size]">
+    {groups.map(group=>{
+      const expanded=open===group.title;
+      return <li key={group.title} className="border-t border-[#E1E4EA]">
+        <button type="button" aria-expanded={expanded} onClick={()=>setOpen(expanded?null:group.title)}
+          className="ozon-account-toggle group grid w-full items-center gap-x-2 gap-y-1 py-2.5 text-left font-semibold">
+          <ChevronRight className={`text-[#626879] ${expanded?"rotate-90":""}`} size={14} aria-hidden="true"/>
+          <span className="[overflow-wrap:anywhere] group-hover:underline">{group.title}</span>
+          <span className="whitespace-nowrap rounded-md bg-white px-1.5 py-1 text-[11px] font-medium">{operationLabel(group.count)}</span>
+          <span className={numbers+" "+tone(group.cents)}>
+            {money(group.cents,true)}
+            {group.partial&&group.cents!=null&&<span className="block text-[11px] font-medium">Частично</span>}
+          </span>
+        </button>
+        {expanded&&<AccountEntries group={group}/>}
+      </li>;
+    })}
+  </ul>;
+}
+
 function OperationBreakdown({rows,byCode,showScope,preview=false}) {
   const [limit,setLimit]=useState(25);
   return <div className={preview?"mt-1":"pb-2 pl-4 pr-2"}>
@@ -656,7 +715,9 @@ function Journal({market,partial,missingDays,rows,cost,tax,filtered,byCode,tiles
           <button type="button" className="rounded-lg p-1.5 hover:bg-white" aria-label="Свернуть детализацию" onClick={()=>setDetail(null)}><X size={15}/></button>
         </div>
         {active.partial&&<p className={subtle+" py-1"}>{active.cents==null?"Нет полных данных за период":"Сумма только по доступным данным за период"}</p>}
-        {active.rows.length?<OperationBreakdown key={detail} rows={active.rows} byCode={byCode} preview/>:
+        {active.rows.length?(market==="ozon"&&detail==="account"
+          ?<AccountGroups rows={active.rows}/>
+          :<OperationBreakdown key={detail} rows={active.rows} byCode={byCode} preview/>):
           !active.partial&&<p className={subtle+" py-1"}>{detail==="pending"?"Нет операций к сверке":"Нет операций кабинета за этот период"}</p>}
       </div>}
     </div>

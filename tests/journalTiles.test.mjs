@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {journalTiles,operationLabel} from "../src/lib/journalTiles.js";
+import {accountGroups,journalTiles,operationLabel} from "../src/lib/journalTiles.js";
 import {marketSummary} from "../src/lib/marketSummary.js";
 
 test("Ozon — архивные операции считаются по количеству, суммы учитываются однократно со знаком",()=>{
@@ -12,6 +12,31 @@ test("Ozon — архивные операции считаются по кол�
   assert.deepEqual(account,{count:7,cents:-9500,partial:false,rows:rows.slice(1,3)});
   assert.deepEqual(pending,{count:2,cents:0,partial:false,rows:rows.slice(3)});
   assert.deepEqual([1,2,11,21].map(operationLabel),["1 операция","2 операции","11 операций","21 операция"]);
+});
+
+test("Кабинет Ozon группирует услуги за весь период и сохраняет строки, знаки и архивные количества",()=>{
+  const title="Дополнительная упаковка на складе Ozon";
+  const rows=[
+    {scope:"account",title,day:"2026-12-15",typeId:92,cents:-1500,ref:"1",posting:"123-1"},
+    {scope:"pending",title,cents:-800},{scope:"item",title,cents:-900},
+    {scope:"account",title:"Хранение",cents:-400},
+    {scope:"account",title,day:"2026-12-14",typeId:92,cents:1500,ref:"2"},
+    {scope:"account",title:"  Дополнительная  упаковка на складе Ozon ",day:"2026-11-30",count:5,cents:-7500},
+  ];
+  const original=structuredClone(rows);
+  const {account}=journalTiles("ozon",{},rows);
+  const groups=accountGroups(account.rows);
+  assert.deepEqual(groups.map(g=>[g.title,g.count,g.cents]),[[title,7,-7500],["Хранение",1,-400]]);
+  assert.deepEqual(groups[0].rows,[rows[0],rows[4],rows[5]]);
+  for(const key of ["count","cents"])assert.equal(groups.reduce((sum,g)=>sum+g[key],0),account[key]);
+  assert.deepEqual(rows,original);
+});
+
+test("Кабинет Ozon отличает неизвестные суммы от нулевых и помечает неполные группы",()=>{
+  const groups=accountGroups([{title:"А",cents:null},{title:"Б",cents:100},{title:"Б",cents:null},
+    {title:"В",cents:50},{title:"В",cents:-50}]);
+  assert.deepEqual(groups.map(g=>[g.cents,g.partial]),[[null,true],[100,true],[0,false]]);
+  assert.deepEqual(accountGroups([]),[]);
 });
 
 test("Пустой журнал при пропуске дней не означает отсутствие операций",()=>{

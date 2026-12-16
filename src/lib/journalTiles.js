@@ -35,6 +35,18 @@ function summarize(rows,gaps) {
   return {rows,count,partial,cents:partial&&!priced?null:cents};
 }
 
+// В архиве нет typeId. Объединяем строки по названию услуги за весь период,
+// сохраняя порядок журнала и исходные строки для расшифровки.
+export function accountGroups(rows) {
+  const groups=new Map();
+  for(const row of rows) {
+    const title=row.title?.trim().replace(/\s+/g," ")||"Без названия";
+    if(!groups.has(title))groups.set(title,[]);
+    groups.get(title).push(row);
+  }
+  return Array.from(groups,([title,entries])=>({title,...summarize(entries,false)}));
+}
+
 // Только срезы готового журнала. Они не добавляются к начислениям или прибыли.
 export function journalTiles(market,raw,rows) {
   const account=[],pending=[];

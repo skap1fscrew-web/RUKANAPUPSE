@@ -1,0 +1,63 @@
+.ozon-account-toggle {
+  grid-template-columns: 14px minmax(0,1fr) auto minmax(98px,auto);
+}
+.ozon-account-entries {
+  margin-left: 22px;
+}
+.ozon-account-entries :is(th,td) {
+  padding: 8px 6px 8px 0;
+  overflow-wrap: anywhere;
+}
+.ozon-account-entries th {
+  font-weight: 500;
+}
+.ozon-account-entries :is(th,td):last-child {
+  padding-right: 0;
+}
+.ozon-account-mobile {
+  display: none;
+}
+@container (max-width: 510px) {
+  .ozon-account-toggle {
+    grid-template-columns: 14px minmax(0,1fr) auto;
+  }
+  .ozon-account-toggle > span:nth-of-type(2) {
+    grid-area: 2 / 2;
+    justify-self: start;
+  }
+  .ozon-account-toggle > span:last-child {
+    grid-area: 1 / 3 / 3;
+  }
+  .ozon-account-entries {
+    margin-left: 0;
+  }
+  .ozon-account-entries :is(table,tbody) {
+    display: block;
+  }
+  .ozon-account-entries thead {
+    display: none;
+  }
+  .ozon-account-entries tr {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    padding-block: 7px;
+    gap: 3px;
+  }
+  .ozon-account-entries tr:first-child {
+    border: 0;
+  }
+  .ozon-account-entries td {
+    padding: 0;
+    grid-column: 1 / -1;
+  }
+  .ozon-account-entries td:first-child {
+    grid-column: 1;
+  }
+  .ozon-account-entries td:last-child {
+    grid-area: 1 / 2;
+  }
+  .ozon-account-mobile {
+    display: inline;
+    color: #626879;
+  }
+}
