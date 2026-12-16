@@ -1,3 +1,4 @@
+import {addCarts,cartCount,enrichFrozenCarts} from './ad-carts.mjs';
 import {historyDay, historyCutoff} from './history-policy.mjs';
 const BASE='https://api-performance.ozon.ru';
 const tokenCache=new Map();
@@ -12,6 +13,12 @@ export function reportRows(report){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!sku||!Number.isFinite(spend)||spend<0)throw Error('AD_INVALID_ROW');
   const values=result[day]||=( {} );values[sku]=(values[sku]||0)+spend;
  }if(!Object.keys(result).length){const reports=Object.values(report);if(!reports.length||!reports.every(c=>Array.isArray(c?.report?.rows)&&c.report.rows.length===0&&c.report.totals?.moneySpent!=null&&amount(c.report.totals.moneySpent)===0))throw Error('AD_EMPTY_REPORT');}return result;
+}
+function addFunnel(items,key,metrics){
+ const item=items[key]??{views:0,clicks:0,orders:0};
+ addCarts(item,metrics.carts,!items[key]);
+ for(const field of ['views','clicks','orders'])item[field]+=metrics[field];
+ items[key]=item;
 }
 export function reportFunnel(report,{dailyRows=[],from,to}={}){
  const result={};let rows=0;
@@ -29,17 +36,22 @@ export function reportFunnel(report,{dailyRows=[],from,to}={}){
    return total!=null&&Number.isSafeInteger(amount(total))&&amount(total)>=0&&known.every(x=>Number.isSafeInteger(x)&&x>=0)&&known.reduce((sum,x)=>sum+x,0)===amount(total);
   };
   const omitted={views:zeroOmitted('views'),clicks:zeroOmitted('clicks')};
+  const totalCarts=campaign.report.totals?.toCart;
+  const cartTotalMatches=totalCarts!=null && cartCount(totalCarts)!=null &&
+   campaign.report.rows.every(r=>!Object.hasOwn(r,'toCart')||cartCount(r.toCart)!=null) && zeroOmitted('toCart');
   for(const row of campaign.report.rows){
    rows++;const day=dateKey(row.date),sku=String(row.sku||'');
    const views=row.views==null?(omitted.views?0:NaN):amount(row.views),clicks=row.clicks==null?(omitted.clicks?0:NaN):amount(row.clicks);
    const orders=row.orders!=null?amount(row.orders):row.ordersMoney!=null&&amount(row.ordersMoney)===0?0:NaN;
    if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!sku||![views,clicks,orders].every(x=>Number.isSafeInteger(x)&&x>=0))throw Error('AD_INVALID_FUNNEL');
-   const item=((result[day]||={})[sku]||={views:0,clicks:0,orders:0});item.views+=views;item.clicks+=clicks;item.orders+=orders;
+   const carts=cartTotalMatches && !Object.hasOwn(row,'toCart') ? 0 :
+    totalCarts!=null && !cartTotalMatches ? null : cartCount(row.toCart);
+   addFunnel(result[day]||={},sku,{views,clicks,orders,carts});
   }
  }
  if(!rows){const reports=Object.values(report);if(!reports.length||!reports.every(c=>{const t=c.report.totals;return t&&['views','clicks'].every(k=>t[k]!=null&&amount(t[k])===0)&&(t.orders!=null?amount(t.orders)===0:t.ordersMoney!=null&&amount(t.ordersMoney)===0);}))throw Error('AD_EMPTY_REPORT');}return result;
 }
-const activeRow=r=>['moneySpent','views','clicks','orders'].some(key=>amount(r[key])>0);
+const activeRow=r=>['moneySpent','views','clicks','orders','toCart'].some(key=>amount(r[key])>0);
 const taskKey=task=>JSON.stringify([task.from,task.to,[...task.campaigns].map(String).sort()]);
 async function storeFunnel(pool,project,state,mapping){
  const table=tableFor(project);
@@ -55,12 +67,30 @@ async function storeFunnel(pool,project,state,mapping){
  const value=await read(pool,table,'ozAd')||{};value.funnel={...value.funnel};value.funnelMeta={...value.funnelMeta};
  for(const segment of state.segments)for(let day=segment.from;day<=segment.to;day=new Date(Date.parse(day+'T12:00:00Z')+86400000).toISOString().slice(0,10)){
   const saved=await read(pool,table,'ozAdDay:'+day);
-  if(saved?.funnelVersion===1&&day<historyCutoff()){value.funnel[day]=saved.funnel;value.funnelMeta[day]={complete:true,capturedAt:saved.funnelCapturedAt,scope:'SKU'};continue;}
-  const items={};for(const [sku,metrics] of Object.entries(state.funnelBySku?.[day]||{})){
-   if(!mapping[sku])throw Error('AD_UNMAPPED_SKU');const target=items[mapping[sku]]||={views:0,clicks:0,orders:0};for(const key of ['views','clicks','orders'])target[key]+=metrics[key];
+  const frozen=saved?.funnelVersion===1 && day<historyCutoff() && saved.funnel;
+  let items={},capturedAt=new Date().toISOString();
+  for(const [sku,metrics] of Object.entries(state.funnelBySku?.[day]||{})){
+   if(!mapping[sku])throw Error('AD_UNMAPPED_SKU');
+   addFunnel(items,mapping[sku],metrics);
   }
-  const capturedAt=new Date().toISOString();value.funnel[day]=items;value.funnelMeta[day]={complete:true,capturedAt,scope:'SKU'};
-  await save(pool,table,'ozAdDay:'+day,{...saved,funnel:items,funnelVersion:1,funnelCapturedAt:capturedAt});
+  let cartsComplete=state.cartVersion===1 && Object.values(items).every(item=>item.carts!=null);
+  if(frozen){
+   capturedAt=saved.funnelCapturedAt;
+   if(saved.cartsComplete!==undefined || !state.cartVersion){
+    items=saved.funnel;
+    cartsComplete=saved.cartsComplete;
+   }else{
+    const updated=enrichFrozenCarts(saved.funnel,items);
+    cartsComplete=updated.cartsComplete;
+    items=updated.items;
+   }
+  }
+  value.funnel[day]=items;
+  const cartMeta=state.cartVersion===1 || saved?.cartsComplete!==undefined ? {cartsComplete} : {};
+  value.funnelMeta[day]={complete:true,capturedAt,scope:'SKU',...cartMeta};
+  if(!frozen || (saved.cartsComplete===undefined && state.cartVersion===1)){
+   await save(pool,table,'ozAdDay:'+day,{...saved,funnel:items,funnelVersion:1,funnelCapturedAt:capturedAt,...cartMeta});
+  }
  }
  value.funnelUpdatedAt=new Date().toISOString();await save(pool,table,'ozAd',value);
 }
@@ -97,7 +127,7 @@ export async function advertisingTick(pool,project){
   if(previous?.tasks?.length)state={...previous,phase:'funnelCampaigns',nextAt:state.nextAt};
  }
  if(state.phase==='done'&&!state.funnelVersion)state.phase='funnelCampaigns';
- if(state.phase==='done'&&state.today===today&&Date.now()-state.completedAt<6*3600000)return;
+ if(state.phase==='done'&&state.cartVersion===1&&state.today===today&&Date.now()-state.completedAt<6*3600000)return;
  if(state.phase==='done')state={phase:'daily',nextAt:0,restored:state.restored};
  const request=async(path,body)=>{
   const token=await auth(project,cfg);const r=await fetch(BASE+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)});
@@ -108,7 +138,7 @@ export async function advertisingTick(pool,project){
   if(!task.campaigns.every(id=>Array.isArray(report[String(id)]?.report?.rows)))throw Error('AD_MISSING_CAMPAIGN');
   const spend=state.mode!=='funnelOnly'?reportRows(report):null,funnel=state.funnelVersion===1?reportFunnel(report,{dailyRows:state.dailyRows,...task}):null;
   if(spend)for(const [day,items] of Object.entries(spend)){const target=state.bySku[day]||={};for(const [sku,value] of Object.entries(items))target[sku]=(target[sku]||0)+value;}
-  if(funnel)for(const [day,items] of Object.entries(funnel)){const target=(state.funnelBySku[day]||={});for(const [sku,metrics]of Object.entries(items)){const item=target[sku]||={views:0,clicks:0,orders:0};for(const key of ['views','clicks','orders'])item[key]+=metrics[key];}}
+  if(funnel)for(const [day,items] of Object.entries(funnel)){const target=(state.funnelBySku[day]||={});for(const [sku,metrics]of Object.entries(items)){addFunnel(target,sku,metrics);}}
   state.reportIndex++;delete state.uuid;state.phase=state.reportIndex<state.tasks.length?'create':state.mode==='funnelOnly'?'funnelCommit':'commit';
  };
  try{
@@ -122,15 +152,15 @@ export async function advertisingTick(pool,project){
     for(const old of state.tasks.filter(t=>t.from===segment.from&&t.to===segment.to)){if(old.campaigns.some(id=>needed.has(String(id)))){tasks.push({...old,readyUuid:ready.get(taskKey(old))});for(const id of old.campaigns)needed.delete(String(id));}}
     const ids=[...needed];for(let i=0;i<ids.length;i+=10)tasks.push({...segment,campaigns:ids.slice(i,i+10)});
    }
-   state={...state,tasks,reportIndex:0,funnelBySku:{},funnelVersion:1,mode:'funnelOnly',phase:tasks.length?'create':'funnelCommit'};
+   state={...state,tasks,reportIndex:0,funnelBySku:{},funnelVersion:1,cartVersion:1,mode:'funnelOnly',phase:tasks.length?'create':'funnelCommit'};
   }else if(state.phase==='funnelCommit'){
    await storeFunnel(pool,project,state);state.phase='daily';state.backfillOnly=true;
   }else if(state.phase==='daily'){
    const cached=(await pool.query(`select key,value from ${table} where key like 'ozAdDay:%'`)).rows;
-   const frozen=new Set(cached.filter(x=>x.value?.funnelVersion===1&&(state.backfillOnly||x.key.slice(8)<historyCutoff(today))).map(x=>x.key.slice(8)));
+   const frozen=new Set(cached.filter(x=>x.value?.funnelVersion===1&&x.value.cartsComplete!==undefined&&(state.backfillOnly||x.key.slice(8)<historyCutoff(today))).map(x=>x.key.slice(8)));
    const needed=[];for(let i=30;i>=0;i--){const day=new Date(Date.parse(today+'T12:00:00Z')-i*86400000).toISOString().slice(0,10);if(!frozen.has(day))needed.push(day);}
    const segments=[];for(const day of needed){const last=segments.at(-1),prior=last&&new Date(Date.parse(day+'T12:00:00Z')-86400000).toISOString().slice(0,10);if(last&&last.to===prior)last.to=day;else segments.push({from:day,to:day});}
-   state={...state,today,segments,index:0,dailyRows:[],tasks:[],reportIndex:0,bySku:{},funnelBySku:{},funnelVersion:1,mode:'normal',phase:segments.length?'dailyRead':'done'};if(!segments.length)state.completedAt=Date.now();
+   state={...state,today,segments,index:0,dailyRows:[],tasks:[],reportIndex:0,bySku:{},funnelBySku:{},funnelVersion:1,cartVersion:1,mode:'normal',phase:segments.length?'dailyRead':'done'};if(!segments.length)state.completedAt=Date.now();
   }else if(state.phase==='dailyRead'){
    const segment=state.segments[state.index];const data=await request('/api/client/statistics/daily/json?'+new URLSearchParams({dateFrom:segment.from,dateTo:segment.to}));
    if(!Array.isArray(data.rows))throw Error('AD_DAILY_RESPONSE');state.dailyRows.push(...data.rows);state.index++;if(state.index>=state.segments.length)state.phase='campaigns';

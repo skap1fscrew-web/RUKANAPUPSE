@@ -1,3 +1,4 @@
+import {addCarts,enrichFrozenCarts} from './ad-carts.mjs';
 import {atomic,batch,calendar,financePlan,flagDay,recalculateFinance,reconcileDay,registerSource,snapshot} from './finance-history.mjs';
 import {addWbAccrualRow, buildWbAccrualHistory, newWbAccrual, wbAccrualFields, WB_ACCRUALS_VERSION} from './wb-rnp-accruals.mjs';
 import {taxEntities} from './tax-entities.mjs';
@@ -92,7 +93,22 @@ export async function refreshWbFinance(db,project,account,token,{now,fetcher,wai
 export function advertisingDays(data,days){
  const result=Object.fromEntries(days.map(day=>[day,{items:{},complete:true,spendComplete:true,source:'WB advert-api fullstats'}]));
  if(!Array.isArray(data))throw Error('WB_AD_RESPONSE');
- for(const campaign of data)for(const day of campaign.days||[]){const key=String(day.date).slice(0,10);if(!result[key])continue;for(const app of day.apps||[])for(const nm of app.nms||app.nm||[]){const id=String(nm.nmId??nm.nmid??''),views=Number(nm.views),clicks=Number(nm.clicks);if(!id||!finite(nm.views)||!finite(nm.clicks)||![views,clicks].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error('WB_AD_METRICS');const item=result[key].items[id]||={views:0,clicks:0,spendCents:0};item.views+=views;item.clicks+=clicks;if(finite(nm.sum)&&Number(nm.sum)>=0)item.spendCents+=Math.round(Number(nm.sum)*100);else result[key].spendComplete=false;}}
+ for(const campaign of data)for(const day of campaign.days||[]){
+  const key=String(day.date).slice(0,10);
+  if(!result[key])continue;
+  const {items}=result[key];
+  for(const app of day.apps||[])for(const nm of app.nms||app.nm||[]){
+   const id=String(nm.nmId??nm.nmid??''),views=Number(nm.views),clicks=Number(nm.clicks);
+   if(!id||!finite(nm.views)||!finite(nm.clicks)||![views,clicks].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error('WB_AD_METRICS');
+   const item=items[id]??{views:0,clicks:0,spendCents:0};
+   addCarts(item,nm.atbs,!items[id]);
+   items[id]=item;
+   item.views+=views;item.clicks+=clicks;
+   if(finite(nm.sum)&&Number(nm.sum)>=0)item.spendCents+=Math.round(Number(nm.sum)*100);
+   else result[key].spendComplete=false;
+  }
+ }
+ for(const day of Object.values(result))day.cartsComplete=Object.values(day.items).every(item=>item.carts!=null);
  return result;
 }
 export async function collectWbAdvertising(token,from,to,{fetcher=fetch,wait=pause}={}){
@@ -113,7 +129,13 @@ export async function saveWbAdvertisingSpend(pool,table,incoming,today){
 async function saveDays(pool,table,prefix,incoming,today) {
  for (const [day,value] of Object.entries(incoming)) {
   const old = await read(pool,table,prefix+day);
-  if (isFrozenDay(day,today) && old?.complete) continue;
+  if (isFrozenDay(day,today) && old?.complete) {
+   if(prefix==='wbFunnelDay:' && old.cartsComplete===undefined && old.items) {
+    const enriched=enrichFrozenCarts(old.items,value.items);
+    await save(pool,table,prefix+day,{...old,...enriched});
+   }
+   continue;
+  }
   await save(pool,table,prefix+day,{...value,checkedAt:stamp()});
  }
 }
@@ -143,7 +165,7 @@ export async function refreshWbRnp(pool,project,{fetcher=fetch,wait=pause,now=ne
   }
   await save(pool,table,'wbRnpSync',sync);
  }
- const versions = {finance:{accrualsVersion:WB_ACCRUALS_VERSION},advertising:{spendVersion:1}};
+ const versions = {finance:{accrualsVersion:WB_ACCRUALS_VERSION},advertising:{spendVersion:1,cartVersion:1}};
  const ready = key => {
   const prior = sync[key];
   if (!prior?.nextAt || Date.now() >= prior.nextAt) return true;
@@ -166,7 +188,7 @@ export async function refreshWbRnp(pool,project,{fetcher=fetch,wait=pause,now=ne
  }
  if(ready('advertising')) {
   try {
-   const first=!(await pool.query(`select key from ${table} where key like 'wbFunnelDay:%' limit 1`)).rows.length;
+   const first=sync.advertising?.cartVersion!==1;
    const values=await collectWbAdvertising(settings.wbAdKey||token,shift(today,first?-14:-7),today,{fetcher,wait});
    await saveDays(pool,table,'wbFunnelDay:',values,today);
    await saveWbAdvertisingSpend(pool,table,values,today);

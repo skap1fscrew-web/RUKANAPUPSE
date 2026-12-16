@@ -13,7 +13,7 @@ const primaryGroups = [
   ["orders", "orderSum"],
   RNP_FINANCE_ROWS,
   ["priceBefore", "priceAfter", "priceDisc"],
-  ["internal", "drr", "adViews", "adClicks", "adCtr"],
+  ["internal", "drr", "adViews", "adClicks", "adCarts", "adCtr"],
   RNP_STOCK_METRICS,
 ];
 const promotion = ["bloggers", "vykupy", "razdachi", "stars", "wibes"];
@@ -32,11 +32,13 @@ const defaultRows = [...RNP_AUTOMATIC_ROWS, ...promotion];
 
 export function normalizeRnpRowSettings(saved, legacyRows, marketplace) {
   const legacy = Array.isArray(legacyRows) ? [...new Set(legacyRows.filter(id => id !== "promo"))] : null;
+  if (legacy?.includes("adClicks") && !legacy.includes("adCarts")) legacy.push("adCarts");
   const usesLegacyDefaults = legacy && legacy.length === RNP_AUTOMATIC_ROWS.length &&
     RNP_AUTOMATIC_ROWS.every(id => legacy.includes(id));
   const list = (value, fallback = []) => Array.isArray(value)
     ? [...new Set(value.filter(id => typeof id === "string" && id !== "promo"))] : fallback;
   const visible = list(saved?.visible, !legacy || usesLegacyDefaults ? [...defaultRows] : legacy);
+  if (visible.includes("adClicks") && !visible.includes("adCarts") && saved?.cartRowVersion !== 1) visible.push("adCarts");
   if (saved?.commentRowVersion !== 1 && !visible.includes(RNP_COMMENT_ROW)) visible.push(RNP_COMMENT_ROW);
   if (marketplace === "wb" && saved?.wbFinancialRowsVersion !== 1) {
     for (const id of RNP_FINANCE_ROWS) if (!visible.includes(id)) visible.push(id);
@@ -44,6 +46,7 @@ export function normalizeRnpRowSettings(saved, legacyRows, marketplace) {
   return {
     visible,
     commentRowVersion: 1,
+    cartRowVersion: 1,
     ...(marketplace === "wb" ? {wbFinancialRowsVersion:1} : {}),
     hiddenGroups: list(saved?.hiddenGroups),
     order: list(saved?.order),
@@ -84,4 +87,12 @@ export function moveRnpMetricGroup(groups, id, step) {
     [order[index],order[next]] = [order[next],order[index]];
   }
   return order;
+}
+
+// Ноль для отсутствующего товара допустим только в новом полном дневном отчёте.
+export function rnpAdCarts(meta, items, key) {
+  if (!meta?.complete || !items || !key) return null;
+  if (!Object.hasOwn(items, key)) return meta.cartsComplete === true ? 0 : null;
+  const value = items[key]?.carts;
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }

@@ -6,7 +6,7 @@ import RnpProductGroups from './RnpProductGroups';
 import RnpRowSettings, { RnpGeneralSettings, RnpRowSetMenu } from './RnpRowSettings';
 import { RNP_COMMENT_PREFIX, RnpCommentCell, RnpCommentEditor, rnpCommentKey } from './RnpComment';
 import { isRnpDayEntry, RnpDayEntries, RnpDayEntryCell } from './RnpDayEntries';
-import {RNP_AUTOMATIC_ROWS,RNP_COMMENT_ROW,RNP_FINANCE_ROWS,RNP_STOCK_METRICS,RNP_OZON_ACCRUALS,RNP_OZON_SALES_PRICE,RNP_OZON_TAX,RNP_OZON_PROFIT,RNP_OZON_ROI,RNP_REDEMPTION_WINDOW,getRnpMetricGroups,normalizeRnpRowSettings} from './lib/rnpRowSettings';
+import {rnpAdCarts,RNP_AUTOMATIC_ROWS,RNP_COMMENT_ROW,RNP_FINANCE_ROWS,RNP_STOCK_METRICS,RNP_OZON_ACCRUALS,RNP_OZON_SALES_PRICE,RNP_OZON_TAX,RNP_OZON_PROFIT,RNP_OZON_ROI,RNP_REDEMPTION_WINDOW,getRnpMetricGroups,normalizeRnpRowSettings} from './lib/rnpRowSettings';
 import {getActiveRnpRowSet,getRnpRowCatalog,getRnpTableGroups,getVisibleRnpRowIds,normalizeRnpRowSets} from './lib/rnpRowSets';
 import {RnpOzonAccrualCell,RnpOzonAccrualPopover,RnpOzonProfit,RnpOzonSalesPrice,RnpOzonTaxCell,rnpOzonAccrualItem,useRnpAccruals} from './RnpOzonAccruals';
 import TaxSettings from './TaxSettings';
@@ -10170,6 +10170,7 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
     { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" },
     { id: "adViews", label: "Показы РК", kind: "adFunnel" },
     { id: "adClicks", label: "Клики РК", kind: "adFunnel" },
+    ...(hasFinancialRows ? [{ id: "adCarts", label: "Корзины РК", kind: "adFunnel" }] : []),
     { id: "adCtr", label: "CTR", kind: "adFunnel" },
     ...RNP_TASKS.filter(task => task.id !== "promo"),
   ], []), [hasFinancialRows]);
@@ -10927,10 +10928,13 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
                       }
                       if (t.kind === "adFunnel") {
                         const meta=marketplace==="wb"?wbDay(d.key)?.advertising:d.key<=todayISO?ozAd?.funnelMeta?.[d.key]:null;
-                        const metrics=meta?.complete?((marketplace==="wb"?meta.items?.[p.wb]:ozAd?.funnel?.[d.key]?.[p.code])||{views:0,clicks:0}):null;
+                        const items=marketplace==="wb"?meta?.items:ozAd?.funnel?.[d.key];
+                        const productKey=marketplace==="wb"?p.wb:p.code;
+                        const metrics=meta?.complete?(items?.[productKey]||{views:0,clicks:0}):null;
                         const field={adViews:"views",adClicks:"clicks"}[t.id];
-                        const value=!metrics?null:t.id==="adCtr"?(metrics.views>0?metrics.clicks/metrics.views*100:null):metrics[field];
-                        const title=meta?.complete?`${t.label} · ${marketplace==="wb"?"кампании WB по nmID":"товарные кампании Ozon по SKU"}. ${t.id==="adCtr"?`Клики ${metrics.clicks} / показы ${metrics.views} × 100%. `:""}Обновлено ${new Date(meta.capturedAt||meta.checkedAt).toLocaleString("ru-RU")}`:"Рекламная статистика загружается в фоне";
+                        const value=t.id==="adCarts"?rnpAdCarts(meta,items,productKey):!metrics?null:t.id==="adCtr"?(metrics.views>0?metrics.clicks/metrics.views*100:null):metrics[field];
+                        const title=t.id==="adCarts" && value==null ? "Нет данных о добавлениях в корзину по рекламным кампаниям" :
+                          meta?.complete?`${t.id==="adCarts"?"Добавления в корзину по всем РК товара за день":t.label} · ${marketplace==="wb"?"кампании WB по nmID":"товарные кампании Ozon по SKU"}. ${t.id==="adCtr"?`Клики ${metrics.clicks} / показы ${metrics.views} × 100%. `:""}Обновлено ${new Date(meta.capturedAt||meta.checkedAt).toLocaleString("ru-RU")}`:"Рекламная статистика загружается в фоне";
                         return <td key={d.key} title={title} style={{textAlign:"center",fontWeight:600,fontSize:12,height:27,padding:0,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value==null?"—":Number(value).toLocaleString("ru-RU",{maximumFractionDigits:t.id==="adCtr"?2:0})+(t.id==="adCtr"?"%":"")}</td>;
                       }
                       if (t.id === "drr" && d.key <= todayISO && marketplace !== "ym") {

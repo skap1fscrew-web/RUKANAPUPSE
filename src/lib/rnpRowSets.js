@@ -49,13 +49,19 @@ export function normalizeRnpRowSets(saved, groups, legacy) {
     if (node.rows) {
       const add = addRows(node.rows);
       const existing = foldersUsed.get(node.id);
-      if (existing) existing.rows.push(...add);
-      else tree.push({id:node.id,rows:add});
+      if (existing) {
+        for (const id of add) {
+          const clicks = existing.rows.indexOf("adClicks");
+          if (id === "adCarts" && clicks >= 0) existing.rows.splice(clicks + 1, 0, id);
+          else existing.rows.push(id);
+        }
+      } else tree.push({id:node.id,rows:add});
     } else if (addRows([node.id]).length) tree.push(node);
   }
-  const base = {id:RNP_BASE_SET,name:"Базовый",tree,
-    visible:Array.isArray(storedBase?.visible)
-      ? known([...storedBase.visible,...migratedVisible.filter(id => newRows.has(id))]) : migratedVisible,
+  const visible = Array.isArray(storedBase?.visible)
+    ? known([...storedBase.visible,...migratedVisible.filter(id => newRows.has(id) && id !== "adCarts")]) : migratedVisible;
+  if (newRows.has("adCarts") && visible.includes("adClicks") && !visible.includes("adCarts")) visible.push("adCarts");
+  const base = {id:RNP_BASE_SET,name:"Базовый",tree,visible,
     expanded:uniqueStrings(storedBase?.expanded ?? legacy.expanded.map(folderId)).filter(id => folders.has(id)),
   };
   const usedIds = new Set([base.id]);
