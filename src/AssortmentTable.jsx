@@ -3479,7 +3479,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         const cp = products.find((x) => x.id === cardModal);
         if (!cp) return null;
         return (
-          <CardTasksModal
+          <CardTasksModal productAbc={productAbcState?.value}
             key={cp.id + ":" + cardUnitOpen}
             initialUnitOpen={cardUnitOpen}
             calculatorDraftOwner={userEmail}
@@ -6685,7 +6685,34 @@ const CARD_DASHBOARDS = [
   ["sizes", "РАЗМЕРЫ"], ["stock", "ОСТАТКИ"], ["salesDynamics", "ДИНАМИКА"],
 ];
 
-function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData: cachedMsData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, renderRnp, onCloseExpanded, onClose, initialUnitOpen = false }) {
+function CardTasksModal({ productAbc, project, product, calculatorDraftOwner, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData: cachedMsData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, renderRnp, onCloseExpanded, onClose, initialUnitOpen = false }) {
+  const savedMarket = lsGet(project + ":rnp.marketplace", "wb");
+  const abcMarket = savedMarket === "ozon" || (savedMarket === "ym" && project === "droprise") ? savedMarket : "wb";
+  const report = productAbc?.markets?.[abcMarket];
+  const abc = report?.rows?.find(row => row.id === String(product.id));
+  const abcTitle = ({ozon:"Ozon", wb:"ВБ", ym:"ЯМ"})[abcMarket] + " · " + abcRowTitle(report,abc);
+  const linkCode = String(product.code ?? "").trim();
+  const wbId = String(product.wb ?? "").trim();
+  const [links,setLinks] = useState(null);
+  useEffect(() => {
+    if (!linkCode) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch("/api/product-links?" + new URLSearchParams({project,code:linkCode}), {signal:controller.signal});
+        if (response.ok) setLinks({project,code:linkCode,data:await response.json()});
+      } catch (error) {
+        if (!controller.signal.aborted) console.warn("Ссылки на товар недоступны");
+      }
+    },250);
+    return () => {clearTimeout(timer); controller.abort();};
+  },[project,linkCode]);
+  const urls = links?.project === project && links.code === linkCode ? links.data : {};
+  const marketplaces = [
+    ["Ozon",urls.ozon,"#136aeb"],
+    ["ВБ",/^[1-9]\d*$/.test(wbId) && "https://www.wildberries.ru/catalog/"+wbId+"/detail.aspx","#8538b5"],
+    ["ЯМ",project === "droprise" && urls.ym,"#34363b"]
+  ];
   const ownStore = OWN_WAREHOUSES[project];
   const cardOverlayRootRef = useRef(null);
   const previewEnd = isoYMD(new Date());
@@ -6900,9 +6927,9 @@ function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], 
   return (
     <div ref={cardOverlayRootRef} className="product-detail-restyled fixed inset-0 z-50 flex flex-col bg-neutral-50" onClick={(e) => e.stopPropagation()}>
       {/* Шапка */}
-      <div className="flex items-stretch gap-3.5 bg-white px-5 py-2 sm:px-8">
+      <div className="flex items-start gap-2 bg-white px-2 py-2 sm:gap-3.5 sm:px-8">
         <input ref={photoRef} type="file" accept="image/*" className="hidden" onChange={onPhoto} />
-        <div className="group relative aspect-[3/4] shrink-0 self-stretch cursor-pointer overflow-hidden rounded-[7px] border border-neutral-200 bg-neutral-50 shadow-sm" onClick={() => photoRef.current && photoRef.current.click()} title={product.image ? "Заменить фото" : "Добавить фото"}>
+        <div className="group relative h-[92px] w-[69px] shrink-0 cursor-pointer overflow-hidden rounded-[7px] border border-neutral-200 bg-neutral-50 shadow-sm" onClick={() => photoRef.current && photoRef.current.click()} title={product.image ? "Заменить фото" : "Добавить фото"}>
           {product.image
             ? <img src={product.image} alt="" className="absolute inset-0 h-full w-full object-cover" />
             : <div className="absolute inset-0 flex items-center justify-center text-neutral-300"><ImagePlus size={20} /></div>}
@@ -6917,7 +6944,7 @@ function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], 
             value={product.code || ""}
             onChange={(e) => onSetField("code", e.target.value)}
             placeholder="Код"
-            style={{ width: Math.max(String(product.code || "").length, 3) + 2.4 + "ch" }}
+            style={{ fontWeight: 400, width: Math.max(String(product.code || "").length, 3) + 2.4 + "ch" }}
             className="product-identity-code -ml-1.5 h-[var(--product-code-line-height)] max-w-full rounded-md border-0 bg-transparent px-1.5 py-0 outline-none transition placeholder:text-neutral-400 hover:bg-neutral-100 focus:bg-neutral-100 focus:ring-1 focus:ring-neutral-300"
           />
           <input
@@ -6927,7 +6954,8 @@ function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], 
             placeholder="Название товара"
             className="product-identity-name -ml-1.5 h-[var(--product-identity-line-height)] w-full max-w-2xl rounded-lg border-0 px-1.5 py-0 tracking-tight hover:bg-neutral-100 focus:outline-none focus:ring-2 focus:ring-orange-200"
           />
-          <div className="relative mt-[.25em] flex flex-wrap items-start gap-2">
+          <div className="relative mt-[.25em] flex flex-wrap items-center gap-1.5">
+            <ProductAbcBadge value={abc?.category} manual={abc?.manual} title={abcTitle} />
             <div className="sm:relative">
               <button type="button" aria-expanded={statusOpen} onClick={() => setStatusOpen((v) => !v)} className={PRODUCT_CARD_PILL} style={curStatus ? { background: curStatus.color + "1f", color: curStatus.color } : { background: "#f1f1f3", color: "#9a9a9a" }}>
                 {curStatus ? curStatus.name : "Без статуса"}
@@ -6953,6 +6981,12 @@ function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], 
                 </>
               )}
             </div>
+            {marketplaces.map(([label,href,color]) => href ? (
+              <a key={label} href={href} target="_blank" rel="noopener noreferrer" aria-label={"Открыть товар на " + label}
+                style={{color}} className={PRODUCT_CARD_PILL + " bg-[#F5F6F8]"}>
+                {label}<ArrowUpRight size={13} aria-hidden="true" />
+              </a>
+            ) : null)}
           </div>
         </div>
         {(() => {
@@ -6989,7 +7023,7 @@ function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], 
         })()}
         <DashboardMenu options={availableDashboards} isVisible={dashboardVisible} onToggle={toggleDashboard}
           hint="Для всех товаров проекта в этом браузере" />
-        <button onClick={onClose} className="rounded-lg shrink-0 self-start p-2 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700" title="Закрыть"><X size={20} /></button>
+        <button onClick={onClose} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#EDF0F4] text-[#636877] transition hover:bg-[#E0E3EA]" title="Закрыть"><X size={16} /></button>
       </div>
 
       {/* Тело — дашборды */}

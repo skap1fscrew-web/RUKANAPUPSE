@@ -993,3 +993,10 @@ input[type="checkbox"]:not([role="switch"]):focus-visible {
   .ap-check[data-mixed=true]::before { content: "−"; }
   .ap-check[data-missed=true]::before { content: "•"; }
 }
+
+.product-identity .product-abc-category {
+  min-width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  font-size: 13px;
+}
