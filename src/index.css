@@ -257,7 +257,7 @@ body { margin: 0; }
   background: #EDF0F4 !important;
 }
 .product-dashboard-layout {
-  --product-dashboard-radius: 12px;
+  --product-dashboard-radius: 16px;
 }
 .product-detail-restyled section,
 .product-detail-restyled button.flex.h-full,
