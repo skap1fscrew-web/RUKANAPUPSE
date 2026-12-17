@@ -66,6 +66,56 @@ export function compileQuery(input, service=false) {
  const conflict=operation==='upsert'&&meta.json?` ON CONFLICT (${meta.key}) DO UPDATE SET ${meta.json}=excluded.${meta.json},updated_at=clock_timestamp()`:'';
  return {text:`INSERT INTO public.${table} (${keys.join(',')}) VALUES (${params.join(',')})${conflict} RETURNING ${projection}`,values};
 }
+async function guardPurchases(client, input) {
+ const reject = message => { throw new ApiError(409, message); };
+ const intent = input.purchaseEdit;
+ if (intent?.version !== 1 || !Array.isArray(intent.remove))
+  reject('Версия закупок устарела. Сохраните копию партии и обновите страницу.');
+ const {rows} = await client.query('SELECT value FROM public.' + input.table + ' WHERE key=$1 FOR UPDATE', ['purchaseBatches']);
+ if (input.operation === 'update') {
+  const expected = input.filters.find(f => f.column === 'value' && f.operator === 'eq').value;
+  if (!rows.length || !(await client.query('select $1::jsonb = $2::jsonb as same', [JSON.stringify(rows[0].value), expected])).rows[0].same) return false;
+ }
+ const previous = rows[0]?.value ?? [];
+ function index(list) {
+  if (!Array.isArray(list)) reject('Повреждён список закупок');
+  const map = new Map();
+  for (const row of list) {
+   if (typeof row?.id !== 'string' || !row.id || map.has(row.id)) reject('Повтор или отсутствие идентификатора в закупках');
+   map.set(row.id, row);
+  }
+  return map;
+ }
+ const next = index(input.row.value);
+ const before = index(previous);
+ const permitted = new Set(intent.remove.map(entry => JSON.stringify(entry)));
+ const added = new Set();
+ for (const [id, batch] of before) {
+  if (!next.has(id) && !permitted.has(JSON.stringify([id]))) reject('Отмена записи: партия исчезла без команды удаления');
+ }
+ for (const [id, batch] of next) {
+  const old = index(before.get(id)?.items ?? []);
+  const items = index(batch.items);
+  for (const [key, row] of old) {
+   if (!items.has(key) && !permitted.has(JSON.stringify([id,key,row.productId])))
+    reject('Отмена записи: товар исчез без команды удаления. Правки остались во вкладке.');
+  }
+  for (const [key, row] of items) {
+   if (old.has(key)) {
+    if (row.productId !== old.get(key).productId) reject('Нельзя заменить товар в существующей строке');
+   } else {
+    if (typeof row.productId !== 'string' || !row.productId) reject('Нет ссылки на товар');
+    added.add(row.productId);
+   }
+  }
+ }
+ if (added.size) {
+  const table = input.table === 'settings' ? 'products' : 'droprise_products';
+  const found = await client.query("SELECT id FROM public."+table+" WHERE id::text = ANY($1::text[]) AND coalesce(data->>'deletedAt','')='' FOR SHARE", [[...added]]);
+  if (found.rows.length !== added.size) throw new ApiError(422,'Карточка товара ещё не сохранена. Проверьте карточку и повторите сохранение партии.');
+ }
+}
+
 export async function runQuery(pool,input,actor,service=false) {
  const q=compileQuery(input,service);
  if(input.operation==='select'||!input.operation)return (await pool.query(q.text,q.values)).rows;
@@ -74,6 +124,12 @@ export async function runQuery(pool,input,actor,service=false) {
   await client.query('BEGIN');await client.query("select set_config('app.actor',$1,true)",[actor]);
   let actual=q;
   const key=input.row?.key||input.filters?.find(f=>f.column==='key'&&f.operator==='eq')?.value;
+  if (['settings','droprise_settings'].includes(input.table) && key === 'purchaseBatches') {
+   if (await guardPurchases(client, input) === false) {
+    await client.query('ROLLBACK');
+    return [];
+   }
+  }
   if(['settings','droprise_settings'].includes(input.table)&&input.row?.value&&['ozAd','ozSum','wbOrders','wbSales','wbOrdSum','wbAdSpend'].includes(key)){
    const old=(await client.query(`select value from public.${input.table} where key=$1 for update`,[key])).rows[0]?.value;
    actual=compileQuery({...input,row:{...input.row,value:mergeMetricSetting(key,old,input.row.value)}},service);

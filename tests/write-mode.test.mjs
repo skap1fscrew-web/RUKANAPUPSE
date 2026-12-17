@@ -60,6 +60,7 @@ test('Правка партии до подтверждения режима с�
   hook.edit([{id:'spring',qty:75}]);
   render(false);
   assert.equal(window.dispatchEvent(new Event('beforeunload',{cancelable:true})),false);
+  assert.equal(window.dispatchEvent(new Event('allplugs:before-update',{cancelable:true})),false);
   assert.equal(writes.length,0);
   assert.equal(JSON.parse(storage.get('draft')).local[0].qty,75);
   render(true);

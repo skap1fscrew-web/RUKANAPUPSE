@@ -1339,6 +1339,14 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const syncedJobsRef = useRef({}); // id -> JSON последней синхронизированной версии задачи
   const desiredJobsRef = useRef({}); // id -> JSON последнего желаемого значения
   const dirtyJobsRef = useRef(new Set()); // id задач с несохранённой локальной правкой
+  useEffect(() => {
+    const protect = event => {
+      if (!loaded || dirtyRef.current.products.size || dirtyRef.current.settings.size ||
+          dirtyJobsRef.current.size || savingDayEntries.current.size) event.preventDefault();
+    };
+    window.addEventListener('allplugs:before-update', protect);
+    return () => window.removeEventListener('allplugs:before-update', protect);
+  }, [loaded]);
   const pendingJobsKey = projectStorageKey("rnp-pending-jobs");
   const persistPendingJobs = () => {
     const upserts = {}, deletes = [];
@@ -4291,10 +4299,10 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
   const addBatch = () => { const id = uid(); const b = { id, name: `Партия #${list.length + 1}`, status: "draft", cny: defaultRates.cny || "", usd: defaultRates.usd || "", cargo: defaultRates.cargo || "", commission: "", insurance: "", items: [], payments: [] }; onChange((current) => [...current, b]); setActiveId(id); };
   const dupBatch = (id) => { const src = list.find((b) => b.id === id); if (!src) return; const nid = uid(); const copy = JSON.parse(JSON.stringify({ ...src, id: nid, name: `${src.name} (копия)`, items: (src.items || []).map((it) => ({ ...it, id: uid() })) })); onChange((current) => { const at = current.findIndex((b) => b.id === id); const next = current.slice(); next.splice(at + 1, 0, copy); return next; }); setActiveId(nid); };
   const renameBatch = (id, name) => onChange((current) => current.map((b) => (b.id === id ? { ...b, name: name.trim() || "Партия" } : b)));
-  const removeBatch = (id) => { onChange((current) => current.filter((b) => b.id !== id)); if (id === activeId) setActiveId(null); };
-  const patchBatch = (patch) => onChange((current) => current.map((batch) => (batch.id === active.id
+  const removeBatch = (id) => { onChange((current) => current.filter((b) => b.id !== id), [id]); if (id === activeId) setActiveId(null); };
+  const patchBatch = (patch, removal) => onChange((current) => current.map((batch) => (batch.id === active.id
     ? { ...batch, ...(typeof patch === "function" ? patch(batch) : patch) }
-    : batch)));
+    : batch)), removal);
   // производственный цикл партии
   const cyc = active && active.cycle;
   const cycStarted = !!(cyc && cyc.started && Array.isArray(cyc.stages));
@@ -4366,7 +4374,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
   const stageDev = (s) => { const d = cycDates[s.id]; if (!s.actualDate || !d || !d.endISO) return null; return Math.round((new Date(s.actualDate) - new Date(d.endISO)) / 86400000); }; // >0 позже плана
   const addItem = (productId) => { patchBatch((batch) => ({ items: [...(batch.items || []), { id: uid(), productId, priceCny: "", qty: "" }] })); setPicker(false); setPq(""); };
   const setItem = (iid, k, v) => patchBatch((batch) => ({ items: batch.items.map((it) => (it.id === iid ? { ...it, [k]: v } : it)) }));
-  const removeItem = (iid) => patchBatch((batch) => ({ items: batch.items.filter((it) => it.id !== iid) }));
+  const removeItem = (item) => patchBatch((batch) => ({ items: batch.items.filter((it) => it.id !== item.id) }), [active.id, item.id, item.productId]);
   // количество по размерам: обновляем qtyBySize и пересчитываем общий qty = сумма
   const setItemSizeQty = (iid, sid, v) => patchBatch((batch) => ({ items: batch.items.map((it) => {
     if (it.id !== iid) return it;
@@ -4810,7 +4818,7 @@ function PurchasesBoard({ focusId = null, batches, workingBatches, onChange, arc
                     <span className="purchase-line-flag-label text-xs text-[#636877]">Сертификат</span>
                   </label></td>
                   <td className="purchase-line-remove text-center">
-                    <button type="button" onClick={() => removeItem(it.id)} aria-label={`Убрать из партии ${productLabel}`} title="Убрать из партии" className="inline-flex p-0.5 text-neutral-400 hover:text-red-500"><X size={14} aria-hidden="true" /></button>
+                    <button type="button" onClick={() => removeItem(it)} aria-label={`Убрать из партии ${productLabel}`} title="Убрать из партии" className="inline-flex p-0.5 text-neutral-400 hover:text-red-500"><X size={14} aria-hidden="true" /></button>
                   </td>
                 </tr>
                 );

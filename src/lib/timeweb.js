@@ -50,6 +50,7 @@ export function createTimewebClient({base='',fetcher=globalThis.fetch,scope=glob
   eq(column,value){this.input.filters.push({column,operator:'eq',value});return this;}
   neq(column,value){this.input.filters.push({column,operator:'neq',value});return this;}
   like(column,value){this.input.filters.push({column,operator:'like',value});return this;}
+  purchaseEdit(remove){this.input.purchaseEdit={version:1,remove};return this;}
   maybeSingle(){this.single=true;return this;}
   upsert(row){this.input.operation='upsert';this.input.row=row;return this;}
   insert(row){this.input.operation='insert';this.input.row=row;return this;}

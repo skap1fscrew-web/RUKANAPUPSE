@@ -86,7 +86,7 @@ export function createProjectCloud(project = "melori") {
     return data;
   }
 
-  async function savePurchaseBatches(base, local) {
+  async function savePurchaseBatches(base, local, remove) {
     for (let attempt = 0; attempt < 4; attempt++) {
       const row = await readPurchaseBatchesRow();
       const previous = row?.value ?? [];
@@ -95,7 +95,7 @@ export function createProjectCloud(project = "melori") {
       const query = row
         ? settings().update({ value: merged }).eq("key", purchaseBatchKey).eq("value", JSON.stringify(previous))
         : settings().insert({ key: purchaseBatchKey, value: merged });
-      const { data, error } = await query.select("value").maybeSingle();
+      const { data, error } = await query.purchaseEdit(remove).select("value").maybeSingle();
       if (error && (row || error.status !== 409)) throw error;
       if (data) return data.value;
     }
@@ -152,7 +152,7 @@ export function createProjectCloud(project = "melori") {
   return {
     fetchAll, subscribe,
     readPurchaseBatches: async () => (await readPurchaseBatchesRow())?.value ?? [],
-    savePurchaseBatches: (base, local) => write("setting:" + purchaseBatchKey, () => savePurchaseBatches(base, local)),
+    savePurchaseBatches: (base, local, remove = []) => write("setting:" + purchaseBatchKey, () => savePurchaseBatches(base, local, remove)),
     fetchReportNotes: async () => {
       const { data, error } = await timewebClient.from(tables.settings).select("key,value").like("key", "report-note:%");
       if (error) throw error;

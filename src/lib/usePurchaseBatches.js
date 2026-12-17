@@ -3,13 +3,13 @@ import { equalPurchaseValue, mergePurchaseBatches } from './purchaseBatchMerge.j
 
 export function usePurchaseBatches({ draftKey, read, save, enabled, onError }) {
   const [batches, show] = useState([]);
-  const state = useRef({ base: [], local: [], initialized: false, saving: null, receivedWhileSaving: false });
+  const state = useRef({ base: [], local: [], remove: [], initialized: false, saving: null, receivedWhileSaving: false });
   const current = state.current;
   const isDirty = () => !equalPurchaseValue(current.base, current.local);
 
   function rememberDraft() {
     try {
-      if (isDirty()) sessionStorage.setItem(draftKey, JSON.stringify({ base: current.base, local: current.local }));
+      if (isDirty()) sessionStorage.setItem(draftKey, JSON.stringify({ base: current.base, local: current.local, remove: current.remove }));
       else sessionStorage.removeItem(draftKey);
     } catch (error) {
       console.error('[Закупки] не удалось сохранить черновик вкладки', error);
@@ -37,6 +37,7 @@ export function usePurchaseBatches({ draftKey, read, save, enabled, onError }) {
       if (Array.isArray(draft?.base) && Array.isArray(draft?.local)) {
         current.base = draft.base;
         current.local = draft.local;
+        current.remove = Array.isArray(draft.remove) ? draft.remove : [];
       }
     } catch (error) {
       console.error('[Закупки] не удалось загрузить черновик вкладки', error);
@@ -44,10 +45,12 @@ export function usePurchaseBatches({ draftKey, read, save, enabled, onError }) {
     show(current.local);
   }
 
-  function edit(update) {
+  function edit(update, removal) {
     const next = typeof update === 'function' ? update(current.local) : update;
     if (equalPurchaseValue(current.local, next)) return;
+    if (removal) current.remove = [...current.remove, removal];
     current.local = next;
+    if (!isDirty() && !current.saving) current.remove = [];
     rememberDraft();
     show(next);
   }
@@ -60,10 +63,12 @@ export function usePurchaseBatches({ draftKey, read, save, enabled, onError }) {
       while (isDirty() || current.receivedWhileSaving) {
         if (isDirty()) {
           const submitted = current.local;
-          const saved = await save(current.base, submitted);
+          const removals = current.remove || [];
+          const saved = await save(current.base, submitted, removals);
           const rebased = current.local === submitted
             ? saved
             : mergePurchaseBatches(submitted, current.local, saved);
+          current.remove = (current.remove || []).slice(removals.length);
           current.base = saved;
           current.local = rebased;
           rememberDraft();
@@ -95,7 +100,11 @@ export function usePurchaseBatches({ draftKey, read, save, enabled, onError }) {
       event.returnValue = true;
     };
     window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
+    window.addEventListener('allplugs:before-update', warn);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+      window.removeEventListener('allplugs:before-update', warn);
+    };
   }, [batches]);
 
   useEffect(() => {
@@ -107,7 +116,7 @@ export function usePurchaseBatches({ draftKey, read, save, enabled, onError }) {
       catch (error) {
         if (cancelled) return;
         onError(error);
-        if (error.code !== 'PURCHASE_CONFLICT' && ![400, 401, 403, 413].includes(error.status)) {
+        if (error.code !== 'PURCHASE_CONFLICT' && ![400, 401, 403, 409, 413].includes(error.status)) {
           retry = setTimeout(run, 10000);
         }
       }
