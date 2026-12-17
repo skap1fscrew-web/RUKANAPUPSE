@@ -151,6 +151,16 @@ export function createProjectCloud(project = "melori") {
 
   return {
     fetchAll, subscribe,
+    async saveProductPlan(id, before, value) {
+      const key = "productPlan:" + id;
+      const query = before == null
+        ? settings().insert({ key, value })
+        : settings().update({ value }).eq("key",key).eq("value",JSON.stringify(before));
+      const { data, error } = await query.select("value").maybeSingle();
+      if (error && error.status !== 409) throw error;
+      if (!data) throw new Error("План уже изменён. Скопируйте свой текст и откройте план заново.");
+      return data.value;
+    },
     readPurchaseBatches: async () => (await readPurchaseBatchesRow())?.value ?? [],
     savePurchaseBatches: (base, local, remove = []) => write("setting:" + purchaseBatchKey, () => savePurchaseBatches(base, local, remove)),
     fetchReportNotes: async () => {

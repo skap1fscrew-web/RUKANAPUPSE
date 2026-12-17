@@ -29,6 +29,7 @@ import { invokeFunction } from "./lib/timewebClient";
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useId, startTransition, memo, Fragment } from "react";
 import ReconciliationBoard from "./ReconciliationBoard";
 import OzonMiniCalculator from "./OzonMiniCalculator";
+import ProductPlan from "./ProductPlan";
 import ProductCardCalculator from "./ProductCardCalculator";
 import { calculatorDraftKey } from "./lib/useCalculatorDraft";
 import { createProjectCloud } from "./lib/cloud";
@@ -1037,7 +1038,7 @@ const SubjectsDatalist = memo(function SubjectsDatalist({ subjects }) {
 const BATCH_ARCHIVE_PREFIX = "purchaseBatchArchive:";
 
 export default function AssortmentTable({ userEmail = null, onSignOut, project = "melori", onProjectChange, initialTab = null, serverReadOnly = false, projectCloud, taskBoardRef, pinnedTaskId, onTogglePinnedTask, onMinimizePinnedTask }) {
-  const { fetchAll, upsertProduct, deleteProductRow, upsertSetting, upsertJobRow, deleteJobRow, subscribe, readPurchaseBatches, savePurchaseBatches, saveRnpDayEntries } = useMemo(() => projectCloud ?? createProjectCloud(project), [project, projectCloud]);
+  const { fetchAll, saveProductPlan, upsertProduct, deleteProductRow, upsertSetting, upsertJobRow, deleteJobRow, subscribe, readPurchaseBatches, savePurchaseBatches, saveRnpDayEntries } = useMemo(() => projectCloud ?? createProjectCloud(project), [project, projectCloud]);
   const [projectLoadError, setProjectLoadError] = useState("");
   const [switchingProject, setSwitchingProject] = useState(false);
   const projectStorageKey = (key) => project === "melori" ? key : project + ":" + key;
@@ -1057,6 +1058,11 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     onError: (error) => setToast({ text: error.message, showPurchases: false }),
   });
   const [batchArchive, setBatchArchive] = useState({});
+  const [plans, setPlans] = useState({});
+  const onSavePlan = serverReadOnly === false && saveProductPlan ? async (id, before, value) => {
+    const saved = await saveProductPlan(id, before, value);
+    setPlans(prev => ({...prev, ["productPlan:" + id]: saved}));
+  } : undefined;
   const [rnpComments, setRnpComments] = useState({});
   const [archiveSaving, setArchiveSaving] = useState(false);
   const workingPurchaseBatches = useMemo(() => purchaseBatches.filter((batch) => !batchArchive[batch.id]), [purchaseBatches, batchArchive]);
@@ -1408,6 +1414,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     (async () => {
       try {
         const { products: prods, settings, jobs: jobRows } = await fetchAll();
+        setPlans(Object.fromEntries(Object.entries(settings).filter(([key]) => key.startsWith("productPlan:"))));
         const norm = (prods || []).map(normalizeProduct);
         // у старых товаров нет даты добавления — проставляем по текущему порядку списка (сверху самый старый)
         const base = Date.now() - (norm.length + 1) * 1000;
@@ -1744,6 +1751,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
       },
       onJobDelete: (id) => { if (dirtyJobsRef.current.has(id)) return; delete syncedJobsRef.current[id]; setJobs((prev) => prev.filter((x) => x.id !== id)); },
       onSetting: (key, value) => {
+        if (key.startsWith("productPlan:")) { setPlans(prev => ({...prev,[key]: value})); return; }
         if (key === "purchaseBatches") { receivePurchaseBatches(value); return; }
         const js = stableJson(value);
         if (syncedRef.current.settings[key] === js) return;
@@ -3334,7 +3342,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         )}
 
         {activeTab === "summary" && <SummaryTab ozData={ozData} userId={myProfile?.id ?? userEmail} project={project} ozAccount={ozCfg?.clientId} products={products} loaded={loaded} />}
-        {activeTab === "rnp" && <RnpOverview refreshTransit={refreshTransit} wbWay={wbWay} userEmail={userEmail} ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} wbOrdersMeta={wbOrdersMeta} wbOrdSumMeta={wbOrdSumMeta} purchaseBatches={purchaseBatches} onOpen={(id, options) => { setCardUnitOpen(!!options?.unit); setCardModal(id); }} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} productAbc={productAbcState?.value} comments={rnpComments} onSaveComment={setRnpCommentForMarket} bloggerDB={rnpBloggerOptions} onSaveDayEntries={canSaveRnpDayEntries ? commitRnpDayEntries : undefined} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
+        {activeTab === "rnp" && <RnpOverview plans={plans} onSavePlan={onSavePlan} refreshTransit={refreshTransit} wbWay={wbWay} userEmail={userEmail} ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} wbOrdersMeta={wbOrdersMeta} wbOrdSumMeta={wbOrdSumMeta} purchaseBatches={purchaseBatches} onOpen={(id, options) => { setCardUnitOpen(!!options?.unit); setCardModal(id); }} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} productAbc={productAbcState?.value} comments={rnpComments} onSaveComment={setRnpCommentForMarket} bloggerDB={rnpBloggerOptions} onSaveDayEntries={canSaveRnpDayEntries ? commitRnpDayEntries : undefined} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
 
         {activeTab === "strategy" && blockEl("strategy")}
 
@@ -3474,7 +3482,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             key={cp.id + ":" + cardUnitOpen}
             initialUnitOpen={cardUnitOpen}
             calculatorDraftOwner={userEmail}
-            renderRnp={(onClose) => (<RnpOverview refreshTransit={refreshTransit} wbWay={wbWay} userEmail={userEmail} singleProduct onClose={onClose} ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={[withConst(cp)]} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={() => {}} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} productAbc={productAbcState?.value} comments={rnpComments} onSaveComment={setRnpCommentForMarket} bloggerDB={rnpBloggerOptions} onSaveDayEntries={canSaveRnpDayEntries ? commitRnpDayEntries : undefined} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />)}
+            renderRnp={(onClose) => (<RnpOverview plans={plans} onSavePlan={onSavePlan} refreshTransit={refreshTransit} wbWay={wbWay} userEmail={userEmail} singleProduct onClose={onClose} ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={[withConst(cp)]} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={() => {}} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} productAbc={productAbcState?.value} comments={rnpComments} onSaveComment={setRnpCommentForMarket} bloggerDB={rnpBloggerOptions} onSaveDayEntries={canSaveRnpDayEntries ? commitRnpDayEntries : undefined} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />)}
             onCloseExpanded={() => setCardCalculator(null)}
             project={project}
             msData={msData} msReady={!!(msCfg && msCfg.token)} msLoading={msLoading} onFetchMs={() => { fetchMs(); }} ozStockData={ozData} wbWayData={wbWay}
@@ -10158,7 +10166,7 @@ function closingPriceTitle(market, snapshot, price) {
   return [title, ...details.map(({value,variants}) => formatPrice(value) + (variants?.length ? " — " + variants.join(", ") : ""))].join("\n");
 }
 
-function RnpOverview({ refreshTransit, wbWay, singleProduct = false, userEmail, ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, wbOrdersMeta = {}, wbOrdSumMeta = {}, purchaseBatches = [], onOpen, onOpenCalculator, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetFunds, productAbc, comments, onSaveComment, bloggerDB = [], onSaveDayEntries, onClose }) {
+function RnpOverview({ plans = {}, onSavePlan, refreshTransit, wbWay, singleProduct = false, userEmail, ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, wbOrdersMeta = {}, wbOrdSumMeta = {}, purchaseBatches = [], onOpen, onOpenCalculator, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetFunds, productAbc, comments, onSaveComment, bloggerDB = [], onSaveDayEntries, onClose }) {
   const [marketplace, setMarketplace] = useState(() => {
     const saved = lsGet(project + ":rnp.marketplace", "wb");
     return ["wb", "ozon", "ym"].includes(saved) ? saved : "wb";
@@ -10791,6 +10799,7 @@ function RnpOverview({ refreshTransit, wbWay, singleProduct = false, userEmail, 
                                 <ProductAbcBadge value={abcRow?.category} manual={abcRow?.manual} title={abcRowTitle(abcReport, abcRow)} />
                                 <button onClick={() => setFocusId(f => f === p.id ? null : p.id)} aria-label={focusId === p.id ? "Выйти из фокуса" : "Фокус на этом товаре"} aria-pressed={focusId === p.id} title={focusId === p.id ? "Выйти из фокуса" : "Фокус на этом товаре"} className={RNP_PRODUCT_ACTION + " " + (focusId === p.id ? "bg-[#1E2023] text-white" : "bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]")}><Focus size={14} /></button>
                                 {!manualYandex && <button onClick={(event) => onOpenCalculator?.(p.id, event.currentTarget, marketplace)} aria-label={marketplace === "ym" ? "Калькулятор Яндекс Маркета" : marketplace === "ozon" ? "Калькулятор Ozon" : "Калькулятор Wildberries"} title={marketplace === "ym" ? "Калькулятор Яндекс Маркета" : marketplace === "ozon" ? "Калькулятор Ozon" : "Калькулятор Wildberries"} className={RNP_PRODUCT_ACTION + " bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]"}><Calculator size={14} /></button>}
+                                <ProductPlan key={p.id} product={p} plan={plans["productPlan:" + p.id]} onSave={onSavePlan} actionClass={RNP_PRODUCT_ACTION} />
                               </div>
                             </div>
 
