@@ -1,6 +1,6 @@
 import {useEffect, useLayoutEffect, useRef, useState} from "react";
 import {createPortal} from "react-dom";
-import {Check, ChevronDown, ChevronRight, ChevronUp, Folder, FolderOpen, FolderOutput, GripVertical, List, Pencil, Plus, Search, Trash2, X} from "lucide-react";
+import {Check, ChevronDown, ChevronRight, ChevronUp, CornerDownRight, CornerUpLeft, GripVertical, List, Pencil, Plus, Search, Trash2, X} from "lucide-react";
 import {uid} from "./lib/jobState";
 import {RNP_REDEMPTION_WINDOW} from "./lib/rnpRowSettings";
 import {getActiveRnpRowSet, getVisibleRnpRowIds, moveRnpTreeItem, reorderRnpItems, RNP_BASE_SET} from "./lib/rnpRowSets";
@@ -147,15 +147,14 @@ export default function RnpRowSettings({id,anchor,catalog,profile,initialCreate,
   const set = getActiveRnpRowSet(draft);
   const base = set.id === RNP_BASE_SET;
   const visible = new Set(getVisibleRnpRowIds(set));
-  const folderNodes = base ? set.tree.filter(node => node.rows) : [];
-  const needle = searchText(query);
-  const matches = rowId => searchText(rowLabel(catalog.tasks.get(rowId))).includes(needle);
-  const folderMatches = folderId => searchText(catalog.folders.get(folderId).label).includes(needle);
-  const inside = rowId => folderNodes.find(folder => folder.rows.includes(rowId));
-  const matchingIds = needle
-    ? (base ? set.tree.flatMap(node => node.rows
-      ? node.rows.filter(rowId => folderMatches(node.id) || matches(rowId)) : matches(node.id) ? [node.id] : [])
-      : [...catalog.tasks.keys()].filter(matches)) : [...catalog.tasks.keys()];
+  const tree=set.tree ?? [...set.rows,...[...catalog.tasks.keys()].filter(id=>!visible.has(id))].map(id=>({id,rows:[]}));
+  const needle=searchText(query);
+  const matches=id=>searchText(rowLabel(catalog.tasks.get(id))).includes(needle);
+  const inside=id=>tree.find(node=>node.rows.includes(id));
+  const matchingIds=tree.flatMap(node=>matches(node.id)?[node.id,...node.rows]:node.rows.filter(matches));
+  function editTree(transform) {
+    updateSet(item=>({...item,tree:transform(tree),expanded:item.expanded??[]}));
+  }
 
   useEffect(() => { onPreview(draft === original ? null : draft); },[draft,original,onPreview]);
   useLayoutEffect(() => {
@@ -207,16 +206,16 @@ export default function RnpRowSettings({id,anchor,catalog,profile,initialCreate,
   }
 
   function moveTree(rowId,target,placement) {
-    updateSet(item => ({...item,tree:moveRnpTreeItem(item.tree,rowId,target,placement)}));
+    editTree(nodes=>moveRnpTreeItem(nodes,rowId,target,placement));
     const owner = placement === "inside" ? target : inside(target)?.id;
     if (owner) setExpandedFolders(previous => setVisibility(previous,[owner],true));
     setFolderPicker(null);
   }
 
   function moveNode(id,step,owner) {
-    updateSet(item => ({...item,tree:owner ? item.tree.map(node => node.id === owner.id
-      ? {...node,rows:reorderRnpItems(node.rows,node.rows.indexOf(id),step)} : node)
-      : reorderRnpItems(item.tree,item.tree.findIndex(node => node.id === id),step)}));
+    editTree(nodes=>owner ? nodes.map(node=>node.id===owner.id
+      ? {...node,rows:reorderRnpItems(node.rows,node.rows.indexOf(id),step)}:node)
+      :reorderRnpItems(nodes,nodes.findIndex(node=>node.id===id),step));
   }
 
   function grip(id,label,enabled = true) {
@@ -243,12 +242,13 @@ export default function RnpRowSettings({id,anchor,catalog,profile,initialCreate,
     const target = document.elementFromPoint(event.clientX,event.clientY)?.closest("[data-rnp-drop]");
     if (!source || !target || !rowsList.current?.contains(target)) return null;
     const id = target.dataset.rnpDrop;
-    if (source === id || (catalog.folders.has(source) && inside(id))) return null;
-    if (catalog.folders.has(id) && catalog.tasks.has(source)) {
-      return inside(source)?.id === id ? null : {id,placement:"inside"};
-    }
-    const rect = target.getBoundingClientRect();
-    return {id,placement:event.clientY > rect.top+rect.height/2 ? "after" : "before"};
+    const parent=tree.find(node=>node.id===source)?.rows.length;
+    if(source===id || (parent && inside(id)))return null;
+    const rect=target.getBoundingClientRect();
+    const position=(event.clientY-rect.top)/rect.height;
+    if(!parent && !inside(id) && position>0.23 && position<0.77)
+      return inside(source)?.id===id?null:{id,placement:"inside"};
+    return {id,placement:position>0.5?"after":"before"};
   }
 
   function resetDrag() {
@@ -261,12 +261,7 @@ export default function RnpRowSettings({id,anchor,catalog,profile,initialCreate,
     const target = dropTargetAt(event);
     resetDrag();
     if (!target) return;
-    if (base) moveTree(source,target.id,target.placement);
-    else updateSet(item => {
-      const rows = item.rows.filter(rowId => rowId !== source);
-      rows.splice(rows.indexOf(target.id) + Number(target.placement === "after"),0,source);
-      return {...item,rows};
-    });
+    moveTree(source,target.id,target.placement);
   }
 
   function renderMetric(id,index,length,owner) {
@@ -274,30 +269,30 @@ export default function RnpRowSettings({id,anchor,catalog,profile,initialCreate,
     const label = rowLabel(task);
     const open = folderPicker === id;
     return <li key={id}>
-      <div className="rnp-settings-line" data-rnp-drop={base || index >= 0 ? id : undefined}
+      <div className="rnp-settings-line" data-rnp-drop={id}
         data-drop={drop?.id === id ? drop.placement : undefined}>
-        {grip(id,label,base || index >= 0)}
+        {grip(id,label)}
         <label className="rnp-settings-metric">
           <span>{label}</span>
           <Switch label={"Показывать строку: " + label} checked={visible.has(id)} onChange={checked => changeVisibility([id],checked)} />
         </label>
-        {base && folderNodes.length > 0 && <button type="button" className="rnp-settings-icon rnp-settings-move"
-          aria-label={"Переместить в папку: " + label} title="Переместить в папку" aria-expanded={open}
-          onClick={() => setFolderPicker(open ? null : id)}><FolderOutput size={15} /></button>}
+        {owner && <button type="button" className="rnp-settings-icon rnp-settings-move" title="Вынести на верхний уровень" aria-label={"Вынести на верхний уровень · "+label} onClick={()=>moveTree(id,owner.id,"after")}><CornerUpLeft size={15}/></button>}
+        {!owner && tree.length > 1 && <button type="button" className="rnp-settings-icon rnp-settings-move"
+          aria-label={"Вложить в строку: " + label} title="Вложить в строку" aria-expanded={open}
+          onClick={() => setFolderPicker(open ? null : id)}><CornerDownRight size={15} /></button>}
         <Order label={label} index={index} length={length} onMove={step => {
-          if (base) moveNode(id,step,owner);
-          else updateSet(item => ({...item,rows:reorderRnpItems(item.rows,item.rows.indexOf(id),step)}));
+          moveNode(id,step,owner);
         }} />
       </div>
-      {base && open && <div ref={destination} className="rnp-settings-options rnp-settings-destination" aria-label="Папка назначения" role="group"
+      {open && <div ref={destination} className="rnp-settings-options rnp-settings-destination" aria-label="Главная строка" role="group"
         onKeyDown={event => {
           if (event.key !== "Escape") return;
           event.stopPropagation();
           event.currentTarget.parentElement.querySelector(".rnp-settings-move")?.focus({preventScroll:true});
           setFolderPicker(null);
         }}>
-        <p>Переместить в</p>
-        <Options items={[{id:"",name:"Отдельная строка"},...folderNodes.map(folder => ({id:folder.id,name:catalog.folders.get(folder.id).label}))]}
+        <p>Вложить в строку</p>
+        <Options items={[{id:"",name:"Отдельная строка"},...tree.filter(node=>node.id!==id).map(node=>({id:node.id,name:rowLabel(catalog.tasks.get(node.id))}))]}
           value={owner?.id ?? ""} onSelect={target => {
             if ((owner?.id ?? "") === target) setFolderPicker(null);
             else moveTree(id,target || null,target ? "inside" : "after");
@@ -306,36 +301,35 @@ export default function RnpRowSettings({id,anchor,catalog,profile,initialCreate,
     </li>;
   }
 
-  const lines = base ? set.tree.flatMap((node,index) => {
-    if (!node.rows) return !needle || matches(node.id) ? [renderMetric(node.id,index,set.tree.length)] : [];
-    const children = node.rows.filter(rowId => !needle || matches(rowId) || folderMatches(node.id));
-    if (needle && !children.length) return [];
-    const label = catalog.folders.get(node.id).label;
-    const expanded = Boolean(needle) || expandedFolders.includes(node.id);
+  const lines = tree.flatMap((node,index) => {
+    if (!node.rows.length) return matches(node.id) ? [renderMetric(node.id,index,tree.length)] : [];
+    const children=node.rows.filter(id=>matches(node.id)||matches(id));
+    if(!children.length)return [];
+    const label=rowLabel(catalog.tasks.get(node.id));
+    const expanded=Boolean(needle)||expandedFolders.includes(node.id);
     return [<li key={node.id}>
-      <div className="rnp-settings-line" data-rnp-drop={node.id} data-drop={drop?.id === node.id ? drop.placement : undefined}>
+      <div className="rnp-settings-line" data-rnp-drop={node.id} data-drop={drop?.id===node.id?drop.placement:undefined}>
         {grip(node.id,label)}
         <button type="button" className="rnp-settings-folder" aria-expanded={expanded} disabled={Boolean(needle)}
-          onClick={() => setExpandedFolders(previous => setVisibility(previous,[node.id],!expanded))}>
-          {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-          {expanded ? <FolderOpen size={15} /> : <Folder size={15} />}
+          onClick={()=>setExpandedFolders(previous=>setVisibility(previous,[node.id],!expanded))}>
+          {expanded?<ChevronDown size={13}/>:<ChevronRight size={13}/>}
           <span>{label}</span><small>{node.rows.length}</small>
         </button>
-        <Order label={label} index={index} length={set.tree.length} onMove={step => moveNode(node.id,step)} />
+        <label className="rnp-settings-metric"><Switch label={"Показывать строку: "+label} checked={visible.has(node.id)} onChange={checked=>changeVisibility([node.id],checked)}/></label>
+        <Order label={label} index={index} length={tree.length} onMove={step => moveNode(node.id,step)} />
       </div>
       {expanded && <ul className="rnp-settings-folder-rows">
         {children.map(rowId => renderMetric(rowId,node.rows.indexOf(rowId),node.rows.length,node))}
         {!children.length && <li className="rnp-settings-muted">Перетащите сюда строку</li>}
         {!needle && children.length > 0 && <li className="rnp-settings-default">
-          <label><input type="checkbox" checked={set.expanded.includes(node.id)} onChange={event => {
+          <label><input type="checkbox" checked={set.expanded?.includes(node.id)} onChange={event => {
             const checked = event.target.checked;
-            updateSet(item => ({...item,expanded:setVisibility(item.expanded,[node.id],checked)}));
+            updateSet(item => ({...item,expanded:setVisibility(item.expanded??[],[node.id],checked)}));
           }} /> Раскрывать в таблице по умолчанию</label>
         </li>}
       </ul>}
     </li>];
-  }) : [...set.rows,...[...catalog.tasks.keys()].filter(rowId => !visible.has(rowId))]
-    .filter(rowId => !needle || matches(rowId)).map(rowId => renderMetric(rowId,set.rows.indexOf(rowId),set.rows.length));
+  });
 
   return <Popup id={id} anchor={anchor} title="Настройка строк" width={430} onClose={onClose} className="rnp-settings-editor">
     {close => <>
@@ -396,7 +390,7 @@ export default function RnpRowSettings({id,anchor,catalog,profile,initialCreate,
       </fieldset>
       <div className="rnp-settings-list-head" aria-hidden="true"><span>Метрика</span><span>Порядок</span></div>
       <div className="rnp-settings-scroll">
-        {lines.length ? <ul ref={rowsList} className="rnp-settings-rows" aria-label={base ? "Папки и строки базового набора" : "Все показатели"} inert={form ? "" : undefined}>{lines}</ul>
+        {lines.length ? <ul ref={rowsList} className="rnp-settings-rows" aria-label={base ? "Строки базового набора" : "Все показатели"} inert={form ? "" : undefined}>{lines}</ul>
           : <p className="rnp-settings-muted">Метрики не найдены</p>}
       </div>
       <footer className="rnp-settings-footer">

@@ -1,17 +1,10 @@
 export const RNP_BASE_SET = "base";
 
-const folderLabels = {
-  orders:"Заказы", ozonRoi:"Финансы", priceBefore:"Цены", internal:"Реклама",
-  totalStock:"Остатки", roiForecast:"Прогнозы", bloggers:"Продвижение",
-};
-const folderId = id => "folder:" + id;
 const uniqueStrings = value => Array.isArray(value) ? [...new Set(value.filter(id => typeof id === "string"))] : [];
 
 export function getRnpRowCatalog(groups) {
   return {
     tasks:new Map(groups.flatMap(group => group.tasks.map(task => [task.id,task]))),
-    folders:new Map(groups.filter(group => group.tasks.length > 1)
-      .map(group => [folderId(group.id),{label:folderLabels[group.id] ?? group.label, primary:group.id}])),
   };
 }
 
@@ -19,78 +12,71 @@ export const getActiveRnpRowSet = profile => profile.sets.find(set => set.id ===
 export const getVisibleRnpRowIds = set => set.id === RNP_BASE_SET ? set.visible : set.rows;
 
 export function normalizeRnpRowSets(saved, groups, legacy) {
-  const {tasks,folders} = getRnpRowCatalog(groups);
+  const {tasks} = getRnpRowCatalog(groups);
   const known = ids => uniqueStrings(ids).filter(id => tasks.has(id));
   const ranks = new Map(legacy.order.map((id,index) => [id,index]));
   const original = [...groups].sort((a,b) => (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size));
-  const defaultTree = original.map(group => group.tasks.length > 1
-    ? {id:folderId(group.id), rows:group.tasks.map(task => task.id)} : {id:group.id});
+  const defaults = original.map(group => ({id:group.id,rows:group.tasks.slice(1).map(t=>t.id)}));
+  // Старые папки могли содержать главную метрику на любой позиции.
+  function restore(nodes) {
+    const used=new Set(), tree=[];
+    for (const node of nodes) {
+      const old=node?.id?.startsWith?.("folder:");
+      const primary=old ? node.id.slice(7) : node?.id;
+      const ids=known(old ? node.rows : [primary,...uniqueStrings(node?.rows)]).filter(id=>!used.has(id));
+      if(!ids.length)continue;
+      const id=ids.includes(primary)?primary:ids[0];
+      ids.forEach(key=>used.add(key));
+      tree.push({id,rows:ids.filter(key=>key!==id)});
+    }
+    return {tree,used};
+  }
+  const expanded=ids=>uniqueStrings(ids).map(id=>id.replace(/^folder:/,"")).filter(id=>tasks.has(id));
   const migratedVisible = original.filter(group => !legacy.hiddenGroups.includes(group.id))
     .flatMap(group => group.tasks.map(task => task.id).filter(id => legacy.visible.includes(id)));
   const savedSets = Array.isArray(saved?.sets) ? saved.sets : [];
   const storedBase = savedSets.find(set => set?.id === RNP_BASE_SET);
-  const rowsUsed = new Set(), foldersUsed = new Map(), tree = [];
-  function addRows(ids) {
-    return known(ids).filter(id => {
-      if (rowsUsed.has(id)) return false;
-      rowsUsed.add(id);
-      return true;
-    });
-  }
-  for (const node of Array.isArray(storedBase?.tree) ? storedBase.tree : defaultTree) {
-    if (folders.has(node?.id) && !foldersUsed.has(node.id)) {
-      const folder = {id:node.id, rows:addRows(node.rows)};
-      foldersUsed.set(node.id,folder);
-      tree.push(folder);
-    } else if (addRows([node?.id]).length) tree.push({id:node.id});
-  }
-  const newRows = new Set([...tasks.keys()].filter(id => !rowsUsed.has(id)));
-  for (const node of defaultTree) {
-    if (node.rows) {
-      const add = addRows(node.rows);
-      const existing = foldersUsed.get(node.id);
-      if (existing) {
-        for (const id of add) {
-          const clicks = existing.rows.indexOf("adClicks");
-          if (id === "adCarts" && clicks >= 0) existing.rows.splice(clicks + 1, 0, id);
-          else existing.rows.push(id);
-        }
-      } else tree.push({id:node.id,rows:add});
-    } else if (addRows([node.id]).length) tree.push(node);
+  const {tree,used}=restore(Array.isArray(storedBase?.tree)?storedBase.tree:defaults);
+  const newRows=new Set([...tasks.keys()].filter(id=>!used.has(id)));
+  for(const group of defaults) {
+    if(newRows.has(group.id))tree.push({id:group.id,rows:[]});
+    const owner=tree.find(node=>node.id===group.id);
+    for(const id of group.rows.filter(key=>newRows.has(key))) {
+      if(!owner)tree.push({id,rows:[]});
+      else if(id==="adCarts" && owner.rows.includes("adClicks"))owner.rows.splice(owner.rows.indexOf("adClicks")+1,0,id);
+      else owner.rows.push(id);
+    }
   }
   const visible = Array.isArray(storedBase?.visible)
     ? known([...storedBase.visible,...migratedVisible.filter(id => newRows.has(id) && id !== "adCarts")]) : migratedVisible;
   if (newRows.has("adCarts") && visible.includes("adClicks") && !visible.includes("adCarts")) visible.push("adCarts");
   const base = {id:RNP_BASE_SET,name:"Базовый",tree,visible,
-    expanded:uniqueStrings(storedBase?.expanded ?? legacy.expanded.map(folderId)).filter(id => folders.has(id)),
+    expanded:expanded(storedBase?.expanded ?? legacy.expanded),
   };
   const usedIds = new Set([base.id]);
   const sets = [base];
   for (const set of savedSets) {
     if (typeof set?.id !== "string" || !set.id || usedIds.has(set.id) || typeof set.name !== "string" || !set.name.trim()) continue;
     usedIds.add(set.id);
-    sets.push({id:set.id,name:set.name.trim(),rows:known(set.rows)});
+    const custom={id:set.id,name:set.name.trim(),rows:known(set.rows)};
+    if(Array.isArray(set.tree)){
+      const customTree=restore(set.tree);
+      custom.tree=[...customTree.tree,...[...tasks.keys()].filter(id=>!customTree.used.has(id)).map(id=>({id,rows:[]}))];
+      custom.expanded=expanded(set.expanded);
+    }
+    sets.push(custom);
   }
   return {activeId:usedIds.has(saved?.activeId) ? saved.activeId : base.id,sets};
 }
 
 export function getRnpTableGroups(set, catalog) {
-  const task = id => catalog.tasks.get(id);
-  if (set.id !== RNP_BASE_SET) return set.rows.map(task).filter(Boolean)
-    .map(head => ({id:head.id,label:head.label,head,details:[]}));
-
-  const visible = new Set(set.visible);
-  return set.tree.flatMap(node => {
-    if (!node.rows) {
-      const head = visible.has(node.id) && task(node.id);
-      return head ? [{id:head.id,label:head.label,head,details:[]}] : [];
-    }
-    const details = node.rows.filter(id => visible.has(id)).map(task).filter(Boolean);
-    if (!details.length) return [];
-    const folder = catalog.folders.get(node.id);
-    // У прежних групп заголовком служит первая включённая метрика.
-    const head = node.rows[0] === folder.primary ? details.shift() : null;
-    return [{id:node.id,label:head?.label ?? folder.label,head,details}];
+  const visible=new Set(getVisibleRnpRowIds(set));
+  const tree=set.tree ?? set.rows.map(id=>({id,rows:[]}));
+  return tree.flatMap(node=>{
+    const details=node.rows.filter(id=>visible.has(id)).map(id=>catalog.tasks.get(id)).filter(Boolean);
+    const head=visible.has(node.id) ? catalog.tasks.get(node.id) : details.shift();
+    if(!head)return [];
+    return [{id:node.id,label:head.label,head,details}];
   });
 }
 
@@ -109,7 +95,7 @@ export function moveRnpTreeItem(tree, id, targetId, placement) {
   if (!top && !owner) return tree;
   const target = tree.find(node => node.id === targetId);
   const targetOwner = tree.find(node => node.rows?.includes(targetId));
-  if ((targetId != null && !target && !targetOwner) || (top?.rows && (targetOwner || placement === "inside"))) return tree;
+  if ((targetId != null && !target && !targetOwner) || (top?.rows.length && (targetOwner || placement === "inside"))) return tree;
   if (placement === "inside" && (!target?.rows || owner?.id === target.id)) return tree;
 
   const result = tree.filter(node => node.id !== id).map(node => node.id === owner?.id
@@ -121,7 +107,7 @@ export function moveRnpTreeItem(tree, id, targetId, placement) {
     rows.splice(rows.indexOf(targetId) + Number(placement === "after"),0,id);
     return {...node,rows};
   });
-  if (targetId == null) return [...result,top ?? {id}];
-  result.splice(result.findIndex(node => node.id === targetId) + Number(placement === "after"),0,top ?? {id});
+  if (targetId == null) return [...result,top ?? {id,rows:[]}];
+  result.splice(result.findIndex(node => node.id === targetId) + Number(placement === "after"),0,top ?? {id,rows:[]});
   return result;
 }

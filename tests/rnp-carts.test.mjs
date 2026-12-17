@@ -14,7 +14,7 @@ test("Корзины РК появляются под кликами в стар
  const [base,custom]=profile.sets;
  assert.deepEqual(getRnpTableGroups(base,getRnpRowCatalog(groups))[0].details.map(x=>x.id),["drr","adViews","adClicks","adCarts","adCtr"]);
  assert.deepEqual(custom,saved.sets[1]);
- assert.deepEqual(base.expanded,[folder]);
+ assert.deepEqual(base.expanded,["internal"]);
  base.visible=old;
  assert.deepEqual(normalizeRnpRowSets(profile,groups,legacy),profile);
  saved.sets[0].visible=[];

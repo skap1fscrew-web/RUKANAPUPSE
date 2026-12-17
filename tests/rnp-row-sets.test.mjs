@@ -23,7 +23,7 @@ test("Базовый набор переносит порядок, видимо�
   const previous = getVisibleRnpGroups(getRnpMetricGroups(tasks,legacy.order),legacy);
   const base = getActiveRnpRowSet(normalizeRnpRowSets(null,groups,legacy));
   const shown = getRnpTableGroups(base,catalog);
-  assert.deepEqual(base.expanded,["folder:priceBefore"]);
+  assert.deepEqual(base.expanded,["priceBefore"]);
   assert.deepEqual(shown.map(group => [group.head.id,...group.details.map(row => row.id)]),
     previous.map(group => group.tasks.map(row => row.id)));
 });
@@ -43,30 +43,43 @@ test("Пользовательский набор показывает неза�
   assert.deepEqual(selected.rows,["priceAfter","orderSum"]);
 });
 
-test("Перенос между папками и на верхний уровень сохраняется без потери метрик", () => {
+test("Перенос между строками и на верхний уровень сохраняется без потери метрик", () => {
   const profile = normalizeRnpRowSets(null,groups,defaults);
   const base = getActiveRnpRowSet(profile);
   const insert = moveRnpTreeItem(base.tree,"orderSum","priceAfter","before");
-  const drop = moveRnpTreeItem(insert,"comment","folder:orders","inside");
+  const drop = moveRnpTreeItem(insert,"comment","orders","inside");
   const tree = moveRnpTreeItem(drop,"priceDisc",null,"after");
   const saved = serialize({activeId:"base",sets:[{...base,tree}]});
   const restored = normalizeRnpRowSets(saved,groups,defaults);
   assert.deepEqual(restored, saved);
-  assert.deepEqual(tree.find(node => node.id === "folder:orders").rows,["orders","comment"]);
-  assert.deepEqual(tree.find(node => node.id === "folder:priceBefore").rows,["priceBefore","orderSum","priceAfter"]);
+  assert.deepEqual(tree.find(node => node.id === "orders").rows,["comment"]);
+  assert.deepEqual(tree.find(node => node.id === "priceBefore").rows,["orderSum","priceAfter"]);
   assert.equal(tree.at(-1).id,"priceDisc");
-  assert.deepEqual(tree.flatMap(node => node.rows ?? [node.id]).sort(),[...ids].sort());
-  assert.equal(moveRnpTreeItem(tree,"folder:orders","stock","after"),tree);
+  assert.deepEqual(tree.flatMap(node => [node.id,...node.rows]).sort(),[...ids].sort());
+  assert.equal(moveRnpTreeItem(tree,"orders","stock","after"),tree);
 });
 
-test("Перестановка папки и её заглавной метрики сохраняет порядок вложенных строк", () => {
-  const base = getActiveRnpRowSet(normalizeRnpRowSets(null,groups,defaults));
-  const moved = moveRnpTreeItem(base.tree,"folder:priceBefore","folder:orders","before");
-  const tree = moveRnpTreeItem(moved,"priceBefore","priceDisc","after");
-  const [price] = getRnpTableGroups({...base,tree},catalog);
-  assert.equal(price.id,"folder:priceBefore");
-  assert.equal(price.head,null);
-  assert.deepEqual(price.details.map(row => row.id),["priceAfter","priceDisc","priceBefore"]);
+test("Старая папка с переставленной главной строкой сохраняет цифры и порядок деталей",()=>{
+  const saved={sets:[{id:"base",tree:[{id:"folder:priceBefore",rows:["priceDisc","priceBefore","priceAfter"]}],expanded:["folder:priceBefore"],visible:ids}]};
+  const profile=normalizeRnpRowSets(saved,groups,defaults);
+  const base=profile.sets[0];
+  assert.deepEqual(normalizeRnpRowSets(serialize(profile),groups,defaults),profile);
+  assert.deepEqual(base.expanded,["priceBefore"]);
+  const tree=moveRnpTreeItem(base.tree,"priceAfter","priceDisc","before");
+  const [price]=getRnpTableGroups({...base,tree},catalog);
+  assert.equal(price.head.id,"priceBefore");
+  assert.deepEqual(price.details.map(row=>row.id),["priceAfter","priceDisc"]);
+  assert.equal(moveRnpTreeItem(tree,"priceBefore","priceDisc","inside"),tree);
+});
+test("Любая отдельная метрика принимает вложения, вынос и скрытие не теряют данные",()=>{
+  const tree=moveRnpTreeItem([{id:"comment",rows:[]},{id:"stock",rows:[]}],"stock","comment","inside");
+  const set={id:"custom",name:"Тест",rows:["comment","stock"],tree,expanded:["comment"]};
+  const profile=normalizeRnpRowSets({sets:[set],activeId:set.id},groups,defaults);
+  const [group]=getRnpTableGroups(getActiveRnpRowSet(profile),catalog);
+  assert.equal(group.head.id,"comment");
+  assert.equal(group.details[0].id,"stock");
+  assert.equal(getRnpTableGroups({...set,rows:["stock"]},catalog)[0].head.id,"stock");
+  assert.deepEqual(moveRnpTreeItem(tree,"stock","comment","after"),[{id:"comment",rows:[]},{id:"stock",rows:[]}]);
 });
 
 test("После удаления активного набора возвращается базовый, пустой набор остаётся пустым", () => {

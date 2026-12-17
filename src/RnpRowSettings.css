@@ -94,7 +94,7 @@
 .rnp-settings-folder svg { flex: none; color: var(--rnp-settings-muted); }
 .rnp-settings-folder small { color: var(--rnp-settings-muted); }
 .rnp-settings-metric { display: contents; }
-.rnp-settings-metric > span:first-child { grid-area: 1 / 2; min-width: 0; overflow-wrap: anywhere; font-weight: 650; }
+.rnp-settings-metric > span:first-child:not(.rnp-settings-switch) { grid-area: 1 / 2; min-width: 0; overflow-wrap: anywhere; font-weight: 650; }
 .rnp-settings-metric .rnp-settings-switch { grid-area: 1 / 5; }
 .rnp-settings-move { grid-area: 1 / 3; min-width: 0; }
 .rnp-settings-order { grid-area: 1 / 4; display: grid; grid-template-columns: 1fr 1fr; }
