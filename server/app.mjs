@@ -1,3 +1,4 @@
+import {loadActualRedemption} from './actual-redemption.mjs';
 import {loadMarketSummary} from './market-summary.mjs';
 import {createAnalyticsApi} from './ai-api.mjs';
 import {createMcpHttp,isMcpPath} from './ai-mcp-http.mjs';
@@ -107,6 +108,11 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,aiE
     if(!['droprise','melori'].includes(project)||!(market==='wb'||(project==='droprise'&&market==='ym'))||
        !validOzonRnpAccrualRange(from,to))throw new ApiError(400,'Недоступная площадка, проект или период');
     return json({report:await loadMarketSummary(pool,project,market,from,to)});
+   }
+   if(path==='/api/ozon-actual-redemption'&&request.method==='GET'){
+    const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to');
+    if(!['droprise','melori'].includes(project)||!validOzonRnpAccrualRange(from,to))throw new ApiError(400,'Некорректный проект или период');
+    return json({report:await loadActualRedemption(pool,project,from,to)});
    }
    if(path==='/api/ozon-finance-journal'&&request.method==='GET'){
     const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to');
