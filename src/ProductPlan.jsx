@@ -23,7 +23,7 @@ export default function ProductPlan({ product, plan, onSave, actionClass }) {
     window.addEventListener("beforeunload", protect);
     return () => { node.close(); window.removeEventListener("beforeunload", protect); };
   }, [open]);
-  const Icon = icons.find(([id]) => id === (draft?.icon ?? plan?.icon))?.[1] || Rocket;
+  const Icon = icons.find(([id]) => id === (draft?.icon ?? plan?.icon))?.[1] || Target;
   const close = () => { if (!busy) setDraft(null); };
   const submit = async e => {
     e.preventDefault();
@@ -40,7 +40,7 @@ export default function ProductPlan({ product, plan, onSave, actionClass }) {
   return <>
     <button type="button" aria-label="План по товару" title={plan?.text || "План по товару"} aria-haspopup="dialog"
       className={actionClass + (open || plan?.text ? " bg-[#DFF5EE] text-[#00775F] hover:bg-[#ccefe5]" : " bg-[#EDF0F4] text-[#636877] hover:bg-[#E0E3EA]")}
-      onClick={() => { setError(""); setDraft({before:plan, icon:plan?.icon || "rocket", text:plan?.text || ""}); }}>
+      onClick={() => { setError(""); setDraft({before:plan, icon:plan?.icon || "target", text:plan?.text || ""}); }}>
       <Icon size={14}/>
     </button>
     {open && createPortal(<dialog ref={dialog} aria-label="План по товару" aria-modal="true"
