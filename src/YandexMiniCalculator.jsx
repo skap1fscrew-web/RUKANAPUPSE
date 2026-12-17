@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState,useId} from 'react';
 import {yandexEconomics} from './lib/yandexEconomics';
+import {useCalculatorTax} from './lib/useCalculatorTax';
 import {useCalculatorDraft} from './lib/useCalculatorDraft';
 import {calculatorTariffPrice,loadCalculatorCommission} from './lib/calculatorCommission';
 import {useRnpCalculatorRefresh} from './lib/useRnpCalculatorRefresh';
@@ -9,10 +10,12 @@ const rub=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ru-RU')+' ₽':'�
 export default function YandexMiniCalculator({project,product,draftKey,anchor,onClose,embedded=false,manualOnly=false,initialDetails=false}){
  const calculator=useCalculatorDraft(()=>manualOnly
   ? {ymLogisticsMode:'manual'}
-  : {...product,acquiringYm:product.acquiringYm??'1.6',taxRateYm:product.taxRateYm??product.taxRate??'8',drrYm:product.drrYm??'',ymLogisticsMode:product.ymLogisticsMode??'manual'},draftKey);
- const {draft,sources,edit}=calculator;
+  : {...product,acquiringYm:product.acquiringYm??'1.6',drrYm:product.drrYm??'',ymLogisticsMode:product.ymLogisticsMode??'manual'},draftKey);
+ const {draft:raw,sources,edit}=calculator;
+ const tax=useCalculatorTax(project,'ym',!manualOnly);
+ const draft={...raw,taxRateYm:calculator.savedValues().taxRateYm??tax?.value};
  const refreshState=useRnpCalculatorRefresh({
-  marketplace:'ym',project,code:product.code,fields:rnpFields,calculator,enabled:!manualOnly,
+  marketplace:'ym',project,code:product.code,fields:rnpFields,calculator,enabled:!manualOnly,autoLoad:'all',
  });
  const [details,setDetails]=useState(initialDetails);
  const [tariffLoading,setTariffLoading]=useState(false),[tariffError,setTariffError]=useState('');
@@ -44,7 +47,7 @@ export default function YandexMiniCalculator({project,product,draftKey,anchor,on
  const field=(label,key,unit='%',hint)=>{
   const provenance=calculatorFieldSource(sources[key]);
   return <CalculatorField key={key} embedded={embedded} label={label} unit={unit} value={draft[key]}
-    onChange={value=>edit(key,value)} {...provenance} hint={provenance.hint||hint}/>;
+    onChange={value=>edit(key,value)} {...provenance} hint={provenance.hint||(key==='taxRateYm'&&calculator.savedValues().taxRateYm==null?tax?.hint:null)||hint}/>;
  };
  return <CalculatorFrame embedded={embedded} title="Калькулятор ЯМ · FBY" label="Калькулятор Яндекс Маркета" product={product} anchor={anchor} onClose={onClose} expanded={details} refreshState={refreshState}
   parameters={details&&<CalculatorParameters id={detailsId} embedded={embedded}

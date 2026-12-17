@@ -25,7 +25,7 @@ export default function ProductCardCalculator({ project, product, draftOwner, pr
       const Calculator = calculators[id];
       const draftKey = calculatorDraftKey(draftOwner, project, product.id, id);
       return <div key={id} hidden={selection.active !== id}>
-        <Calculator key={draftKey ?? product.id} project={project} product={product} draftKey={draftKey} embedded manualOnly
+        <Calculator key={draftKey ?? product.id} project={project} product={product} draftKey={draftKey} embedded
           initialDetails={initialDetails && id === initialMarket} />
       </div>;
     })}

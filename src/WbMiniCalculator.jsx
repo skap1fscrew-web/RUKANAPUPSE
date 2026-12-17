@@ -1,53 +1,15 @@
-import {useEffect,useRef,useState,useId} from 'react';
+import {useRef,useState,useId} from 'react';
 import {wbEconomics} from './lib/wbEconomics';
-import {taxEntities,taxRegimes} from '../server/tax-entities.mjs';
-import {historyDay} from './lib/historyPolicy';
-import {timewebClient} from './lib/timewebClient';
+import {useCalculatorTax} from './lib/useCalculatorTax';
 import {useCalculatorDraft} from './lib/useCalculatorDraft';
 import {useRnpCalculatorRefresh} from './lib/useRnpCalculatorRefresh';
 import CalculatorFrame, {CalculatorDetailsToggle, CalculatorField, CalculatorParameters, CalculatorResults, CalculatorTargets, calculatorFieldSource} from './CalculatorFrame';
 const rnpFields={price:'price',cost:'cost',spp:'spp',drr:'drr',logisticsManualWb:'logistics',commission:'commission'};
 const rub=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ru-RU')+' ₽':'—';
 
-function useWbTaxRate(project,enabled){
- const owner=taxEntities.find(({wb})=>wb?.project===project);
- const month=historyDay().slice(0,7);
- const [tax,setTax]=useState(null);
- useEffect(()=>{
-  if(!enabled||!owner)return;
-  let controller;
-  const load=()=>{
-   controller?.abort();
-   const request=new AbortController();
-   controller=request;
-   timewebClient.loadTaxSettings(month,request.signal).then(result=>{
-    if(request.signal.aborted)return;
-    const rates=result?.[owner.id];
-    const hint=[owner.name,month].join(' · ');
-    if(!['usn-income','ausn-income'].includes(rates?.regime)){
-     setTax({hint:hint+' · Укажите ставку для расчёта вручную'});
-     return;
-    }
-    const value=String(Number((rates.rate+rates.vatRate).toFixed(8)));
-    const description=taxRegimes[rates.regime]+' '+rates.rate+'%'+(rates.vatRate>0?' + НДС '+rates.vatRate+'%':'');
-    setTax({value,hint:hint+' · '+description});
-   }).catch(()=>{
-    if(!request.signal.aborted)setTax({hint:'Не удалось загрузить налоговую ставку ИП'});
-   });
-  };
-  load();
-  window.addEventListener('ozon-rnp-tax-saved',load);
-  return ()=>{
-   controller?.abort();
-   window.removeEventListener('ozon-rnp-tax-saved',load);
-  };
- },[enabled,month,owner]);
- return tax;
-}
-
 export default function WbMiniCalculator({project,product,draftKey,anchor,onClose,embedded=false,manualOnly=false,initialDetails=false}){
  const useConfiguredTax=!manualOnly;
- const configuredTax=useWbTaxRate(project,useConfiguredTax);
+ const configuredTax=useCalculatorTax(project,'wb',useConfiguredTax);
  const calculator=useCalculatorDraft(
   () => manualOnly ? {wbLogisticsMode:'manual'} : {
    ...product,taxRate:useConfiguredTax?undefined:product.taxRate,wbLogisticsMode:product.wbLogisticsMode??'manual',
@@ -58,7 +20,7 @@ export default function WbMiniCalculator({project,product,draftKey,anchor,onClos
  const taxHint=useConfiguredTax&&draft.taxRate==null?configuredTax?.hint:'От цены после СПП';
  const refreshState=useRnpCalculatorRefresh({
   marketplace:'wb',project,code:product.code,fields:rnpFields,calculator,enabled:!manualOnly,
-  autoLoad:!embedded&&project==='droprise'?'commission':undefined,
+  autoLoad:'all',
  });
  const [details,setDetails]=useState(initialDetails);
  const detailsToggle=useRef(null),detailsId=useId();

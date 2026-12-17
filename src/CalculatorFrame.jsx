@@ -88,6 +88,14 @@ export default function CalculatorFrame({ embedded, title, label = title, produc
           {refreshState.loadingMessage || refreshState.message}
         </div>}
       </>}
+      {embedded && refreshState && <div className="flex items-center justify-end gap-2 mt-2">
+        <span role="status" className="text-xs text-[#636877]" title={refreshState.hint}>{refreshState.loadingMessage || refreshState.message}</span>
+        <button type="button" className="oz-mini-icon" aria-label="Обновить из РНП"
+          title={refreshState.disabled ? "У товара нет артикула" : "Обновить из РНП с заменой ручных значений"}
+          onClick={refreshState.refresh} disabled={refreshState.loading || refreshState.disabled}>
+          <RefreshCw size={14} className={refreshState.loading ? "motion-safe:animate-spin" : undefined} />
+        </button>
+      </div>}
       {children}
     </div>
     {parameters}
@@ -189,7 +197,7 @@ export function CalculatorTargets({ project, calc, valid = calc.valid, embedded,
         const price = calc.targetPrice(roi / 100);
         const target = Math.ceil(price);
         const available = valid && Number.isFinite(target);
-        const displayed = embedded ? Math.round(price) : target;
+        const displayed = target;
         return <button key={roi} type="button" disabled={!available} onClick={() => onChoose(String(target))}
           title="Подставить цену в калькулятор"><span>{roi}%</span><b>{available ? displayed.toLocaleString("ru-RU") + " ₽" : "—"}</b></button>;
       })}

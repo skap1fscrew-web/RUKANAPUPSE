@@ -3470,7 +3470,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         const CalculatorPanel = cardCalculator.marketplace === "ym" ? YandexMiniCalculator : cardCalculator.marketplace === "wb" ? WbMiniCalculator : OzonMiniCalculator;
         return <CalculatorPanel key={project + ":" + product.id + ":" + cardCalculator.marketplace} project={project}
           product={withConst(product)} anchor={cardCalculator.anchor}
-          draftKey={calculatorDraftKey(userEmail, project, product.id, cardCalculator.marketplace, "rnp")}
+          draftKey={calculatorDraftKey(userEmail, project, product.id, cardCalculator.marketplace)}
           onSaveProductFee={cardCalculator.marketplace === "ozon" ? (field, value) => updateProduct(product.id, field, value) : undefined}
           onClose={() => setCardCalculator(null)} />;
       })()}
@@ -7041,7 +7041,6 @@ function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], 
                 <div className="space-y-1">
                   {activeJobs.map((j) => renderJobRow(j))}
                   {jTotal === 0 && <div className="py-3 text-center text-xs text-neutral-400">Задач по товару пока нет.</div>}
-                  {jTotal > 0 && activeJobs.length === 0 && <div className="py-3 text-center text-xs text-neutral-400">Все задачи выполнены 🎉</div>}
                 </div>
                 {doneJobs.length > 0 && (
                   <div className="mt-[5px]">

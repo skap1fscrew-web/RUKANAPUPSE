@@ -1,13 +1,28 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-export function calculatorDraftKey(account, project, productId, marketplace, scope = "card") {
+export function calculatorDraftKey(account, project, productId, marketplace) {
   const owner = account?.trim().toLowerCase();
   if (!owner || !productId) return undefined;
-  const prefix = scope === "rnp" ? "allplugs.rnpCalculatorDraft:" : "allplugs.calculatorDraft:";
-  return prefix + JSON.stringify([owner, project, productId, marketplace]);
+  return "allplugs.sharedCalculatorDraft:" + JSON.stringify([owner, project, productId, marketplace]);
 }
 
 function readDraft(storageKey) {
+  const shared = readSaved(storageKey);
+  if (!storageKey || shared) return shared ?? {values:{},sources:{}};
+  const suffix = storageKey.slice("allplugs.sharedCalculatorDraft:".length);
+  const card = readSaved("allplugs.calculatorDraft:" + suffix) ?? {values:{},sources:{}};
+  const mini = readSaved("allplugs.rnpCalculatorDraft:" + suffix);
+  if (!mini) return card;
+  const values = {}, sources = {};
+  for (const [field, value] of Object.entries(mini.values)) {
+    if (card.values[field]?.trim() && (!value.trim() || (mini.sources[field] && !card.sources[field]))) continue;
+    values[field] = value;
+    if (mini.sources[field]) sources[field] = mini.sources[field];
+  }
+  return mergeDraft(card, values, sources);
+}
+
+function readSaved(storageKey) {
   try {
     const saved = storageKey && JSON.parse(localStorage.getItem(storageKey));
     if (saved && typeof saved === "object" && !Array.isArray(saved)) {
@@ -22,7 +37,7 @@ function readDraft(storageKey) {
   } catch {
     // Без доступа к хранилищу черновик доступен до закрытия калькулятора.
   }
-  return { values: {}, sources: {} };
+  return null;
 }
 
 function mergeDraft(previous, values, sources) {
@@ -37,6 +52,23 @@ export function useCalculatorDraft(createDraft, storageKey) {
   const [draft, setDraft] = useState(() => ({ ...createDraft(), ...saved.values }));
   const [sources, setSources] = useState(saved.sources);
 
+  useEffect(() => {
+    if (!storageKey) return;
+    function sync(event) {
+      if ((event.key ?? event.detail) !== storageKey) return;
+      const next = readDraft(storageKey);
+      edits.current = next;
+      setDraft(previous => ({ ...previous, ...next.values }));
+      setSources(next.sources);
+    }
+    window.addEventListener("storage", sync);
+    window.addEventListener("calculator-draft-changed", sync);
+    return () => {
+      window.removeEventListener("storage", sync);
+      window.removeEventListener("calculator-draft-changed", sync);
+    };
+  }, [storageKey]);
+
   function apply(values, origins = {}) {
     edits.current = mergeDraft(edits.current, values, origins);
     setDraft(previous => ({ ...previous, ...values }));
@@ -45,6 +77,7 @@ export function useCalculatorDraft(createDraft, storageKey) {
     try {
       const next = mergeDraft(readDraft(storageKey), values, origins);
       localStorage.setItem(storageKey, JSON.stringify(Object.keys(next.sources).length ? next : next.values));
+      window.dispatchEvent(new CustomEvent("calculator-draft-changed", {detail: storageKey}));
     } catch {
       // Ручные значения остаются доступны в открытом калькуляторе.
     }

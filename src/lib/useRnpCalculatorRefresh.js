@@ -44,7 +44,7 @@ export function useRnpCalculatorRefresh({ marketplace, project, code, fields, ca
       });
       const yandexPrice = data => {
         const current = calculator.savedValues();
-        if (before.priceYm === current.priceYm && Number.isFinite(data?.price?.value)) {
+        if (pending.some(([field]) => field === "priceYm") && before.priceYm === current.priceYm && Number.isFinite(data?.price?.value)) {
           return Math.round(data.price.value * 100) / 100;
         }
         return calculatorTariffPrice(current.priceYm ?? calculator.draft.priceYm);
