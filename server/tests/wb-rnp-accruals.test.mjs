@@ -13,6 +13,13 @@ const row = (rrdId, fields) => ({
   ...fields,
 });
 
+test('WB · удержание и возврат баллов за вайб без типа документа сохраняют знак', () => {
+  const charge={sellerOperName:'Сумма баллов, удержанных в рамках акции "Кешбэк за вайб"',docTypeName:'',quantity:0,retailAmount:'0',forPay:'0'};
+  const {items}=financeDays([row(1,{...charge,cashbackAmount:'779'}),row(2,{...charge,cashbackAmount:'-20'})])[day];
+  assert.equal(items[280].accruals.amountCents,-75900);
+  assert.ok(!items[280].accruals.incomplete);
+});
+
 test('WB Finance: выручка и количество продаж отдельно от возвратов, начисления по товару без двойного вычета комиссии', () => {
   const sale = row(1, {acquiringFee:'20', ppvzSalesCommission:'200'});
   const result = financeDays([
@@ -87,4 +94,13 @@ test('WB РНП: ставки ИП, расходы кампаний, себес�
     assert.equal(refund.profit.roi,null);
     assert.equal(refund.profit.approximate,true);
   } finally {await db.close();}
+});
+
+import {payoutAccrual} from '../wb-rnp-accruals.mjs';
+test('Компенсация скидки не увеличивает перечисление второй раз',()=>{
+ const item={amountCents:3520925,lines:{compensation:{'Компенсация скидки по программе лояльности':95600}}};
+ const corrected=payoutAccrual(item);
+ assert.equal(corrected.amountCents,3425325);
+ assert.equal(payoutAccrual(corrected).amountCents,3425325);
+ assert.equal(item.amountCents,3520925);
 });

@@ -1,5 +1,5 @@
-import {loadWbProducts,loadWbRnp} from './wb-rnp.mjs';
-import {buildWbAccrualHistory,wbProductLinks} from './wb-rnp-accruals.mjs';
+import {loadWbRnp} from './wb-rnp.mjs';
+import {buildWbAccrualHistory,wbProductLinks,payoutAccrual} from './wb-rnp-accruals.mjs';
 import {WB_ABC_ORDERS_KEY} from './product-abc.mjs';
 import {YM_CLIENT,YM_CAMPAIGNS} from './yandex-scope.mjs';
 import {aggregateYmDays,reconcileYmOrders} from './yandex-rnp.mjs';
@@ -30,14 +30,69 @@ function addWbOrders(days,snapshot,links) {
   }
 }
 
+// Для старых карточек без nmID допускаем только точное совпадение артикула
+// с одной карточкой WB того же проекта. Явные связи не переназначаем.
+function summaryProducts(products,catalogue) {
+  const active=products.filter(row=>row.code)
+    .map(row=>({code:String(row.code).trim(),wb:String(row.wb??'').trim()}));
+  if (catalogue?.catalogueVersion!==1 || catalogue.error || !Array.isArray(catalogue.discovered)) return active;
+  const claimed=new Set(active.map(row=>row.wb).filter(Boolean));
+  const codes=new Set(),duplicates=new Set();
+  for (const {code} of active) {
+    if (codes.has(code)) duplicates.add(code);
+    codes.add(code);
+  }
+  const byCode=new Map(),byNm=new Map();
+  for (const card of catalogue.discovered) {
+    if (card.market!=='wb' || !card.offerId || !/^\d+$/.test(card.wb)) continue;
+    const code=String(card.offerId).trim(),nm=String(card.wb);
+    byCode.set(code,byCode.has(code)?null:nm);
+    byNm.set(nm,byNm.has(nm)?null:code);
+  }
+  for (const row of active) {
+    const nm=byCode.get(row.code);
+    if (!row.wb && nm && !duplicates.has(row.code) && !claimed.has(nm) && byNm.get(nm)===row.code) row.wb=nm;
+  }
+  return active;
+}
+
 async function wbDays(pool,project,from,to,days) {
   const table = project === 'melori' ? 'settings' : 'droprise_settings';
-  const [history,products,snapshot] = await Promise.all([
-    loadWbRnp(pool,project,from,to), loadWbProducts(pool,project),
+  const productTable = project === 'melori' ? 'products' : 'droprise_products';
+  const [history,productRows,snapshot,catalogue] = await Promise.all([
+    loadWbRnp(pool,project,from,to),
+    pool.query("select data->>'code' as code,data->>'wb' as wb from "+productTable+" where coalesce(data->>'deletedAt','')=''"),
     pool.query('select value from '+table+' where key=$1',[WB_ABC_ORDERS_KEY]),
+    pool.query("select value->'wb' as wb from "+table+" where key='marketAvailability'"),
   ]);
+  const products=summaryProducts(productRows.rows,catalogue.rows[0]?.wb);
   const links = wbProductLinks(products);
   addWbOrders(days,snapshot.rows[0]?.value,links);
+  // Воронка содержит все карточки кабинета. Заменяем день целиком,
+  // чтобы не суммировать разные источники. Пустой полный отчёт даёт ноль.
+  for (const [day,result] of Object.entries(days)) {
+    const funnel=history.days[day]?.orderFunnel;
+    if(!funnel?.complete || !funnel.items)continue;
+    const entries=Object.entries(funnel.items);
+    if(entries.some(([,item])=>!Number.isSafeInteger(item?.orders) ||
+      item.orders<0 || !Number.isSafeInteger(item.amountCents) || item.amountCents<0))continue;
+    const orders=Object.create(null);
+    for (const [nm,item] of entries) {
+      if(!item.orders)continue;
+      const code=links.get(nm) ?? 'WB '+nm;
+      const total=orders[code]??={units:0,cents:0};
+      total.units+=item.orders;
+      total.cents+=item.amountCents;
+    }
+    result.orders=orders;
+  }
+  for (const {finance} of Object.values(history.days)) {
+    if (!finance) continue;
+    if (finance.account) finance.account=payoutAccrual(finance.account);
+    for (const item of Object.values(finance.items??{})) {
+      if (item.accruals) item.accruals=payoutAccrual(item.accruals);
+    }
+  }
   const accruals = await buildWbAccrualHistory(pool,project,from,to,history,products,true);
   for (const [day,result] of Object.entries(days)) {
     const report = accruals.days[day];

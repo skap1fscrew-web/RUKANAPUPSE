@@ -110,9 +110,15 @@ function summarize(days,{wb,codes,selected,excluded},profitDays,serviceDays,sale
     for (const [group,lines] of Object.entries(item.lines)) {
       for (const [title,cents] of Object.entries(lines)) {
         const category = categories[group] ?? (["Хранение","Приёмка и обработка товара"].includes(title)?"services":"other");
-        const estimate = group==="advertising" && item.advertisingEstimated;
+        // Расход кампании участвует в ДРР и уже учтён в расчёте ЧП товара.
+        // В журнал перечислений попадают только операции финансового отчёта.
+        if (group==="advertising" && item.advertisingEstimated) {
+          spend-=cents;
+          if (scope==="pending") unresolved++;
+          continue;
+        }
         const pending = scope==="pending" || (scope==="account" && group==="advertising");
-        line(day,code,category,title,cents,estimate?"Кампании WB":"Финансовый отчёт WB",
+        line(day,code,category,title,cents,"Финансовый отчёт WB",
           pending?"pending":scope,pending?(note??"Не распределено по товарам, вне ЧП"):note);
         if (pending && group==="advertising") continue;
         if (scope==="account" && !item.incomplete) profit+=cents;
@@ -212,6 +218,9 @@ function summarize(days,{wb,codes,selected,excluded},profitDays,serviceDays,sale
   if (missingLogistics) notices.add("Данные о доставке ЯМ неполные.");
   const pending=rows.some(row=>row.scope==="pending") || (!codes.size && Object.values(days).some(d=>d.accountMissing || d.account?.incomplete));
   const partialProfit=wb ? !!(pending || unresolved) : excluded.size>0;
+  const partialAccruals=wb && (!length || missing>0 || Object.values(days).some(day=>
+    day.accountMissing || day.account?.incomplete || day.pending?.some(item=>item.incomplete) ||
+    Object.values(day.items??{}).some(item=>item.incomplete)));
   if (partialProfit) notices.add("ЧП, ROI и маржинальность только по проверенной части. Операции без привязки или расчёта — в «К сверке».");
   const available=wb && length>missing;
   const reportCoverage=available && missing ? (length-missing)+" из "+length+" дн." : null;
@@ -237,5 +246,5 @@ function summarize(days,{wb,codes,selected,excluded},profitDays,serviceDays,sale
     penaltyCents:available?penalties:null,
   };
   return {rows,costParts,taxParts,metrics:{all:metric},ads:{expenseCents,ratio:wb?ratio(expenseCents,realization):null},
-    notices:[...notices],partial:!available||missing>0||missingAds||partialProfit};
+    notices:[...notices],partialAccruals,partial:!available||missing>0||missingAds||partialProfit||partialAccruals};
 }

@@ -5,6 +5,7 @@ import {taxEntities} from './tax-entities.mjs';
 import {refreshWbRoi} from './wb-economics-history.mjs';
 import {historyDay,isFrozenDay} from './history-policy.mjs';
 import {isDeepStrictEqual} from 'node:util';
+import {collectOrderFunnel,nextFunnelPair} from './wb-order-funnel.mjs';
 import {collectWbAbcOrders, mergeWbAbcHistory, WB_ABC_ORDERS_KEY} from './product-abc.mjs';
 const shift=(day,n)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
@@ -126,23 +127,63 @@ export async function saveWbAdvertisingSpend(pool,table,incoming,today){
  for(const[key,value]of [['wbAdSpend',spend],['wbAdMeta',meta]])if(!isDeepStrictEqual(prior[key]||{},value))await client.query(`insert into ${table}(key,value) values($1,$2::jsonb) on conflict(key) do update set value=excluded.value,updated_at=now()`,[key,JSON.stringify(value)]);await client.query('commit');
  }catch(error){await client.query('rollback');throw error;}finally{client.release();}
 }
-async function saveDays(pool,table,prefix,incoming,today) {
- for (const [day,value] of Object.entries(incoming)) {
-  const old = await read(pool,table,prefix+day);
-  if (isFrozenDay(day,today) && old?.complete) {
-   if(prefix==='wbFunnelDay:' && old.cartsComplete===undefined && old.items) {
-    const enriched=enrichFrozenCarts(old.items,value.items);
-    await save(pool,table,prefix+day,{...old,...enriched});
-   }
-   continue;
-  }
-  await save(pool,table,prefix+day,{...value,checkedAt:stamp()});
+export function mergeClosedWbAds(old,fresh) {
+ if(!old?.complete)return fresh;
+ if(!old.items || !fresh.complete)return old;
+ const enriched=old.cartsComplete?{}:enrichFrozenCarts(old.items,fresh.items);
+ const items={...(enriched.items??old.items)};
+ const matches=Object.keys(items).length===Object.keys(fresh.items).length &&
+   Object.entries(items).every(([nm,item])=>{
+    const updated=fresh.items[nm];
+    return updated && updated.clicks===item.clicks && updated.views===item.views &&
+      Number.isSafeInteger(updated.spendCents) && updated.spendCents>=0;
+   });
+ if(!old.spendComplete && fresh.spendComplete && matches) {
+  for(const [nm,item] of Object.entries(items))items[nm]={...item,spendCents:fresh.items[nm].spendCents};
+  return {...old,...enriched,items,spendComplete:true};
  }
+ return {...old,...enriched};
+}
+
+async function saveAdDays(pool,table,incoming,today) {
+ const accepted={};
+ for (const [day,value] of Object.entries(incoming)) {
+  const key='wbFunnelDay:'+day;
+  const old=await read(pool,table,key);
+  // Не теряем карточки и суммы, если WB прислал сокращённый ответ.
+  const lost=old?.complete && Object.entries(old.items||{}).some(([nm,i])=>
+    (i.spendCents>0 && !(value.items?.[nm]?.spendCents>0)) ||
+    (i.views>0 && !(value.items?.[nm]?.views>0)));
+  const next=lost?old:isFrozenDay(day,today)&&old?.complete?mergeClosedWbAds(old,value):
+    old?.spendComplete&&!value.spendComplete?old:{...value,checkedAt:stamp()};
+  if(!isDeepStrictEqual(old,next))await save(pool,table,key,next);
+  accepted[day]=next;
+ }
+ return accepted;
 }
 export async function loadWbProducts(pool,project) {
  const table = project === 'melori' ? 'products' : 'droprise_products';
  const {rows} = await pool.query(`select data from ${table}`);
  return rows.map(({data}) => data).filter(p => !p.deletedAt && /^\d+$/.test(String(p.wb || '')));
+}
+// Заказы прошлых дней меняются после отмен. Один снимок для Сводки и ABC.
+export function wbOrdersDue(sync,now) {
+ const time=now.getTime();
+ if(sync?.nextAt>time)return false;
+ const checked=Date.parse(sync?.checkedAt);
+ return !sync?.sellerAmounts || sync.to!==shift(historyDay(now),-1) ||
+   !Number.isFinite(checked) || time-checked>=2*3600000;
+}
+
+// Кэш проверки привязан к конкретному ключу и проекту, живёт только в памяти.
+const owners=new Map();
+export async function wbSeller(project,token,surname,fetcher,now){
+ const found=owners.get(project);
+ if(found?.token===token && found.fetcher===fetcher && now>=found.at && now-found.at<3600000)return found.seller;
+ const seller=await wbRequest(fetcher,'https://common-api.wildberries.ru/api/v1/seller-info',token);
+ if(!seller?.sid||!surname||!seller.name?.includes(surname))throw Error('WB_ACCOUNT_MISMATCH');
+ owners.set(project,{token,fetcher,seller,at:+now});
+ return seller;
 }
 export async function refreshWbRnp(pool,project,{fetcher=fetch,wait=pause,now=new Date(),forecastLimit=2,loadFunction,financeDb}={}){
  const table=tableFor(project),today=historyDay(now);
@@ -150,11 +191,10 @@ export async function refreshWbRnp(pool,project,{fetcher=fetch,wait=pause,now=ne
  const ownerSurname = owner?.name.split(' ')[1];
  const settings=Object.fromEntries((await pool.query(`select key,value from ${table} where key in ('wbApiKey','wbAdKey')`)).rows.map(x=>[x.key,x.value]));const tokens=[...new Set([settings.wbApiKey,settings.wbAdKey].filter(x=>typeof x==='string'&&x))];if(!tokens.length)return;
  const sync=await read(pool,table,'wbRnpSync')||{};
- let token,sellerId;for(const candidate of tokens){try{const seller=await wbRequest(fetcher,'https://common-api.wildberries.ru/api/v1/seller-info',candidate);if(!ownerSurname || !seller?.name?.includes(ownerSurname))throw Error('WB_ACCOUNT_MISMATCH');token=candidate;sellerId=seller.sid;break;}catch(error){if(error.message==='WB_ACCOUNT_MISMATCH')throw error;}}
+ let token,sellerId;for(const candidate of tokens){try{const seller=await wbSeller(project,candidate,ownerSurname,fetcher,now);token=candidate;sellerId=seller.sid;break;}catch(error){if(error.message==='WB_ACCOUNT_MISMATCH')throw error;}}
  if(!token)throw Error('WB_CREDENTIALS');
  const products=await loadWbProducts(pool,project),ids=[...new Set(products.map(p=>Number(p.wb)))].filter(id=>Number.isSafeInteger(id)&&id>0);
- const closedDay=shift(today,-1);
- if(loadFunction && ids.length && (sync.abcOrders?.to!==closedDay || !sync.abcOrders?.sellerAmounts) && (!sync.abcOrders?.nextAt || Date.now()>=sync.abcOrders.nextAt)){
+ if(loadFunction && ids.length && wbOrdersDue(sync.abcOrders,now)){
   try{
    const snapshot=await collectWbAbcOrders(await loadFunction('wb-orders'),token,ids,today);
    const previous=await read(pool,table,WB_ABC_ORDERS_KEY);
@@ -172,6 +212,33 @@ export async function refreshWbRnp(pool,project,{fetcher=fetch,wait=pause,now=ne
   return !!prior.checkedAt && !prior.error &&
     Object.entries(versions[key] ?? {}).some(([field,version]) => prior[field] !== version);
  };
+ let usedAnalytics=false;
+ if(sellerId && ready('orderFunnel')) {
+  try {
+   const {rows}=await pool.query(`select key,value->>'checkedAt' as checked,
+     value->>'complete'='true' as complete from ${table}
+     where key between $1 and $2`,['wbOrderAnalyticsDay:'+shift(today,-364),'wbOrderAnalyticsDay:'+today]);
+   const day=nextFunnelPair(rows,now);
+   if(day) {
+    usedAnalytics=true;
+    const values=await collectOrderFunnel(day,body=>wbRequest(fetcher,
+      'https://seller-analytics-api.wildberries.ru/api/analytics/v3/sales-funnel/products',token,body),wait);
+    const entries={};
+    for(const [date,items] of Object.entries(values)) {
+     if(date<'2026-04-01')continue;
+     entries['wbOrderAnalyticsDay:'+date]={items,complete:true,source:'WB Sales Funnel',checkedAt:stamp(),accountId:String(sellerId)};
+    }
+    const client=financeDb??await pool.connect();
+    try {await saveOrderFunnel(client,project,entries,token,String(sellerId));}
+    finally {if(!financeDb)client.release();}
+    sync.orderFunnel={checkedAt:stamp(),day};
+    await save(pool,table,'wbRnpSync',sync);
+   }
+  } catch(error) {
+   sync.orderFunnel={error:/^[A-Z_0-9]+$/.test(error.message)?error.message:'WB_FUNNEL_FAILED',nextAt:Date.now()+15*60000};
+   await save(pool,table,'wbRnpSync',sync);
+  }
+ }
  if(ready('finance')) {
   try {
    if(!sellerId)throw Error('WB_ACCOUNT_ID');
@@ -189,10 +256,22 @@ export async function refreshWbRnp(pool,project,{fetcher=fetch,wait=pause,now=ne
  if(ready('advertising')) {
   try {
    const first=sync.advertising?.cartVersion!==1;
-   const values=await collectWbAdvertising(settings.wbAdKey||token,shift(today,first?-14:-7),today,{fetcher,wait});
-   await saveDays(pool,table,'wbFunnelDay:',values,today);
-   await saveWbAdvertisingSpend(pool,table,values,today);
-   sync.advertising={checkedAt:stamp(),nextAt:Date.now()+6*3600000,...versions.advertising};
+   // Расширяем один запрос до первого пропуска в пределах 31 дня.
+   const from=shift(today,-30),regular=shift(today,first?-14:-7);
+   const saved=await pool.query(`select key from ${table} where key between $1 and $2
+    and value->>'complete'='true' and value->>'spendComplete'='true'`,
+    ['wbFunnelDay:'+from,'wbFunnelDay:'+regular]);
+   const readyDays=new Set(saved.rows.map(row=>row.key.slice(-10)));
+   const start=calendar(from,regular).find(day=>!readyDays.has(day))??regular;
+   const advertisingToken=settings.wbAdKey||token;
+   if(advertisingToken!==token){
+    const adOwner=await wbRequest(fetcher,'https://common-api.wildberries.ru/api/v1/seller-info',advertisingToken);
+    if(!adOwner?.sid||String(adOwner.sid)!==String(sellerId))throw Error('WB_ACCOUNT_MISMATCH');
+   }
+   const values=await collectWbAdvertising(advertisingToken,start,today,{fetcher,wait});
+   const accepted=await saveAdDays(pool,table,values,today);
+   await saveWbAdvertisingSpend(pool,table,accepted,today);
+   sync.advertising={checkedAt:stamp(),nextAt:Date.now()+3600000,...versions.advertising};
   }catch(error){
    sync.advertising={error:/^[A-Z_0-9]+$/.test(error.message)?error.message:'WB_COLLECTION_FAILED',nextAt:Date.now()+15*60000};
   }
@@ -201,6 +280,7 @@ export async function refreshWbRnp(pool,project,{fetcher=fetch,wait=pause,now=ne
  if(!ids.length)return;
  await recalculateFinance(pool,project,'wb',today,affected=>refreshWbRoi(pool,project,{today,affected}));
  let count=0;if(!ready('forecast'))return;
+ if(usedAnalytics && forecastLimit)await wait(21000);
  for(const window of [7,28])for(let day=today;day>=shift(today,-13)&&count<forecastLimit;day=shift(day,-1)){
   if(count>=forecastLimit)break;const key=`wbForecast:${window}:${day}`,old=await read(pool,table,key);if(old?.complete&&(isFrozenDay(day,today)||Date.now()-Date.parse(old.checkedAt)<6*3600000))continue;
   try{if(count)await wait(21000);const value=await collectWbForecast(token,ids,shift(day,-window),shift(day,-1),{fetcher,wait});await save(pool,table,key,{...value,checkedAt:stamp()});sync.forecast={checkedAt:stamp()};await save(pool,table,'wbRnpSync',sync);count++;}
@@ -208,7 +288,41 @@ export async function refreshWbRnp(pool,project,{fetcher=fetch,wait=pause,now=ne
  }
 }
 export function startWbRnp(pool,{loadFunction}={}){let running=false;const tick=async()=>{if(running)return;running=true;let c;try{c=await pool.connect();if(!(await c.query('select pg_try_advisory_lock(74380931) as locked')).rows[0].locked)return;for(const project of ['droprise','melori']){try{await refreshWbRnp(pool,project,{loadFunction,financeDb:c});}catch{console.error('wb_rnp_failed',project);}}}catch{console.error('wb_rnp_worker_failed');}finally{if(c){await c.query('select pg_advisory_unlock(74380931)').catch(()=>{});c.release();}running=false;}};void tick();const timer=setInterval(()=>void tick(),60000);timer.unref();return()=>clearInterval(timer);}
-export async function loadWbRnp(pool,project,from,to,window=7){const table=tableFor(project),rows=(await pool.query(`select key,value from ${table} where (key between $1 and $2) or (key between $3 and $4) or (key between $5 and $6) or (key between $7 and $8) or key='wbRnpSync'`,['wbFinanceDay:'+from,'wbFinanceDay:'+to,'wbFunnelDay:'+from,'wbFunnelDay:'+to,`wbForecast:${window}:`+from,`wbForecast:${window}:`+to,'wbRoiDay:'+from,'wbRoiDay:'+to])).rows,days={};let sync={};for(const row of rows){if(row.key==='wbRnpSync'){sync=row.value;continue;}const day=row.key.slice(-10);if(day>historyDay())continue;const entry=days[day]||={};entry[row.key.startsWith('wbFinance')?'finance':row.key.startsWith('wbFunnel')?'advertising':row.key.startsWith('wbRoi')?'roi':'forecast']=row.value;}return{days,sync};}
+export async function saveOrderFunnel(client,project,entries,token,sellerId) {
+ const table=tableFor(project);
+ await atomic(client,async()=>{
+  const credentials=await client.query(`select value from ${table} where key in ('wbApiKey','wbAdKey') for share`);
+  if(!credentials.rows.some(row=>row.value===token))throw Error('WB_CREDENTIALS_CHANGED');
+  for(const [key,value] of Object.entries(entries)){
+   if(value.accountId!==sellerId||!/^wbOrderAnalyticsDay:\d{4}-\d{2}-\d{2}$/.test(key))throw Error('WB_ACCOUNT_CHANGED');
+   const previous=await read(client,table,key);
+   if(previous?.accountId && previous.accountId!==sellerId)throw Error('WB_ACCOUNT_CHANGED');
+   if(previous?.complete && Object.entries(previous.items??{}).some(([nm,i])=>i.orders>0&&!Object.hasOwn(value.items,nm)))
+    throw Error('WB_FUNNEL_TRUNCATED');
+   if(previous?.complete && Date.parse(previous.checkedAt)>Date.parse(value.checkedAt))continue;
+   await save(client,table,key,value);
+  }
+ });
+}
+
+export async function loadWbRnp(pool,project,from,to,window=7) {
+ const table=tableFor(project),days={};
+ const sources={'wbFinanceDay:':'finance','wbFunnelDay:':'advertising',
+   [`wbForecast:${window}:`]:'forecast','wbRoiDay:':'roi','wbOrderAnalyticsDay:':'orderFunnel'};
+ const prefixes=Object.keys(sources);
+ const ranges=prefixes.map((_,i)=>`(key between $${2*i+1} and $${2*i+2})`).join(' or ');
+ const {rows}=await pool.query(`select key,value from ${table} where ${ranges} or key='wbRnpSync'`,
+   prefixes.flatMap(prefix=>[prefix+from,prefix+to]));
+ let sync={};
+ for(const {key,value} of rows) {
+  if(key==='wbRnpSync'){sync=value;continue;}
+  const day=key.slice(-10),source=sources[key.slice(0,-10)];
+  if(!source || day>historyDay())continue;
+  const entry=days[day]??={};
+  entry[source]=source==='orderFunnel'?{complete:value.complete,items:value.items,checkedAt:value.checkedAt}:value;
+ }
+ return {days,sync};
+}
 
 export async function loadWbRnpAccruals(pool,project,from,to,showProfit) {
  const [history,products] = await Promise.all([loadWbRnp(pool,project,from,to),loadWbProducts(pool,project)]);

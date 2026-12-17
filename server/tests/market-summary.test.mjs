@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {loadMarketSummary} from '../market-summary.mjs';
-import {financeDays} from '../wb-rnp.mjs';
+import {financeDays,wbOrdersDue} from '../wb-rnp.mjs';
 import {marketSummary} from '../../src/lib/marketSummary.js';
 import {YM_CLIENT,YM_CAMPAIGNS} from '../yandex-scope.mjs';
 import {aggregateYmDays} from '../yandex-rnp.mjs';
@@ -28,6 +28,28 @@ test('WB · баллы за отзывы и лояльность сохраня�
   assert.equal(items[42].accruals.amountCents,-8245);
   assert.ok(!items[42].accruals.incomplete);
   assert.equal(items[90].accruals.incomplete,true);
+});
+
+test('WB · обновляем заказы раз в два часа и после полуночи МСК с учётом паузы после ошибки',()=>{
+  const now=new Date('2026-12-16T20:00:00Z');
+  const sync={to:'2026-12-15',sellerAmounts:true,checkedAt:'2026-12-16T18:00:01Z'};
+  assert.equal(wbOrdersDue(undefined,now),true);
+  assert.equal(wbOrdersDue(sync,now),false);
+  assert.equal(wbOrdersDue(sync,new Date(now.getTime()+1000)),true);
+  assert.equal(wbOrdersDue({...sync,checkedAt:now.toISOString()},new Date('2026-12-16T21:00:00Z')),true);
+  assert.equal(wbOrdersDue({...sync,to:'2026-12-14',nextAt:now.getTime()+1},now),false);
+});
+
+test('WB · обновление ABC сохраняет старые суммы и не возвращает отменённые позиции',()=>{
+  const initial={
+    history:{'2026-04-01':{42:3},'2026-11-25':{43:1}},
+    counts:{'42:2026-10-15':2,'43:2026-11-25':1},
+    sellerCents:{'42:2026-04-01':32100,'42:2026-10-15':11200,'43:2026-11-25':9000},
+  };
+  const next=mergeWbAbcHistory(initial,{from:'2026-11-20',to:'2026-12-17',counts:{'43:2026-11-25':0}});
+  assert.deepEqual(next.history,{'2026-04-01':{42:3},'2026-10-15':{42:2}});
+  assert.deepEqual(next.sellerCents,{'42:2026-04-01':32100,'42:2026-10-15':11200});
+  assert.equal(mergeWbAbcHistory(next,{from:'2027-01-01',to:'2027-01-28'}).history['2026-04-01'][42],3);
 });
 
 test('WB · для сводки учитывается только цена продавца, совпадение артикула и чужого nmId не удваивает заказ',async()=>{
@@ -92,7 +114,60 @@ test('Сводка · WB отдельно по ИП, без повторного
       assert.equal(empty.metrics.all.profitCents,null);
       assert.equal(empty.metrics.all.realizationCents,null);
       assert.equal(empty.ads.expenseCents,null);
+      await save(table,'wbOrderAnalyticsDay:'+day,{complete:true,items:{
+        42:{orders:12,amountCents:2088000},99:{orders:1,amountCents:175000}}});
+      const funnel=await loadMarketSummary(db,project,'wb',day,day);
+      const selected=marketSummary(funnel,new Set([project]));
+      assert.equal(selected.stats.orders.units,12);
+      assert.equal(selected.stats.orders.cents,2088000);
+      assert.equal(marketSummary(funnel).stats.orders.units,13);
+      assert.equal(selected.metrics.all.profitCents,one.metrics.all.profitCents);
+      await save(table,'wbOrderAnalyticsDay:2026-11-24',{complete:true,items:{}});
+      const noOrders=marketSummary(await loadMarketSummary(db,project,'wb','2026-11-24','2026-11-24'));
+      assert.equal(noOrders.stats.orders.units,0);
+      assert.equal(noOrders.metrics.all.profitCents,null);
     }
+  } finally {await db.close();}
+});
+
+test('Сводка WB · перечисление без повторной скидки и расходов из статистики кампаний',async()=>{
+  const db=new PGlite();
+  try {
+    await db.exec('create table settings(key text primary key,value jsonb); create table droprise_settings (like settings including all); create table products(data jsonb)');
+    const save=(key,value)=>db.query('insert into settings values ($1,$2)',[key,JSON.stringify(value)]);
+    for (const [code,wb] of [['06187',' 42 '],['06284',''],['06285',''],['06286','']]) {
+      await db.query('insert into products values ($1)',[JSON.stringify({code,wb})]);
+    }
+    const cards=[['06187',42],['06284',51],['06285',52],['06285',53],['06286',42]];
+    await save('marketAvailability',{wb:{catalogueVersion:1,discovered:cards.map(([offerId,wb])=>
+      ({market:'wb',offerId,wb:String(wb)}))}});
+    const finance=financeDays([
+      {...sale,rrdId:1,cashbackDiscount:100},
+      {...service,rrdId:2,nmId:51,deliveryService:20},
+      {...service,rrdId:3,nmId:52,deliveryService:10},
+      {...sale,rrdId:4,nmId:99,docTypeName:'Возврат',sellerOperName:'Возврат',forPay:50,cashbackDiscount:5},
+      {...service,rrdId:5,nmId:0,paidStorage:12},
+    ])[day];
+    await save('wbFinanceDay:'+day,finance);
+    await save('wbFunnelDay:'+day,{complete:true,spendComplete:true,items:{42:{spendCents:295}}});
+    await save('inventoryCost:'+day,{version:2,day,direct:true,uncertain:false,items:{'06187':{average:300,uncertain:false}}});
+    await save('taxRate:chatova:2026-11',{regime:'ausn-income',rate:8,vatRate:0});
+    const raw=await loadMarketSummary(db,'melori','wb',day,day);
+    const all=marketSummary(raw),one=marketSummary(raw,new Set(['06187']));
+    assert.equal(all.rows.reduce((s,r)=>s+r.cents,0),(800-20-10-50-12)*100);
+    assert.equal(all.partialAccruals,false);
+    assert.equal(all.metrics.all.partialProfit,true);
+    assert.deepEqual(all.rows.filter(r=>r.scope==='pending').map(r=>r.code),['WB 52','WB 99']);
+    assert.equal(all.rows.find(r=>r.code==='06284').cents,-2000);
+    assert.equal(one.rows.length,1);
+    assert.equal(one.rows[0].cents,80000);
+    assert.equal(one.ads.expenseCents,295);
+    assert.equal(one.metrics.all.profitCents,80000-30000-8000-295);
+    assert.equal(all.metrics.all.profitCents,one.metrics.all.profitCents-2000-1200);
+    assert.equal(all.dailyMetrics[day].profitCents,all.metrics.all.profitCents);
+    assert.equal((await db.query('select value from settings where key=$1',['wbFinanceDay:'+day])).rows[0].value.items[42].accruals.amountCents,90000);
+    const gap=marketSummary(await loadMarketSummary(db,'melori','wb',day,'2026-11-26'));
+    assert.equal(gap.partialAccruals,true);
   } finally {await db.close();}
 });
 

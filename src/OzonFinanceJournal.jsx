@@ -665,14 +665,14 @@ function PeriodTile({title,amount,sales}) {
 
 const journalGrid="grid w-full gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))]";
 
-function Journal({market,partial,missingDays,rows,cost,tax,filtered,byCode,tiles,visible}) {
+function Journal({market,partial,partialAccruals,missingDays,rows,cost,tax,filtered,byCode,tiles,visible}) {
   const [detail,setDetail]=useState(null);
   const panelId=useId();
   const active=visible.includes(detail)?tiles[detail]:null;
   const toggle=id=>setDetail(current=>current===id?null:id);
   const groups=useMemo(()=>groupOperations(rows),[rows]);
   const heading=market==="ym"&&!groups.has("sales")?"Услуги ЯМ":"Начисления "+marketNames[market];
-  const incomplete=partial || rows.some(row=>row.cents==null);
+  const incomplete=(market==="wb"?partialAccruals:partial) || rows.some(row=>row.cents==null);
   const known=rows.filter(row=>row.cents!=null);
   const showPartial=market!=="ozon" && incomplete && known.length>0;
   const subtotal=incomplete&&!showPartial?null:known.reduce((sum,row)=>sum+row.cents,0);
@@ -891,7 +891,7 @@ function MarketJournal({ozData,project,accountId,products,userId,market,setMarke
             orders={stats&&orderTile(stats,orderHistory,market)} onSelect={showStats?id=>setChartIds([id]):null} metric={metric} ads={ads}
             scope={codes.size===1?`товара ${selected[0]}`:codes.size?"выбранных товаров":"кабинета"}/>
           {!ozon&&<p className={subtle+" mb-2"}>{[owner,...report.notices].join(" ")}</p>}
-          <Journal market={market} partial={report.partial} missingDays={report.missingDays?.length} key={responseKey+":"+selectionKey} rows={report.rows} cost={cost} tax={tax} filtered={codes.size>0}
+          <Journal market={market} partial={report.partial} partialAccruals={report.partialAccruals} missingDays={report.missingDays?.length} key={responseKey+":"+selectionKey} rows={report.rows} cost={cost} tax={tax} filtered={codes.size>0}
             byCode={byCode} tiles={tiles} visible={order.slice(dashboards.length).filter(isVisible)}/>
         </div>
         {showStats&&<OzonOrderStats key={responseKey+":"+selectionKey} report={report} history={orderHistory}

@@ -152,16 +152,17 @@ export async function loadProductAbc(pool, project, today = historyDay()) {
 }
 
 export function mergeWbAbcHistory(previous, snapshot) {
-  const oldest = shiftDay(snapshot.to, -41);
-  const history = Object.fromEntries(Object.entries(previous?.history ?? {}).filter(([day]) => day >= oldest));
+  // Сводка читает этот же архив. Период ABC ограничивает только текущий снимок.
+  const archived = day => /^\d{4}-\d{2}-\d{2}$/.test(day) && day < snapshot.from;
+  const history = Object.fromEntries(Object.entries(previous?.history ?? {}).filter(([day]) => archived(day)));
   if (previous?.counts) for (const [key, count] of Object.entries(previous.counts)) {
     const [id, day] = key.split(':');
-    if (day >= oldest && day < snapshot.from && /^\d+$/.test(id)) (history[day] ??= {})[id] = count;
+    if (archived(day) && /^\d+$/.test(id)) (history[day] ??= {})[id] = count;
   }
   const sellerCents = {...snapshot.sellerCents};
   for (const [key, cents] of Object.entries(previous?.sellerCents ?? {})) {
     const [,day] = key.split(':');
-    if (day >= oldest && day < snapshot.from) sellerCents[key] = cents;
+    if (archived(day)) sellerCents[key] = cents;
   }
   return {...snapshot, history, sellerCents};
 }

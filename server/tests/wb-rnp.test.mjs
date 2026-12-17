@@ -8,3 +8,17 @@ test('WB реклама: созданные и отменённые кампан
 test('WB реклама: null в метрике не превращается в подтверждённый ноль',()=>{assert.throws(()=>advertisingDays([{days:[{date:'2026-12-01',apps:[{nms:[{nmId:10,views:null,clicks:1}]}]}]}],['2026-12-01']),/WB_AD_METRICS/);});
 
 test('WB реклама: отсутствие расхода не считается нулевым расходом',()=>{const r=advertisingDays([{days:[{date:'2026-12-01',apps:[{nms:[{nmId:10,views:2,clicks:1}]}]}]}],['2026-12-01']);assert.equal(r['2026-12-01'].spendComplete,false);assert.equal(r['2026-12-01'].complete,true);});
+import {mergeClosedWbAds} from '../wb-rnp.mjs';
+test('WB · закрытые показы дополняются только расходами тех же карточек и тех же кликов',()=>{
+ const old={complete:true,items:{42:{views:100,clicks:20,carts:2}}};
+ const fresh={complete:true,spendComplete:true,items:{42:{views:100,clicks:20,carts:1,spendCents:563}}};
+ const next=mergeClosedWbAds(old,fresh);
+ assert.equal(next.spendComplete,true);
+ assert.equal(next.items[42].carts,2);
+ assert.equal(next.items[42].spendCents,563);
+ fresh.items[42].spendCents=0;
+ assert.equal(mergeClosedWbAds(next,fresh).items[42].spendCents,563);
+ fresh.items[42].clicks=19;
+ assert.equal(mergeClosedWbAds(old,fresh).spendComplete,undefined);
+ assert.equal(mergeClosedWbAds(old,{...fresh,items:{}}).spendComplete,undefined);
+});

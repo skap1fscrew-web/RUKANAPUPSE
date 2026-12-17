@@ -1,3 +1,12 @@
+// Воронка и лента заказов WB имеют разный состав. Воронку сопоставляем
+// только по nmID, включая явный ноль. Цены покупателя берём отдельно.
+export function wbFunnelOrder(funnel,nm) {
+ const item=funnel?.complete===true && nm ? funnel.items?.[String(nm).trim()] : null;
+ if(!Number.isSafeInteger(item?.orders)||item.orders<0||
+    !Number.isSafeInteger(item.amountCents)||item.amountCents<0)return null;
+ return {units:item.orders,sum:item.amountCents/100};
+}
+
 // Существующая модель WB: комиссия, эквайринг и ДРР от цены до СПП,
 // налог от цены после СПП. Правки сценария не отправляются на маркетплейс.
 const number=value=>value===''||value==null?NaN:parseFloat(String(value).replace(/\s/g,'').replace(',','.'));

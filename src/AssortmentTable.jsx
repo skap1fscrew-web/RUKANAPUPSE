@@ -18,7 +18,7 @@ import {OWN_WAREHOUSES, scopedMsStock, cardStockSources} from './lib/projectStoc
 import {ProductStockDetails, ProductStockPreview} from './ProductStock';
 import {ProductSalesDynamicsDetails, ProductSalesDynamicsPreview, useProductSalesHistory} from './ProductSalesDynamics';
 import YandexMiniCalculator from './YandexMiniCalculator';
-import { wbEconomics, wbOrderMetric } from "./lib/wbEconomics";
+import { wbEconomics, wbOrderMetric, wbFunnelOrder } from "./lib/wbEconomics";
 import WbMiniCalculator from "./WbMiniCalculator";
 import { ozonEconomics } from "./lib/ozonEconomics";
 import DashboardMenu from "./DashboardMenu";
@@ -10445,6 +10445,16 @@ function RnpOverview({ plans = {}, onSavePlan, refreshTransit, wbWay, singleProd
     void load();const timer=setInterval(load,60000);return()=>{controller.abort();clearInterval(timer);};
   },[wbScope]);
   const wbDay=day=>wbHistory.scope===wbScope&&day<=todayISO?wbHistory.days?.[day]:null;
+  const wbFunnel=(product,day)=>marketplace==="wb"?wbFunnelOrder(wbDay(day)?.orderFunnel,product.wb):null;
+  const wbActivity=(task,product,day)=>{
+    const data=wbFunnel(product,day);
+    if(data && ["orders","orderSum","drr"].includes(task.id)){
+      const count=task.id==="orders"?data.units:task.id==="orderSum"?data.sum:
+        data.sum>0?(rnpAdDay(product,day)??0)/data.sum*100:0;
+      return count>0?{count}:null;
+    }
+    return rnpDayActivity(task,product,day,wbOrders);
+  };
   const [buyerHistory,setBuyerHistory]=useState({});
   const [roiHistory,setRoiHistory]=useState({});
   useEffect(()=>{
@@ -10570,8 +10580,9 @@ function RnpOverview({ plans = {}, onSavePlan, refreshTransit, wbWay, singleProd
       const orders = [], sums = [], spend = [];
       for (const day of groupWeek) {
         if (marketplace === "wb") {
-          orders.push(wbId && wbOrdersMeta[day] ? Number(rnpWbCount(RNP_TASKS[0], product, day, wbOrders)) : null);
-          sums.push(wbId && wbOrdSumMeta[day] ? Number(rnpOrderSum(product, day)) : null);
+          const funnel=wbFunnel(product,day);
+          orders.push(funnel?.units ?? (wbId && wbOrdersMeta[day] ? Number(rnpWbCount(RNP_TASKS[0], product, day, wbOrders)) : null));
+          sums.push(funnel?.sum ?? (wbId && wbOrdSumMeta[day] ? Number(rnpOrderSum(product, day)) : null));
           spend.push(wbId ? rnpAdDay(product, day) : null);
         } else if (marketplace === "ozon") {
           const daily = ozData?.dailyProducts?.[day];
@@ -10814,7 +10825,7 @@ function RnpOverview({ plans = {}, onSavePlan, refreshTransit, wbWay, singleProd
                     if (!node || !["orders", "orderSum", "internal", "drr", "priceDisc", "adViews"].includes(t?.id)) return;
                     const isAdvertising = ["internal", "drr", "adViews"].includes(t.id);
                     const isDiscount = t.id === "priceDisc";
-                    const counts = marketplace === "ym" ? dayList.map(d=>{const x=ymDay(d.key)?.items?.[p.code];return Math.max(0,Number(t.id==="orders"?x?.orders:t.id==="orderSum"?x?.orderSum:t.id==="priceDisc"?x?.discount:null)||0);}) : t.id === "adViews" ? dayList.map(d => marketplace === "wb" ? (wbDay(d.key)?.advertising?.complete ? Number(wbDay(d.key).advertising.items?.[p.wb]?.views)||0 : 0) : d.key <= todayISO && ozAd?.funnelMeta?.[d.key]?.complete ? Math.max(0, Number(ozAd?.funnel?.[d.key]?.[p.code]?.views) || 0) : 0) : dayList.map(d => Math.max(0, Number(isDiscount ? (marketplace === "ozon" ? buyerMetric(p,d.key).discount : wbOrderMetric(RNP_ORDSUM,p.wb,p.code,d.key).discount) : t.id === "drr" ? (marketplace === "ozon" ? (ozData?.dailyProducts?.[d.key]?.[p.code]?.orderSum > 0 && ozAd?.dailyProducts?.[d.key]?.[p.code] != null ? ozAd.dailyProducts[d.key][p.code] / ozData.dailyProducts[d.key][p.code].orderSum * 100 : 0) : rnpDayActivity(t, p, d.key, wbOrders)?.count) : isAdvertising ? (marketplace === "ozon" ? ozAd?.dailyProducts?.[d.key]?.[p.code] : rnpInternalDay(t,p,d.key)) : (marketplace === "ozon" ? ozData?.dailyProducts?.[d.key]?.[p.code]?.orders : rnpDayActivity({id: "orders", kind: "wbOrders"}, p, d.key, wbOrders)?.count)) || 0));
+                    const counts = marketplace === "ym" ? dayList.map(d=>{const x=ymDay(d.key)?.items?.[p.code];return Math.max(0,Number(t.id==="orders"?x?.orders:t.id==="orderSum"?x?.orderSum:t.id==="priceDisc"?x?.discount:null)||0);}) : t.id === "adViews" ? dayList.map(d => marketplace === "wb" ? (wbDay(d.key)?.advertising?.complete ? Number(wbDay(d.key).advertising.items?.[p.wb]?.views)||0 : 0) : d.key <= todayISO && ozAd?.funnelMeta?.[d.key]?.complete ? Math.max(0, Number(ozAd?.funnel?.[d.key]?.[p.code]?.views) || 0) : 0) : dayList.map(d => Math.max(0, Number(isDiscount ? (marketplace === "ozon" ? buyerMetric(p,d.key).discount : wbOrderMetric(RNP_ORDSUM,p.wb,p.code,d.key).discount) : t.id === "drr" ? (marketplace === "ozon" ? (ozData?.dailyProducts?.[d.key]?.[p.code]?.orderSum > 0 && ozAd?.dailyProducts?.[d.key]?.[p.code] != null ? ozAd.dailyProducts[d.key][p.code] / ozData.dailyProducts[d.key][p.code].orderSum * 100 : 0) : wbActivity(t,p,d.key)?.count) : isAdvertising ? (marketplace === "ozon" ? ozAd?.dailyProducts?.[d.key]?.[p.code] : rnpInternalDay(t,p,d.key)) : (marketplace === "ozon" ? ozData?.dailyProducts?.[d.key]?.[p.code]?.orders : wbActivity({id:"orders",kind:"wbOrders"},p,d.key)?.count)) || 0));
                     const max = Math.max(0, ...counts);
                     const cells = Array.from(node.children).slice(-dayList.length);
                     cells.forEach((cell, index) => {
@@ -11059,7 +11070,8 @@ function RnpOverview({ plans = {}, onSavePlan, refreshTransit, wbWay, singleProd
                         const wbByArticle = p.wb ? wbOrders[`${p.wb}:${d.key}`] : undefined;
                         const noOrders = ozon
                           ? !!p.code && (orders ? (orders[p.code]?.orders ?? 0) === 0 : ozData?.orders?.[d.key]?.n === 0)
-                          : (wbByCode === 0 || wbByArticle === 0) && !(wbByCode > 0 || wbByArticle > 0 || rnpOrdN(p, d.key) > 0);
+                          : wbFunnel(p,d.key) ? wbFunnel(p,d.key).units===0 :
+                            (wbByCode === 0 || wbByArticle === 0) && !(wbByCode > 0 || wbByArticle > 0 || rnpOrdN(p, d.key) > 0);
                         const spend = ozon ? ozAd?.dailyProducts?.[d.key]?.[p.code]
                           : rnpInternalDay(RNP_TASKS.find(task => task.id === "internal"), p, d.key);
                         if (noOrders && Number.isFinite(spend) && spend > 0) {
@@ -11070,7 +11082,7 @@ function RnpOverview({ plans = {}, onSavePlan, refreshTransit, wbWay, singleProd
                         }
                       }
                       if(marketplace==="wb"&&["priceAfter","priceDisc","drr"].includes(t.id)){
-                        const metric=d.key<=todayISO?wbOrderMetric(RNP_ORDSUM,p.wb,p.code,d.key):{},spend=rnpAdDay(p,d.key),value=t.id==="priceAfter"?metric.after:t.id==="priceDisc"?metric.discount:(spend!=null&&metric.sum>0?spend/metric.sum*100:null);
+                        const metric=d.key<=todayISO?wbOrderMetric(RNP_ORDSUM,p.wb,p.code,d.key):{},spend=rnpAdDay(p,d.key),orderSum=wbFunnel(p,d.key)?.sum??metric.sum,value=t.id==="priceAfter"?metric.after:t.id==="priceDisc"?metric.discount:(spend!=null&&orderSum>0?spend/orderSum*100:null);
                         const title=t.id==="drr"?"Расходы WB за день / сумма заказов WB за день × 100%":"WB Statistics · цены одного набора заказов до и после СПП. "+(metric.priced!==metric.units?"Нет подтверждённых цен покупателя для всех заказов дня.":"");
                         return <td key={d.key} title={title} style={{padding:0,height:27,textAlign:"center",fontWeight:600,fontSize:12,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value==null?"—":Number(value).toLocaleString("ru-RU",{maximumFractionDigits:t.id==="drr"?2:0})+(t.id==="priceAfter"||value==null?"":"%")}</td>;
                       }
@@ -11095,7 +11107,7 @@ function RnpOverview({ plans = {}, onSavePlan, refreshTransit, wbWay, singleProd
                         return <td key={d.key} title={title} style={{ background: value ? (today ? "#9AF9D2" : "#D9FFF0") : "#fff", color: "#007B55", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderLeft: "1px solid " + (today ? "#1E2023" : "#E0E3EA"), borderRight: today ? "1px solid #1E2023" : undefined, borderBottom: "1px solid #E0E3EA" }}>{connected && value != null ? (typeof value === "string" ? value : Number(value).toLocaleString("ru-RU", { maximumFractionDigits: ["priceBefore", "drr"].includes(t.id) ? 2 : 0 }) + (t.id === "drr" ? "%" : "")) : ""}</td>;
                       }
                       const ozValue = ozData?.dailyProducts?.[d.key]?.[p.code]?.[t.id];
-                      const v = marketplace === "ozon" ? (ozValue == null ? null : { count: ozValue }) : rnpDayActivity(t, p, d.key, wbOrders); const fill = (p.rnp.fills || {})[`${t.id}:${d.key}`]; const col = t.id === "drr" ? "#2864A2" : t.id === "bloggers" ? "#7A3B94" : RNP_COLORS[t.id] || "#64748b";
+                      const v = marketplace === "ozon" ? (ozValue == null ? null : { count: ozValue }) : wbActivity(t,p,d.key); const fill = (p.rnp.fills || {})[`${t.id}:${d.key}`]; const col = t.id === "drr" ? "#2864A2" : t.id === "bloggers" ? "#7A3B94" : RNP_COLORS[t.id] || "#64748b";
                       const isTd = d.key === todayISO;
                       const arr = t.kind === "twoRow" ? ((p.rnp.entries || {})[`${t.id}:${d.key}`] || []) : [];
                       const allDone = arr.length > 0 && arr.every((e) => e.done);
@@ -11109,7 +11121,8 @@ function RnpOverview({ plans = {}, onSavePlan, refreshTransit, wbWay, singleProd
                         const text = price ? price.min.toLocaleString("ru-RU", {maximumFractionDigits:2}) : "";
                         return <td key={d.key} title={price ? closingPriceTitle("WB", snapshot, price) : "Нет снимка цены WB на эту дату"} style={{...base, background: price ? metricFill : base.background}}>{text}</td>;
                       }
-                      if (t.kind === "wbOrders") return <td key={d.key} title={marketplace === "ozon" ? t.label + " · Ozon FBO + FBS" : rnpWbTip(t, p, d.key) || t.label} style={base}>{cellTxt(t, v)}</td>;
+                      const funnelOrder=(t.id==="orders"||t.id==="orderSum")&&wbFunnel(p,d.key);
+                      if (t.kind === "wbOrders") return <td key={d.key} title={marketplace === "ozon" ? t.label + " · Ozon FBO + FBS" : funnelOrder ? "Воронка WB · "+funnelOrder.units+" шт. · "+funnelOrder.sum.toLocaleString("ru-RU")+" ₽" : rnpWbTip(t, p, d.key) || t.label} style={base}>{cellTxt(t, v)}</td>;
                       if (t.kind === "singleCost") {
                         const ad = rnpAdDay(p, d.key);
                         if (t.id === "internal" && ad !== undefined) return <td key={d.key} title="Факт из WB (внутренняя реклама)" style={{ ...base, background: fill || (ad > 0 ? col + "22" : "#fff"), color: col }}>{ad > 0 ? Math.round(ad).toLocaleString("ru-RU") : ""}</td>;

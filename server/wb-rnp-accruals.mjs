@@ -77,7 +77,9 @@ export function addWbAccrualRow(item, row) {
     const cents = money(row[field]);
     // У отдельных списаний нет типа документа. Знак корректировки уже есть в сумме.
     const signedCharge = !row.docTypeName && (
-      (field === 'cashbackAmount' && operation === 'Сумма баллов, удержанных в рамках акции "Баллы за отзывы"') ||
+      (field === 'cashbackAmount' && (
+        operation === 'Сумма баллов, удержанных в рамках акции "Баллы за отзывы"' ||
+        operation === 'Сумма баллов, удержанных в рамках акции "Кешбэк за вайб"')) ||
       (field === 'cashbackCommissionChange' && operation === 'Стоимость участия в программе лояльности'));
     const factor = signedCharge ? 1 : sign;
     if (cents == null || (!factor && cents)) incomplete();
@@ -133,7 +135,7 @@ export async function buildWbAccrualHistory(pool, project, from, to, history, pr
     for (const nm of new Set([...Object.keys(financeItems), ...Object.keys(adItems)])) {
       const code = links.get(nm);
       if (!code) continue;
-      const source = financeItems[nm]?.accruals;
+      const source = payoutAccrual(financeItems[nm]?.accruals);
       // Если WB разнёс услугу на этот товар в финансовом отчёте, повторно её из статистики не берём.
       const spend = recordedAdCodes.has(code) ? 0 : adItems[nm]?.spendCents ?? 0;
       if (!source && spend <= 0) continue;
@@ -170,4 +172,16 @@ export async function buildWbAccrualHistory(pool, project, from, to, history, pr
   }
   const result = {days,codes:[...new Set(links.values())]};
   return showProfit ? addOzonRnpProfit(pool, project, from, to, result, {signedCosts:true}) : result;
+}
+
+// В отчёте WB cashbackDiscount — справочная сумма, уже учтённая в forPay.
+// Исключаем её до расчёта ЧП и до разделения на товары, кабинет и сверку.
+export function payoutAccrual(accrual) {
+  const title='Компенсация скидки по программе лояльности';
+  const discount=accrual?.lines?.compensation?.[title];
+  if (!Number.isSafeInteger(discount)) return accrual;
+  const lines={...accrual.lines,compensation:{...accrual.lines.compensation}};
+  delete lines.compensation[title];
+  if (!Object.keys(lines.compensation).length) delete lines.compensation;
+  return {...accrual,lines,amountCents:accrual.amountCents-discount};
 }
