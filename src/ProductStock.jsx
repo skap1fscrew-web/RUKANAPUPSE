@@ -1,5 +1,5 @@
 import React from 'react';
-import {Boxes, ChevronDown, Maximize2, RefreshCw, Truck, Undo2, Warehouse} from 'lucide-react';
+import {ChevronDown, RefreshCw} from 'lucide-react';
 
 const formatNumber = new Intl.NumberFormat('ru-RU');
 const formatTime = new Intl.DateTimeFormat('ru-RU', {
@@ -11,22 +11,20 @@ const totalLabel = stock => stock.total == null ? 'Нет данных' : stock.
 
 export function ProductStockPreview({stock, onOpen}) {
   const rows = [
-    {label: 'Наш склад', value: stock.own, Icon: Warehouse},
-    {label: 'Склады МП', value: stock.marketStocks, Icon: Boxes},
-    {label: 'В пути к покупателю', value: stock.to, Icon: Truck},
-    {label: 'В пути от покупателя', value: stock.from, Icon: Undo2},
+    {label: 'Наш склад', value: stock.own},
+    {label: 'Склады МП', value: stock.marketStocks},
+    {label: 'В пути к покупателю', value: stock.to},
+    {label: 'В пути от покупателя', value: stock.from},
   ];
   return (
     <button type="button" aria-label="Раскрыть остатки" onClick={onOpen} className="group relative flex h-full flex-col rounded-2xl border border-neutral-200 bg-white p-4 text-left transition hover:border-[#C7CED9] hover:shadow-sm">
-      <Maximize2 size={13} aria-hidden="true" className="absolute right-3 top-3 text-[#959DAD] transition group-hover:text-[#636877]" />
-      <span className="text-sm font-semibold uppercase text-[#636877]">Остатки</span>
-      <span className="mt-1 text-2xl font-bold tabular-nums text-[#1E2023]">
-        {amount(stock.total)} <span className="text-xs font-medium text-[#646C7C]">{totalLabel(stock)}</span>
+      <span className="overview-title">Остатки
+        <small className="text-[#00775f]">{amount(stock.total)} {totalLabel(stock)}</small>
       </span>
       <span className="mt-2 grid w-full gap-1">
-        {rows.map(({label, value, Icon}) => (
+        {rows.map(({label, value}) => (
           <span key={label} className="flex items-center justify-between gap-2 text-xs">
-            <span className="flex items-center gap-1.5 text-[#646C7C]"><Icon size={13} className="shrink-0" aria-hidden="true" />{label}</span>
+            <span className="flex items-center gap-1.5 text-[#646C7C]">{label}</span>
             <span className="font-semibold tabular-nums" title={value == null ? 'Нет данных' : undefined}>{amount(value)}</span>
           </span>
         ))}
