@@ -43,7 +43,7 @@ export function ymAccrualDay(data,taxSettings) {
     items[code]={
       lines, amountCents:reason?null:amountCents, incomplete:!!reason, reason,
       delivered, sold:sale?.sold??0, returns:sale?.returned??0,
-      sales:sale?.sold?{units:sale.sold,cents:sale.soldCents}:null,
+      sales:!mismatch && sale?.sold?{units:sale.sold,cents:sale.soldCents}:null,
       tax:mismatch?null:sale?.tax??null, accrualsEstimated:true,
       profit:ready?{...sale?.profit,costCents:cost,taxCents:tax,totalCents:total,
         roi:cost>0?total/cost:null,approximate:true}
@@ -51,7 +51,7 @@ export function ymAccrualDay(data,taxSettings) {
     };
   }
   return {marketplace:'ym',items,mismatches,notices,taxSettings,taxEstimated:true,
-    preliminary:true,incomplete:!!notices.length,unavailable:!data.realization,
+    preliminary:true,incomplete:!!notices.length,unavailable:data.realization?null:notices[0],
     account:data.serviceAccount??{}};
 }
 

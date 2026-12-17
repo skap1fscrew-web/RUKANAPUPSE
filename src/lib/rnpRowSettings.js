@@ -44,7 +44,10 @@ export function normalizeRnpRowSettings(saved, legacyRows, marketplace) {
   if(visible.includes("stock") && visible.includes("totalStock") && saved?.transitVersion!==1)
     for(const id of ["toClient","fromClient"])if(!visible.includes(id))visible.push(id);
   if (saved?.processedRowVersion !== 1 && !visible.includes("processed")) visible.push("processed");
-  if (marketplace==="ozon" && visible.includes("sales") && !visible.includes("actualRedemption") && !saved?.actualRedemptionVersion) visible.push("actualRedemption");
+  if (["ozon","ym"].includes(marketplace) && visible.includes("sales") && !visible.includes("actualRedemption") && !saved?.actualRedemptionVersion) visible.push("actualRedemption");
+  if (marketplace === "ym" && !saved?.ymFinancialRowsVersion) {
+    for (const id of RNP_FINANCE_ROWS) if (!visible.includes(id)) visible.push(id);
+  }
   if (marketplace === "wb" && saved?.wbFinancialRowsVersion !== 1) {
     for (const id of RNP_FINANCE_ROWS) if (!visible.includes(id)) visible.push(id);
   }
@@ -54,7 +57,8 @@ export function normalizeRnpRowSettings(saved, legacyRows, marketplace) {
     transitVersion: 1,
     processedRowVersion: 1,
     cartRowVersion: 1,
-    ...(marketplace==="ozon"?{actualRedemptionVersion:1}:{}),
+    ...(["ozon","ym"].includes(marketplace)?{actualRedemptionVersion:1}:{}),
+    ...(marketplace === "ym" ? {ymFinancialRowsVersion:1} : {}),
     ...(marketplace === "wb" ? {wbFinancialRowsVersion:1} : {}),
     hiddenGroups: list(saved?.hiddenGroups),
     order: list(saved?.order),

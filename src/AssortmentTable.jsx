@@ -10224,7 +10224,7 @@ function RnpOverview({ plans = {}, onSavePlan, refreshTransit, wbWay, singleProd
   const [endOff, setEndOff] = useState(0); // сдвиг конца периода от сегодня, дней
   const [fundColumns, setFundColumns] = useState(() => ({droprise: lsGet("droprise:rnp.showFund", false), melori: lsGet("melori:rnp.showFund", true)}));
   const showFund = marketplace === "ym" ? false : fundColumns[project] ?? true;
-  const hasFinancialRows = marketplace === "ozon" || marketplace === "wb";
+  const hasFinancialRows = marketplace === "ozon" || marketplace === "wb" || (marketplace === "ym" && project === "droprise");
   const metricGroups = useMemo(() => getRnpMetricGroups([
     { id: RNP_COMMENT_ROW, label: "Комментарий", kind: "comment" },
     { id: "processed", label: "Обработано", kind: "processed" },
@@ -10244,7 +10244,7 @@ function RnpOverview({ plans = {}, onSavePlan, refreshTransit, wbWay, singleProd
     { id: "rating", label: "Рейтинг", kind: "rating" },
     { id: "logistics", label: "Средняя логистика", kind: "logistics" },
     { id: "roiForecast", label: "ROI прогноз", kind: "roiForecast" },
-    ...(marketplace==="ozon"?[{id:"actualRedemption",label:"% выкупа факт",kind:"actualRedemption"}]:[]),
+    ...(marketplace!=="wb" && hasFinancialRows?[{id:"actualRedemption",label:"% выкупа факт",kind:"actualRedemption"}]:[]),
     { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" },
     { id: "adViews", label: "Показы РК", kind: "adFunnel" },
     { id: "adClicks", label: "Клики РК", kind: "adFunnel" },
@@ -10969,8 +10969,9 @@ function RnpOverview({ plans = {}, onSavePlan, refreshTransit, wbWay, singleProd
                         let value=null,uncertain=false,title="";
                         if(["orders","orderSum","priceBefore","priceAfter","priceDisc","sales"].includes(t.id)){
                           value=!known?null:t.id==="orders"?(item?.orders||0):t.id==="orderSum"?(item?item.orderSum:0):t.id==="priceBefore"?item?.priceBefore:t.id==="priceAfter"?item?.priceAfter:t.id==="priceDisc"?item?.discount:(item?.sales||0);
-                          if(t.id==="sales"&&day?.issues?.length){uncertain=value>0;value=uncertain?value:null;}
-                          title=t.id==="sales"?`Подтверждённые доставки ЯМ по датам перехода в DELIVERED. ${(day?.issues||[]).join(". ")}`:`ИП Москвин: FBY + FBS + Экспресс. Заказы по дате оформления. Цена до скидки = оплата + баллы Плюса + скидка Маркета; после = оплата + баллы Плюса. Обновлено ${day?.checkedAt?new Date(day.checkedAt).toLocaleString("ru-RU"):"—"}`;
+                          const disputed=day?.deliveryMismatches?.includes(p.code) ?? !!day?.issues?.length;
+                          if(t.id==="sales"&&disputed){uncertain=value>0;value=uncertain?value:null;}
+                          title=t.id==="sales"?`Подтверждённые доставки ЯМ по датам перехода в DELIVERED. ${disputed?(day?.deliveryMismatches?"Количество расходится с реализацией ЯМ":day?.issues?.join(". ")):""}`:`ИП Москвин: FBY + FBS + Экспресс. Заказы по дате оформления. Цена до скидки = оплата + баллы Плюса + скидка Маркета; после = оплата + баллы Плюса. Обновлено ${day?.ordersCheckedAt||day?.checkedAt?new Date(day.ordersCheckedAt||day.checkedAt).toLocaleString("ru-RU"):"—"}`;
                         }else if(t.id==="stock"){({value,uncertain,title}=yandexStockDay(p,d.key));
                         }else if(t.id==="ownStock"){const stock=stockDay(p,d.key,true);value=stock.value;uncertain=stock.uncertain;title=`${stock.source||"Наш физический склад / Электроника"}. ${stock.capturedAt?new Date(stock.capturedAt).toLocaleString("ru-RU"):"Нет снимка на дату"}`;
                         }else if(t.id==="logistics"){value=item?.logistics;title=item?.fullLogistics?`Полная стоимость доставки по дате услуги ${d.key}: ${(item.logisticsCents/100).toFixed(2)} ₽ / ${item.logisticsUnits} ед. Удержано деньгами: ${(item.cashCents/100).toFixed(2)} ₽; покрыто баллами Маркета: ${(item.pointsCents/100).toFixed(2)} ₽. Доставка покупателю, средняя миля и экспресс-доставка; без хранения, обработки, комиссии и рекламы. Обновлено ${day?.logisticsCheckedAt?new Date(day.logisticsCheckedAt).toLocaleString("ru-RU"):"—"}.`:day?.logisticsComplete?"Нет начислений доставки по товару за этот день":ymHistory.sync?.logistics?.error||"Ожидаем финансовый отчёт ЯМ с полной стоимостью доставки";
@@ -10979,7 +10980,7 @@ function RnpOverview({ plans = {}, onSavePlan, refreshTransit, wbWay, singleProd
                         }else if(t.id==="rating"){title="Оценка и число отзывов ЯМ пока не имеют подключённого подтверждённого источника";
                         }else{title=day?.advertisingReason||"Реклама общего кабинета ЯМ не разделена по ИП. Нули не подставляются.";}
                         if(!known&&!["stock","ownStock"].includes(t.id))title=d.key>todayISO?"Будущая дата":ymHistory.sync?.error||"Загружаем данные магазинов ИП Москвина";
-                        return <td key={d.key} data-uncertain={value!=null&&uncertain||undefined} title={title} style={{padding:0,height:27,textAlign:"center",fontWeight:600,fontSize:12,color:"#636877",borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value==null?"—":Number(value).toLocaleString("ru-RU",{maximumFractionDigits:0})+(percent?"%":"")}</td>;
+                        return <td key={d.key} data-uncertain={value!=null&&uncertain||undefined} title={title} style={{padding:0,height:27,textAlign:"center",fontWeight:600,fontSize:12,color:"#636877",borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value==null?"—":Number(value).toLocaleString("ru-RU",{maximumFractionDigits:percent?2:0})+(percent?"%":"")}</td>;
                       }
                       if(marketplace==="wb"&&["roiForecast","redemptionForecast","logistics"].includes(t.id)){
                         const day=wbDay(d.key),nm=String(p.wb||""),item=t.id==="roiForecast"?day?.roi?.items?.[p.code]:t.id==="redemptionForecast"?day?.forecast?.items?.[nm]:day?.finance?.items?.[nm];
@@ -11006,6 +11007,7 @@ function RnpOverview({ plans = {}, onSavePlan, refreshTransit, wbWay, singleProd
                         return <td key={d.key} data-uncertain={cost?.average!=null?"true":undefined} title={title} style={{background: "#fff", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>{cost?.average!=null?Math.round(cost.average).toLocaleString("ru-RU"):"—"}</td>;
                       }
                       if (t.id === "actualRedemption") {
+                        if(marketplace==="ym") return <td key={d.key} className="text-center text-xs text-[#636877] border-b border-l border-[#E0E3EA]" title="ЯМ не передал подтверждённые отказы при получении. Отмены в пути не считаем отказами.">—</td>;
                         const day=actualReport?.days?.[d.key], item=day?.items?.[p.code];
                         return <td key={d.key} title={day?.complete&&!item?"Нет выкупов и отказов":actualFormula(item)}
                           style={{padding:0,height:27,textAlign:"center",fontWeight:600,fontSize:12,color:item?.percent!=null?"#00785D":"#636877",background:item?.percent!=null?"#E5F6F0":"#fff",borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>
