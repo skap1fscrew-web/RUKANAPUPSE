@@ -257,7 +257,7 @@ body { margin: 0; }
   background: #EDF0F4 !important;
 }
 .product-dashboard-layout {
-  --product-dashboard-radius: 16px;
+  --product-dashboard-radius: 12px;
 }
 .product-detail-restyled section,
 .product-detail-restyled button.flex.h-full,
@@ -992,52 +992,4 @@ input[type="checkbox"]:not([role="switch"]):focus-visible {
   .ap-check[data-checked=true]::before { content: "✓"; }
   .ap-check[data-mixed=true]::before { content: "−"; }
   .ap-check[data-missed=true]::before { content: "•"; }
-}
-
-.product-overview-head {
-  margin: 14px 16px 0;
-  padding: 12px 17px;
-  border-radius: 16px;
-}
-.product-overview-head > .self-start { align-self: center; }
-.product-overview-head .product-identity { flex: 0 1 auto; max-width: 42rem; }
-.product-dashboard-layout aside h3,
-.product-dashboard-layout .product-card-calculator-heading h3 {
-  color: #1e2023 !important;
-  font-size: 16px;
-  font-weight: 700;
-}
-.product-dashboard-layout .product-card-calculator-heading { justify-content: space-between; }
-.product-card-calculator .oz-mini-inline .oz-mini-input-wrap {
-  background: #f5f6f8;
-  border-color: transparent;
-  border-radius: 9px;
-  height: 36px;
-}
-.product-card-calculator .oz-mini-inline .oz-mini-results { background: #e5f6ef; border-radius: 12px; }
-.product-overview-tiles > *, .product-overview-tiles button { min-width: 0; overflow-wrap: anywhere; }
-.product-overview-tiles button:hover { filter: brightness(.98); }
-.product-overview-tiles .overview-title {
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  gap: 5px;
-  width:100%;
-  min-height:26px;
-  color:#1e2023;
-  font-size:13px;
-  font-weight:700;
-}
-.product-overview-tiles .overview-title small {
-  padding:4px 7px;
-  border-radius:7px;
-  background:#f5f6f8;
-  font-size:11px;
-  font-weight:600;
-}
-.product-overview-tiles .overview-number { margin-top:8px; margin-bottom:8px; font-size:23px; font-weight:750; line-height:1.2; }
-.product-overview-tiles .overview-number span { font-size:14px; }
-@media (max-width:640px) {
-  .product-overview-head { margin:8px 8px 0; padding:10px; flex-wrap:wrap; }
-  .product-overview-head .product-identity { flex:1 1 calc(100% - 60px); max-width:calc(100% - 60px); }
 }

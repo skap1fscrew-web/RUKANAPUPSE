@@ -3479,7 +3479,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         const cp = products.find((x) => x.id === cardModal);
         if (!cp) return null;
         return (
-          <CardTasksModal plan={plans["productPlan:" + cp.id]} onSavePlan={onSavePlan}
+          <CardTasksModal
             key={cp.id + ":" + cardUnitOpen}
             initialUnitOpen={cardUnitOpen}
             calculatorDraftOwner={userEmail}
@@ -6685,7 +6685,7 @@ const CARD_DASHBOARDS = [
   ["sizes", "РАЗМЕРЫ"], ["stock", "ОСТАТКИ"], ["salesDynamics", "ДИНАМИКА"],
 ];
 
-function CardTasksModal({ plan, onSavePlan, project, product, calculatorDraftOwner, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData: cachedMsData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, renderRnp, onCloseExpanded, onClose, initialUnitOpen = false }) {
+function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData: cachedMsData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, renderRnp, onCloseExpanded, onClose, initialUnitOpen = false }) {
   const ownStore = OWN_WAREHOUSES[project];
   const cardOverlayRootRef = useRef(null);
   const previewEnd = isoYMD(new Date());
@@ -6900,9 +6900,9 @@ function CardTasksModal({ plan, onSavePlan, project, product, calculatorDraftOwn
   return (
     <div ref={cardOverlayRootRef} className="product-detail-restyled fixed inset-0 z-50 flex flex-col bg-neutral-50" onClick={(e) => e.stopPropagation()}>
       {/* Шапка */}
-      <div className="product-overview-head flex items-center gap-2 bg-white sm:gap-3.5">
+      <div className="flex items-stretch gap-3.5 bg-white px-5 py-2 sm:px-8">
         <input ref={photoRef} type="file" accept="image/*" className="hidden" onChange={onPhoto} />
-        <div className="group relative h-16 w-12 shrink-0 cursor-pointer overflow-hidden rounded-[7px] border border-neutral-200 bg-neutral-50 shadow-sm" onClick={() => photoRef.current && photoRef.current.click()} title={product.image ? "Заменить фото" : "Добавить фото"}>
+        <div className="group relative aspect-[3/4] shrink-0 self-stretch cursor-pointer overflow-hidden rounded-[7px] border border-neutral-200 bg-neutral-50 shadow-sm" onClick={() => photoRef.current && photoRef.current.click()} title={product.image ? "Заменить фото" : "Добавить фото"}>
           {product.image
             ? <img src={product.image} alt="" className="absolute inset-0 h-full w-full object-cover" />
             : <div className="absolute inset-0 flex items-center justify-center text-neutral-300"><ImagePlus size={20} /></div>}
@@ -6911,7 +6911,7 @@ function CardTasksModal({ plan, onSavePlan, project, product, calculatorDraftOwn
           </div>
           {product.image && <button onClick={(e) => { e.stopPropagation(); onSetField && onSetField("image", null); }} title="Удалить фото" className="absolute right-0.5 top-0.5 hidden rounded-full bg-black/55 p-0.5 text-white hover:bg-red-600 group-hover:block"><X size={11} /></button>}
         </div>
-        <div style={{ width: (Math.max(14, (product.name || "").length, String(product.code || "").length) + 3) + "ch" }} className="product-identity flex min-w-0 flex-col justify-center py-0.5 text-lg [--product-code-scale:.9]">
+        <div className="product-identity flex min-h-[92px] min-w-0 flex-1 flex-col justify-center py-0.5 text-xl [--product-code-scale:.9]">
           <input
             aria-label="Код товара"
             value={product.code || ""}
@@ -6925,10 +6925,9 @@ function CardTasksModal({ plan, onSavePlan, project, product, calculatorDraftOwn
             value={product.name}
             onChange={(e) => onSetName(e.target.value)}
             placeholder="Название товара"
-            className="product-identity-name -ml-1.5 h-[var(--product-identity-line-height)] w-full rounded-lg border-0 px-1.5 py-0 tracking-tight hover:bg-neutral-100 focus:outline-none focus:ring-2 focus:ring-orange-200"
+            className="product-identity-name -ml-1.5 h-[var(--product-identity-line-height)] w-full max-w-2xl rounded-lg border-0 px-1.5 py-0 tracking-tight hover:bg-neutral-100 focus:outline-none focus:ring-2 focus:ring-orange-200"
           />
-        </div>
-        <div className="relative mr-auto shrink-0">
+          <div className="relative mt-[.25em] flex flex-wrap items-start gap-2">
             <div className="sm:relative">
               <button type="button" aria-expanded={statusOpen} onClick={() => setStatusOpen((v) => !v)} className={PRODUCT_CARD_PILL} style={curStatus ? { background: curStatus.color + "1f", color: curStatus.color } : { background: "#f1f1f3", color: "#9a9a9a" }}>
                 {curStatus ? curStatus.name : "Без статуса"}
@@ -6955,7 +6954,7 @@ function CardTasksModal({ plan, onSavePlan, project, product, calculatorDraftOwn
               )}
             </div>
           </div>
-
+        </div>
         {(() => {
           return null;
           // заказы за последние 7 дней (сегодня — последний столбик) и сравнение с предыдущими 7
@@ -6988,10 +6987,9 @@ function CardTasksModal({ plan, onSavePlan, project, product, calculatorDraftOwn
             </div>
           );
         })()}
-        <ProductPlan key={product.id} product={product} plan={plan} onSave={onSavePlan} actionClass="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" />
         <DashboardMenu options={availableDashboards} isVisible={dashboardVisible} onToggle={toggleDashboard}
           hint="Для всех товаров проекта в этом браузере" />
-        <button onClick={onClose} className="rounded-lg shrink-0 bg-[#F6F7F9] p-2 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700" title="Закрыть"><X size={20} /></button>
+        <button onClick={onClose} className="rounded-lg shrink-0 self-start p-2 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700" title="Закрыть"><X size={20} /></button>
       </div>
 
       {/* Тело — дашборды */}
@@ -7001,12 +6999,12 @@ function CardTasksModal({ plan, onSavePlan, project, product, calculatorDraftOwn
           {/* Левая колонка — задачи товара (синхр. с разделом «Задачи») */}
           {dashboardVisible("tasks") && <aside className={"w-full space-y-3" + (rightDashboardsVisible ? " lg:w-[27rem] lg:shrink-0" : "")}>
             {card(
-              "Задачи",
+              "ЗАДАЧИ",
               <>
                 <div className="mb-2">
                   <div className="mb-1 flex items-center justify-between text-xs text-neutral-400">
-                    <span>{jDone} из {jTotal} выполнено</span>
-                    <span className="rounded-lg bg-[#E4F7EF] px-2 py-1 font-semibold text-[#00775F]">{jPct}%</span>
+                    <span>{jDone} из {jTotal}</span>
+                    <span>{jPct}%</span>
                   </div>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-100">
                     <div className="h-full rounded-full bg-green-500" style={{ width: jPct + "%" }} />
@@ -7033,7 +7031,7 @@ function CardTasksModal({ plan, onSavePlan, project, product, calculatorDraftOwn
                     onChange={(e) => setNewText(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && addTask()}
                     placeholder="Новая задача по товару…"
-                    className="min-w-0 flex-1 rounded-[7px] border border-transparent bg-[#F6F7F9] px-2.5 py-1.5 text-sm focus:border-neutral-400 focus:outline-none focus:ring-2 focus:ring-orange-200"
+                    className="min-w-0 flex-1 rounded-[7px] border border-neutral-200 px-2.5 py-1.5 text-sm focus:border-neutral-400 focus:outline-none focus:ring-2 focus:ring-orange-200"
                   />
                   <button onClick={addTask} disabled={!newText.trim()} className="rounded-lg inline-flex shrink-0 items-center bg-neutral-900 p-2 text-white hover:bg-neutral-800 disabled:opacity-40" title="Добавить"><Plus size={15} /></button>
                 </div>
@@ -7048,10 +7046,10 @@ function CardTasksModal({ plan, onSavePlan, project, product, calculatorDraftOwn
               preferredMarket={lsGet(project + ":rnp.marketplace", "wb")} initialDetails={initialUnitOpen} />}
 
             {/* Плитки дашбордов товара */}
-            {tileDashboardsVisible && <div className="product-overview-tiles grid grid-cols-1 gap-[var(--product-dashboard-gap)] sm:grid-cols-2 lg:grid-cols-3">
+            {tileDashboardsVisible && <div className="grid grid-cols-1 gap-[var(--product-dashboard-gap)] sm:grid-cols-2 lg:grid-cols-3">
               {dashboardVisible("promo") && <button ref={rnpPreviewRef} onClick={() => setFullBlock("promo")} className="group relative flex h-full flex-col rounded-2xl border border-neutral-200 bg-white p-4 text-left transition hover:border-orange-300 hover:shadow-sm">
-
-                <div className="overview-title">РНП<small>7 дней</small></div>
+                <Maximize2 size={13} className="absolute right-3 top-3 text-[#959DAD] transition group-hover:text-[#636877]" />
+                <div className="flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wide text-neutral-400"><span className="h-2 w-2 rounded-full bg-orange-400" /> РНП</div>
                 {(() => {
                   const days = buildDays(previewStart, 7).map(({key}) => {
                     const wb = Number(rnpWbCount(RNP_TASKS[0], product, key, wbOrders || {})) || 0;
@@ -7061,24 +7059,23 @@ function CardTasksModal({ plan, onSavePlan, project, product, calculatorDraftOwn
                     return {key, value:wb + ozon + (ym || 0), wb, ozon, ym};
                   });
                   const max = Math.max(1, ...days.map(d => d.value));
-                  const total = days.reduce((sum, day) => sum + day.value, 0);
-                  return <><div className="overview-number text-[#206bd1]">{days.some(d => d.ym == null) ? "—" : total} <span>{pluralRu(total, "заказ", "заказа", "заказов")}</span></div><div className="mt-auto flex h-16 w-full items-end gap-1.5" aria-label="Заказы по всем подключённым маркетплейсам">{days.map(d => <div key={d.key} className="flex min-w-0 flex-1 flex-col items-center justify-end" title={`${d.key}: ВБ ${d.wb}, Ozon ${d.ozon}${project === "droprise" ? `, ЯМ ${d.ym ?? "загрузка"}` : ""}`}><span className="text-xs text-[#636877]">{d.value}</span><div className="w-full rounded-t-lg" style={{height: Math.max(2,d.value/max*42), background: `rgba(100,172,255,${d.value ? .2+.8*d.value/max : .08})`}} /></div>)}</div></>;
+                  return <div className="mt-3 flex h-28 items-end gap-1.5" aria-label="Заказы по всем подключённым маркетплейсам">{days.map(d => <div key={d.key} className="flex min-w-0 flex-1 flex-col items-center justify-end" title={`${d.key}: ВБ ${d.wb}, Ozon ${d.ozon}${project === "droprise" ? `, ЯМ ${d.ym ?? "загрузка"}` : ""}`}><span className="text-xs text-[#636877]">{d.value}</span><div className="w-full rounded-t-lg" style={{height: Math.max(2,d.value/max*70), background: `rgba(76,245,177,${d.value ? .2+.8*d.value/max : .08})`}} /></div>)}</div>;
                 })()}
               </button>}
 
               {dashboardVisible("purchase") && <div className="group relative h-full">
                 <button onClick={() => setFullBlock("purchase")} className="flex h-full w-full flex-col rounded-2xl border border-neutral-200 bg-white p-4 text-left transition hover:border-sky-300 hover:shadow-sm">
-
-                  <div className="overview-title">Закупка</div>
+                  <Maximize2 size={13} className="absolute right-3 top-3 text-[#959DAD] transition group-hover:text-[#636877]" />
+                  <div className="flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wide text-neutral-400"><span className="h-2 w-2 rounded-full bg-sky-400" /> Закупка</div>
                   {mktBatches.length === 0 && <div className="mt-3 text-xs text-[#636877]">Нет партий с товаром</div>}
                   {mktBatches.length > 0 && (
-                    <div className="w-full min-w-0">
-                      <div className="overview-number mb-3 text-[#b25a13]">{mktBatches.length} <span>{pluralRu(mktBatches.length, "партия", "партии", "партий")}</span></div>
+                    <div className="mt-3 border-t border-neutral-100 pt-2.5">
+                      <div className="mb-2 text-[11px] font-semibold text-neutral-500">{mktBatches.length} {pluralRu(mktBatches.length, "партия", "партии", "партий")} с товаром</div>
                       <div className="space-y-1.5">
                         {mktBatches.slice(0, 3).map((b) => { const ci = batchCycleInfo(b); const segs = ci.started ? ci.stages : [0, 1, 2, 3, 4]; return (
-                          <div key={b.id} className="flex flex-wrap items-center gap-2">
+                          <div key={b.id} className="flex items-center gap-2">
                             <span className="min-w-0 flex-1 truncate text-sm text-[#1E2023]">{b.name || "Без названия"}</span>
-                            <span className="max-w-full break-words rounded-lg bg-[#fff2e4] px-2 py-1 text-[10px] font-semibold text-[#b25a13]">{ci.started ? (ci.stages[ci.curIdx]?.name || ci.st.label) : ci.st.label}</span>
+                            <span className="shrink-0 rounded-lg bg-[#FF6B32] px-2 py-1 text-[10px] font-semibold text-white">{ci.started ? (ci.stages[ci.curIdx]?.name || ci.st.label) : ci.st.label}</span>
                           </div>
                         ); })}
                         {mktBatches.length > 3 && <div className="pl-7 text-[10px] text-neutral-400">ещё {mktBatches.length - 3}</div>}
@@ -7087,47 +7084,47 @@ function CardTasksModal({ plan, onSavePlan, project, product, calculatorDraftOwn
                   )}
                 </button>
                 {product.purchase?.link && (
-                  <a href={product.purchase.link} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title="Открыть ссылку на закупку" className="absolute right-3 top-2.5 flex h-6 px-1 text-xs items-center justify-center rounded-md text-[#959DAD] transition hover:bg-[#EDF0F4] hover:text-[#636877]">Ссылка</a>
+                  <a href={product.purchase.link} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title="Открыть ссылку на закупку" className="absolute right-9 top-2.5 flex h-6 w-6 items-center justify-center rounded-md text-[#959DAD] transition hover:bg-[#EDF0F4] hover:text-[#636877]"><ExternalLink size={13} /></a>
                 )}
               </div>}
 
               {dashboardVisible("mktfund") && <button onClick={() => setFullBlock("mktfund")} className="group relative flex h-full flex-col rounded-2xl border border-pink-200 bg-gradient-to-b from-white to-pink-50/40 p-4 text-left transition hover:border-pink-300 hover:shadow-sm">
-
-                <div className="overview-title">Фонд маркетинга{mktBatches.length > 0 && <small>{mktPct}%</small>}</div>
+                <Maximize2 size={13} className="absolute right-3 top-3 text-[#959DAD] transition group-hover:text-[#636877]" />
+                <div className="flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wide text-pink-500"><Megaphone size={12} /> Фонд маркетинга</div>
                 {mktBatches.length === 0 ? (
                   <><div className="mt-3 text-2xl font-bold tabular-nums text-neutral-300">—</div><div className="text-[11px] text-neutral-400">нет партий с товаром</div></>
                 ) : (
                   <>
-                    <div className="overview-number text-[#7044b7]">{money(mktTotalFund - mktTotalSpent)} <span>осталось</span></div>
-
-                    <div className="mt-auto w-full h-1.5 overflow-hidden rounded-full bg-[#edf0f4]"><div className="h-full rounded-full" style={{ width: `${Math.max(0, Math.min(100, mktPct))}%`, background: "#7044b7" }} /></div>
-                    <div className="mt-1.5 flex w-full flex-wrap justify-between text-[10px]"><span className="font-semibold text-[#636877]">Потрачено {money(mktTotalSpent)}</span><span className="text-neutral-400">из {money(mktTotalFund)}</span></div>
+                    <div className="mt-3 text-2xl font-bold tabular-nums text-neutral-900">{mktPct}<span className="text-base font-semibold text-neutral-400">%</span></div>
+                    <div className="text-[11px] text-neutral-400">израсходовано из фонда</div>
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-pink-100"><div className="h-full rounded-full" style={{ width: `${Math.max(0, Math.min(100, mktPct))}%`, background: "linear-gradient(90deg,#ec4899,#db2777)" }} /></div>
+                    <div className="mt-1.5 flex justify-between text-[10px]"><span className="font-semibold text-pink-600">{money(mktTotalSpent)}</span><span className="text-neutral-400">из {money(mktTotalFund)}</span></div>
                   </>
                 )}
               </button>}
 
               {dashboardVisible("content") && <button onClick={() => setFullBlock("content")} className="group relative flex h-full flex-col rounded-2xl border border-emerald-200 bg-gradient-to-b from-white to-emerald-50/40 p-4 text-left transition hover:border-emerald-300 hover:shadow-sm">
-
-                <div className="overview-title">Контент<small>{contentPct}%</small></div>
-                <div className="overview-number text-[#606b80]">{contentCount} <span>из {CONTENT_ITEMS.length} пунктов</span></div>
-
-                <div className="mt-auto w-full h-1.5 overflow-hidden rounded-full bg-emerald-100"><div className="h-full rounded-full" style={{ width: `${contentPct}%`, background: "linear-gradient(90deg,#34d399,#16a34a)" }} /></div>
-                <span className="mt-2 text-xs text-[#636877]">Заполнение карточки</span>
+                <Maximize2 size={13} className="absolute right-3 top-3 text-[#959DAD] transition group-hover:text-[#636877]" />
+                <div className="flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wide text-emerald-600"><ImagePlus size={12} /> Контент</div>
+                <div className="mt-3 text-2xl font-bold tabular-nums text-neutral-900">{contentPct}<span className="text-base font-semibold text-neutral-400">%</span></div>
+                <div className="text-[11px] text-neutral-400">заполнено</div>
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-emerald-100"><div className="h-full rounded-full" style={{ width: `${contentPct}%`, background: "linear-gradient(90deg,#34d399,#16a34a)" }} /></div>
+                <div className="mt-1.5 flex justify-between text-[10px]"><span className="font-semibold text-emerald-600">{contentCount} из {CONTENT_ITEMS.length}</span><span className="text-neutral-400">пунктов</span></div>
               </button>}
 
               {dashboardVisible("sizes") && <button onClick={() => setFullBlock("sizes")} className="group relative flex h-full flex-col rounded-2xl border border-neutral-200 bg-white p-4 text-left transition hover:border-teal-300 hover:shadow-sm">
-
-                <div className="overview-title">Размеры</div>
+                <Maximize2 size={13} className="absolute right-3 top-3 text-[#959DAD] transition group-hover:text-[#636877]" />
+                <div className="flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wide text-neutral-400"><span className="h-2 w-2 rounded-full bg-teal-500" /> Размеры</div>
                 {oneSize ? (
-                  <div className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-transparent bg-[#F6F7F9] px-2.5 py-1 text-sm font-bold text-[#606b80]"><Target size={13} /> {oneLabel || "One size"}</div>
+                  <div className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-teal-100 bg-teal-50 px-2.5 py-1 text-sm font-bold text-teal-700"><Target size={13} /> {oneLabel || "One size"}</div>
                 ) : planSizes.length > 0 ? (
                   <>
-                    <div className="overview-number text-[#606b80]">{planSizes.length} <span className="text-base font-semibold text-neutral-400">{planSizes.length === 1 ? "размер" : planSizes.length < 5 ? "размера" : "размеров"}</span></div>
-                    <div className="mt-2 flex flex-wrap gap-1">{planSizes.slice(0, 8).map((s) => (<span key={s.id} className="inline-flex h-5 min-w-[22px] items-center justify-center rounded-md border border-transparent bg-[#F6F7F9] px-1.5 text-[11px] font-bold text-[#606b80]">{s.name || "—"}</span>))}{planSizes.length > 8 && <span className="text-[11px] text-neutral-400">+{planSizes.length - 8}</span>}</div>
+                    <div className="mt-3 text-2xl font-bold tabular-nums text-neutral-900">{planSizes.length} <span className="text-base font-semibold text-neutral-400">{planSizes.length === 1 ? "размер" : planSizes.length < 5 ? "размера" : "размеров"}</span></div>
+                    <div className="mt-2 flex flex-wrap gap-1">{planSizes.slice(0, 8).map((s) => (<span key={s.id} className="inline-flex h-5 min-w-[22px] items-center justify-center rounded-md border border-teal-100 bg-teal-50 px-1.5 text-[11px] font-bold text-teal-700">{s.name || "—"}</span>))}{planSizes.length > 8 && <span className="text-[11px] text-neutral-400">+{planSizes.length - 8}</span>}</div>
                   </>
                 ) : (
                   <>
-                    <div className="overview-number text-[#606b80]">—</div>
+                    <div className="mt-3 text-2xl font-bold tabular-nums text-neutral-900">—</div>
                     <div className="text-[11px] text-neutral-400">размеры не заданы</div>
                   </>
                 )}
