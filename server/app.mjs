@@ -1,4 +1,5 @@
 import {loadActualRedemption} from './actual-redemption.mjs';
+import {loadYmAccruals} from './yandex-accruals.mjs';
 import {loadMarketSummary} from './market-summary.mjs';
 import {createAnalyticsApi} from './ai-api.mjs';
 import {createMcpHttp,isMcpPath} from './ai-mcp-http.mjs';
@@ -130,6 +131,11 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,aiE
     if(!['droprise','melori'].includes(project)||!validOzonRnpAccrualRange(from,to))throw new ApiError(400,'Некорректный проект или период начислений');
     const result=await loadOzonRnpAccruals(pool,project,from,to);
     return json(url.searchParams.get('profit')==='1' ? await addOzonRnpProfit(pool,project,from,to,result) : result);
+   }
+   if(path==='/api/ym-rnp-accruals'&&request.method==='GET'){
+    const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to');
+    if(project!=='droprise'||!validOzonRnpAccrualRange(from,to))throw new ApiError(400,'Некорректный проект или период ЯМ');
+    return json(await loadYmAccruals(pool,from,to));
    }
    if(path==='/api/wb-rnp-accruals'&&request.method==='GET'){
     const project=url.searchParams.get('project'),from=url.searchParams.get('from'),to=url.searchParams.get('to');

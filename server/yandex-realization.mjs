@@ -140,7 +140,7 @@ export async function refreshRealization(pool,{fetcher=fetch,now=new Date()}={})
   }
 }
 
-export async function addYmRealization(pool,from,to,days) {
+export async function addYmRealization(pool,from,to,days,{countsOnly=false}={}) {
   const months=[...new Set(Object.keys(days).map(day=>day.slice(0,7)))];
   const keys=months.flatMap(month=>YM_CAMPAIGNS.map(id=>reportKey(month,id)));
   const {rows}=await pool.query('select key,value from droprise_settings where key=any($1::text[])',[keys]);
@@ -149,13 +149,19 @@ export async function addYmRealization(pool,from,to,days) {
   for (const month of months) {
     const sources=YM_CAMPAIGNS.map(id=>reports.get(reportKey(month,id)));
     if (!sources.every((s,i)=>inScope(s,month,YM_CAMPAIGNS[i]) && s.complete && s.days && s.through)) continue;
-    const rate=ozonIncomeTaxSettings((await loadTaxSettings(pool,month)).moskvin);
+    const rate=!countsOnly && ozonIncomeTaxSettings((await loadTaxSettings(pool,month)).moskvin);
     for (const [day,data] of Object.entries(days)) {
       if (!day.startsWith(month) || sources.some(s=>s.through<day)) continue;
       const items=Object.create(null);
       for (const s of sources) for (const [code,entry] of Object.entries(s.days[day]??{})) {
         const item=items[code]??=empty();
         for (const field of Object.keys(item)) item[field]+=entry[field];
+      }
+      if (countsOnly) {
+        data.deliveryMismatches=deliveryMismatches(data.items,items);
+        if (data.deliveryMismatches?.length===0)
+          data.issues=(data.issues??[]).filter(s=>!s.startsWith('Есть исторические возвраты без даты'));
+        continue;
       }
       for (const item of Object.values(items)) {
         item.costUnits=item.sold-item.returned;
@@ -167,5 +173,11 @@ export async function addYmRealization(pool,from,to,days) {
       data.realization=items;
     }
   }
-  await addOzonRnpProfit(pool,'droprise',from,to,result,{signedCosts:true});
+  if (!countsOnly) await addOzonRnpProfit(pool,'droprise',from,to,result,{signedCosts:true});
+}
+
+export function deliveryMismatches(items,realization) {
+  if (!items || !realization) return null;
+  return [...new Set([...Object.keys(items),...Object.keys(realization)])]
+    .filter(code=>(items[code]?.sales??0)!==(realization[code]?.sold??0));
 }

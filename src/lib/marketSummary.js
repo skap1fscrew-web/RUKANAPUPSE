@@ -1,12 +1,12 @@
 import {addOrderedProduct,orderStats} from "./ozonOrderStats.js";
 
-const serviceTitles = {
+export const serviceTitles = {
   "delivery.json":"Доставка покупателю",
   "express_delivery.json":"Экспресс-доставка",
   "crossregional_delivery.json":"Межрегиональная доставка",
 };
 const categories = {realization:"sales",logistics:"logistics",advertising:"ads"};
-const ymCharges = {
+export const ymCharges = {
   "placement.json":["fees","Размещение товаров"],
   "payment_accepting.json":["fees","Приём платежей"],
   "payment_transfer.json":["fees","Перевод платежей"],

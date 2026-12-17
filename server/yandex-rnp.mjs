@@ -4,7 +4,7 @@ import {yandexEconomics} from '../src/lib/yandexEconomics.js';
 import {isDeepStrictEqual} from 'node:util';
 import {YM_CLIENT,YM_CAMPAIGNS,verifyYmCampaigns} from './yandex-scope.mjs';
 import {overlayYandexLogistics,refreshYandexLogistics} from './yandex-logistics.mjs';
-import {refreshRealization} from './yandex-realization.mjs';
+import {refreshRealization,addYmRealization} from './yandex-realization.mjs';
 export {YM_CLIENT,YM_CAMPAIGNS,verifyYmCampaigns} from './yandex-scope.mjs';
 const BASE='https://api.partner.market.yandex.ru';
 export const shiftYm=(day,n)=>new Date(Date.parse(day+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
@@ -89,9 +89,11 @@ export function yandexRoi({product,item,cost,logistics,day,today}){
  const result=yandexEconomics(inputs);if(!missing.length&&!result.valid)missing.push('Проверьте параметры калькулятора ЯМ');return {roi:missing.length?null:result.roi,profit:missing.length?null:result.profit,estimated:true,missing,inputs:Object.fromEntries(['priceYm','sppYm','cost','commissionYm','drrYm','acquiringYm','taxRateYm','logisticsManualYm'].map(k=>[k,inputs[k]])),logistics};
 }
 export async function loadYandexRnp(pool,from,to,window=7){
- const today=historyDay(),rows=(await pool.query("select key,value from droprise_settings where key like 'ymLogisticsDay:%' or key like 'ymDay:%' or key like 'directYmStock:%' or key like 'ymTransit:%' or key like 'inventoryCost:%' or key in ('ymRnpSync','ymCatalogue','unitConst','marketAvailability','ymLogisticsSync')")).rows,values=Object.fromEntries(rows.map(x=>[x.key,x.value])),days={},allDays=overlayYandexLogistics(Object.fromEntries(rows.filter(x=>x.key.startsWith('ymDay:')).map(x=>[x.key.slice(6),x.value])),Object.fromEntries(rows.filter(x=>x.key.startsWith('ymLogisticsDay:')).map(x=>[x.key.slice(15),x.value])));
+ const today=historyDay(),rows=(await pool.query("select key,value from droprise_settings where key like 'ymLogisticsDay:%' or key like 'ymDay:%' or key like 'directYmStock:%' or key like 'ymTransit:%' or key like 'inventoryCost:%' or key in ('ymOrderCache:v1','ymRnpSync','ymCatalogue','unitConst','marketAvailability','ymLogisticsSync')")).rows,values=Object.fromEntries(rows.map(x=>[x.key,x.value])),days={},allDays=overlayYandexLogistics(Object.fromEntries(rows.filter(x=>x.key.startsWith('ymDay:')).map(x=>[x.key.slice(6),x.value])),Object.fromEntries(rows.filter(x=>x.key.startsWith('ymLogisticsDay:')).map(x=>[x.key.slice(15),x.value])));
  const products=(await pool.query("select id,data from droprise_products where coalesce(data->>'deletedAt','')=''")).rows;const audit=(await pool.query("select id,created_at,table_name,row_key,old_value from app_private.audit where (table_name='droprise_products' or (table_name='droprise_settings' and row_key='unitConst')) and created_at >= '2026-12-01T21:00:00Z' order by created_at,id")).rows;
+ reconcileYmOrders(values["ymOrderCache:v1"],allDays,from,to);
  for(let day=from;day<=to&&day<=today;day=shiftYm(day,1)){const row=allDays[day];if(!row)continue;const {forecast7,forecast28,...base}=row;const stock=values['directYmStock:'+day];days[day]={...base,stock:stock?.clientId&&stock.clientId!==YM_CLIENT?null:stock,forecast:row['forecast'+window]||{},advertisingReason:AD_REASON,roi:{}};if(day>='2026-12-01')for(const p of products){const old=audit.find(a=>a.table_name==='droprise_products'&&a.row_key===p.id&&Date.parse(a.created_at)>=Date.parse(day+'T21:00:00Z')),product=old?old.old_value?.data:p.data;if(!product||product.deletedAt)continue;const oldUnit=audit.find(a=>a.table_name==='droprise_settings'&&a.row_key==='unitConst'&&Date.parse(a.created_at)>=Date.parse(day+'T21:00:00Z')),unit=(oldUnit?oldUnit.old_value?.value:values.unitConst)||{},c=values['inventoryCost:'+day];days[day].roi[p.data.code]=yandexRoi({product:{...product,acquiringYm:product.acquiringYm??'1.6',taxRateYm:product.taxRateYm??unit.tax??'8'},item:row.items?.[p.data.code],cost:c?.version===2&&(day<'2026-12-01'||c.direct)?c.items?.[p.data.code]:null,logistics:ymLogistics(allDays,p.data.code,shiftYm(day,-14),shiftYm(day,-1)),day,today});}}
+ await addYmRealization(pool,from,to,days,{countsOnly:true});
  const discovered=values.marketAvailability?.ym,fullCatalogue=discovered?.clientId===YM_CLIENT&&!discovered.error&&discovered.catalogueVersion===1&&Date.parse(discovered.checkedAt)>=Date.parse(values.ymCatalogue?.checkedAt||'1970-01-01')?{checkedAt:discovered.checkedAt,items:discovered.items}:null;
  const transitDays={};
  for(const [key,value] of Object.entries(values)){
@@ -111,3 +113,25 @@ export async function loadYandexCalculatorContext(pool,code,{today=historyDay()}
  return {from,to,price,commission,cost:{value:c?.average??null,day:costKey?.slice(14),uncertain:c?.uncertain!==false},spp:{value:before>0?(before-after)/before*100:null,days:count},drr:{value:null,reason:AD_REASON},logistics:ymLogistics(days,code,from,to)};
 }
 export function startYandexRnp(pool){let running=false;const tick=async()=>{if(running)return;running=true;let c;try{c=await pool.connect();if(!(await c.query('select pg_try_advisory_lock(74380932) locked')).rows[0].locked)return;await refreshYandexRnp(pool);await refreshYandexLogistics(pool);await refreshRealization(pool);}catch{console.error('yandex_rnp_failed');}finally{if(c){await c.query('select pg_advisory_unlock(74380932)').catch(()=>{});c.release();}running=false;}};void tick();const timer=setInterval(()=>void tick(),60000);timer.unref();return()=>clearInterval(timer);}
+
+// Поздние отмены меняют заказы, но не закрытые снимки логистики и прогнозов.
+export function reconcileYmOrders(cache,days,from,to) {
+ if(!cache?.complete || cache.clientId!==YM_CLIENT || !Array.isArray(cache.campaignIds) ||
+    cache.campaignIds.length!==YM_CAMPAIGNS.length || !YM_CAMPAIGNS.every(id=>cache.campaignIds.includes(id)) ||
+    !Array.isArray(cache.orders) || !cache.orders.length || !cache.coverageFrom || !Number.isFinite(Date.parse(cache.checkedAt))) return;
+ const codes=[...new Set(Object.values(days).flatMap(d=>Object.keys(d.items??{})))];
+ const rebuilt=aggregateYmDays(cache.orders,codes,from,to);
+ for(const [day,row] of Object.entries(days)){
+   if(!rebuilt[day] || day<cache.coverageFrom || day>historyDay(new Date(cache.checkedAt)) ||
+      !row?.complete || !row.items || row.dateBasis!=='order-created' || Date.parse(row.checkedAt)>Date.parse(cache.checkedAt))continue;
+   for(const [code,fresh] of Object.entries(rebuilt[day].items)){
+     if(fresh.orders && !Object.hasOwn(row.items,code))row.items[code]={sales:0,salesCents:0};
+   }
+   for(const [code,item] of Object.entries(row.items)){
+     const fresh=rebuilt[day].items[code];
+     for(const key of ['orders','orderSumCents','buyerSumCents','priceUnits','priceMissing'])item[key]=fresh?.[key]??0;
+     for(const key of ['orderSum','priceBefore','priceAfter','discount'])item[key]=fresh?.[key]??null;
+   }
+   row.ordersCheckedAt=cache.checkedAt;
+ }
+}

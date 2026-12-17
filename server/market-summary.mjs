@@ -2,7 +2,7 @@ import {loadWbProducts,loadWbRnp} from './wb-rnp.mjs';
 import {buildWbAccrualHistory,wbProductLinks} from './wb-rnp-accruals.mjs';
 import {WB_ABC_ORDERS_KEY} from './product-abc.mjs';
 import {YM_CLIENT,YM_CAMPAIGNS} from './yandex-scope.mjs';
-import {aggregateYmDays} from './yandex-rnp.mjs';
+import {aggregateYmDays,reconcileYmOrders} from './yandex-rnp.mjs';
 import {addYmRealization} from './yandex-realization.mjs';
 
 function addWbOrders(days,snapshot,links) {
@@ -71,11 +71,12 @@ function verified(value) {
 
 async function ymDays(pool,from,to,days) {
   const {rows} = await pool.query(
-    `select key,case when key='ymOrderCache:v1' then value - 'orders' else value end as value
+    `select key,value
        from droprise_settings where (key between $1 and $2) or (key between $3 and $4)
        or (key between $5 and $6) or key='ymOrderCache:v1'`,
     ['ymDay:'+from,'ymDay:'+to,'ymLogisticsDay:'+from,'ymLogisticsDay:'+to,'ymServicesDay:'+from,'ymServicesDay:'+to]);
   const cache = rows.find(row=>row.key==='ymOrderCache:v1')?.value;
+  reconcileYmOrders(cache,Object.fromEntries(rows.filter(r=>r.key.startsWith('ymDay:')).map(r=>[r.key.slice(6),r.value])),from,to);
   for (const {key,value} of rows) {
     const day = key.slice(-10);
     if (!days[day] || value?.day !== day || !value.complete || !value.items) continue;
@@ -113,7 +114,7 @@ async function ymDays(pool,from,to,days) {
     }
   }
   if (!missing.size || !verified(cache)) return;
-  const source=(await pool.query("select value from droprise_settings where key='ymOrderCache:v1'")).rows[0]?.value;
+  const source=Array.isArray(cache.orders)?cache:(await pool.query("select value from droprise_settings where key='ymOrderCache:v1'")).rows[0]?.value;
   if (!verified(source) || !Array.isArray(source.orders) || source.checkedAt!==cache.checkedAt) return;
   let rebuilt;
   try {
