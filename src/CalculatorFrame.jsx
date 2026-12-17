@@ -163,17 +163,17 @@ function formatCompactResult(key, value) {
 
 export function CalculatorResults({ calc, valid = calc.valid, embedded }) {
   const metrics = [
-    { key: "profit", label: "Чистая прибыль", format: value => value.toLocaleString("ru-RU") + " ₽" },
-    { key: "roi", label: embedded ? "Рентабельность" : "ROI", format: value => value + "%" },
-    { key: "margin", label: "Маржа", format: value => value + "%" },
+    { key: "profit", label: "Чистая прибыль" },
+    { key: "roi", label: embedded ? "Рентабельность" : "ROI" },
+    { key: "margin", label: "Маржа" },
   ];
   return <div className="oz-mini-results" aria-live="polite">
-    {metrics.map(({ key, label, format }) => {
+    {metrics.map(({ key, label }) => {
       const available = valid && Number.isFinite(calc[key]);
       return <div key={key} data-metric={key}>
         <span>{label}</span>
         <strong className={!available ? "oz-mini-no-result" : calc.profit < 0 ? "oz-mini-loss" : undefined}>
-          {available ? (embedded ? format(Math.round(calc[key])) : formatCompactResult(key, calc[key])) : "—"}
+          {available ? <>{embedded && key === "profit" && calc[key] > 0 && "+"}{formatCompactResult(key, calc[key])}</> : "—"}
         </strong>
       </div>;
     })}

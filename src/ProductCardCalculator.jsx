@@ -19,7 +19,7 @@ export default function ProductCardCalculator({ project, product, draftOwner, pr
   return <section className="product-card-calculator rounded-2xl border border-neutral-200 bg-white p-4" aria-label="Юнит-экономика">
     <header className="product-card-calculator-heading">
       <h3>ЮНИТ-ЭКОНОМИКА</h3>
-      <RnpMarketplaceSwitch project={project} value={selection.active} onChange={selectMarket} label="Маркетплейс калькулятора" />
+      <RnpMarketplaceSwitch toolbar project={project} value={selection.active} onChange={selectMarket} label="Маркетплейс калькулятора" />
     </header>
     {selection.opened.map(id => {
       const Calculator = calculators[id];
