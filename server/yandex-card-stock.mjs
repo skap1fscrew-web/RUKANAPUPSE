@@ -44,6 +44,14 @@ async function* pages(request, path, field, params, body) {
   } while (cursor);
 }
 
+export async function yandexTransitSnapshot(cfg,fetcher=fetch) {
+  const request=createRequest(cfg,fetcher);
+  const scope=verifyYmCampaigns(await request('/v2/campaigns?limit=100'),cfg);
+  const at=new Date().toISOString();
+  const {to,from}=await collectTransit(cfg,scope.map(c=>c.id),fetcher);
+  return {at,to:to && Object.fromEntries(to),from:from && Object.fromEntries(from)};
+}
+
 async function collectTransit(cfg, campaignIds, fetcher) {
   const request = createRequest(cfg, fetcher, AbortSignal.timeout(35_000));
   async function collectOrders() {

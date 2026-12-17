@@ -11,6 +11,8 @@ import {createYandexCardStockLoader} from './yandex-card-stock.mjs';
 import {YM_CLIENT} from './yandex-scope.mjs';
 import {redemptionForecast,shiftDay} from './redemption-history.mjs';
 import {priceHistoryView} from './price-history.mjs';
+import {transitHistory} from './wb-transit.mjs';
+import {ozonTransit} from './rnp-transit.mjs';
 import {stockHistoryView} from './stock-history-view.mjs';
 import {loadInventoryCostHistory} from './inventory-cost.mjs';
 import {loadCalculatorContext} from './ozon-calculator-context.mjs';
@@ -323,7 +325,9 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,aiE
      where project=$1 and accrual_day between $2 and $3 and payload->>'accountId'=(select value->>'clientId'
       from ${project==='melori'?'settings':'droprise_settings'} where key='ozCfg') order by accrual_day`,[project,from,to])).rows:[];
     const logisticsDays=Object.fromEntries(logistics.map(row=>[row.accrual_day,{items:Object.fromEntries(Object.entries(row.payload.items||{}).map(([code,item])=>[code,{...logisticsPerSale(item),expenseCents:item.expenseCents,services:item.services,postings:Object.values(item.postings||{})}])),updatedAt:row.updated_at}]));
-    return json({...stockHistoryView(snapshots,marketplace),priceDays:priceHistoryView(prices,marketplace),logisticsDays});
+    const transitDays=marketplace==='wb' ? await transitHistory(pool,project,from,to).catch(()=>{logger.error('wb_transit_unavailable');return {};}) : url.searchParams.get('transit')==='1'
+      ? await ozonTransit(pool,project,from,to).catch(()=>{logger.error('ozon_transit_unavailable');return {};}) : {};
+    return json({...stockHistoryView(snapshots,marketplace),transitDays,priceDays:priceHistoryView(prices,marketplace),logisticsDays});
    }
    if(path==='/api/data/query'&&request.method==='POST') {
     const input=await request.json();

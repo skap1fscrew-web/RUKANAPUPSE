@@ -4,6 +4,7 @@ import RnpTableScroll from './RnpTableScroll';
 import RnpMarketplaceSwitch from './RnpMarketplaceSwitch';
 import RnpProductGroups from './RnpProductGroups';
 import RnpRowSettings, { RnpGeneralSettings, RnpRowSetMenu } from './RnpRowSettings';
+import { transitValue } from "./lib/rnpTransit";
 import { RnpProcessed, processedKey, processedPrefix } from "./RnpProcessed";
 import { RNP_COMMENT_PREFIX, RnpCommentCell, RnpCommentEditor, rnpCommentKey } from './RnpComment';
 import { isRnpDayEntry, RnpDayEntries, RnpDayEntryCell } from './RnpDayEntries';
@@ -1240,21 +1241,24 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const [ozLoading, setOzLoading] = useState(false);
   const [ozMsg, setOzMsg] = useState("");
   const ozTriedRef = useRef(0);
-  const fetchOz = async () => {
+  const fetchOz = async (transitOnly = false) => {
     const c = ozCfg || {};
     if (!c.clientId || !c.apiKey) { setOzMsg("Нет ключей Озона (Настройки → Озон)"); return; }
     setOzLoading(true); setOzMsg("");
     try {
-      const resp = await invokeFunction("oz-sum", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId: c.clientId, apiKey: c.apiKey, days: 7 }) });
+      const resp = await invokeFunction("oz-sum", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId: c.clientId, apiKey: c.apiKey, days: 7, includeBuyouts:transitOnly!==true }) });
       const data = await resp.json().catch(() => null);
       if (!resp.ok) throw new Error((data && data.error) || ("oz-sum " + resp.status));
       if (!data || !data.orders) throw new Error("пустой ответ");
+      if (transitOnly===true && Array.isArray(data.errors)) {
+        data.errors=data.errors.filter(message=>message!=="Выкупы: Обновление отчёта отложено");
+      }
       const merged = mergeMetricSetting("ozSum", ozData, data);
       setOzData(merged);
       try { await upsertSetting("ozSum", merged); } catch (_) {}
       if (data.errors && data.errors.length) setOzMsg("Частично: " + String(data.errors[0]).slice(0, 140));
     } catch (e) { setOzMsg("Озон: " + (e.message || e)); }
-    if (c.perfId && c.perfSecret) {
+    if (transitOnly!==true && c.perfId && c.perfSecret) {
       try {
         const resp = await invokeFunction("oz-adv", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId: c.perfId, clientSecret: c.perfSecret, sellerClientId: c.clientId, sellerApiKey: c.apiKey, days: 7 }) });
         const data = await resp.json().catch(() => null);
@@ -1273,6 +1277,19 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     if (stale && Date.now() - ozTriedRef.current > 5 * 60 * 1000) { ozTriedRef.current = Date.now(); fetchOz(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cardModal, loaded, ozData, ozCfg]);
+  const refreshTransit = market => {
+    if(!loaded || serverReadOnly!==false)return;
+    const now=Date.now();
+    const stale=at=>!at || now-Date.parse(at)>30*60000;
+    if(market==="wb" && !wayLoading && (wbApiKey||wbAdKey) && (!wbWay?.transit || stale(wbWay.updatedAt)) && now-wayTriedRef.current>300000){
+      wayTriedRef.current=now;
+      fetchWbWay();
+    }
+    if(market==="ozon" && !ozLoading && ozCfg?.apiKey && ozCfg.clientId && stale(ozData?.stockSnapshotAt) && now-ozTriedRef.current>300000){
+      ozTriedRef.current=now;
+      fetchOz(true);
+    }
+  };
   const [msCfg, setMsCfg] = useState({}); // МойСклад: { token }
   const [msData, setMsData] = useState(null); // кэш ms-stock
   const [msLoading, setMsLoading] = useState(false);
@@ -3310,7 +3327,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         )}
 
         {activeTab === "summary" && <SummaryTab ozData={ozData} userId={myProfile?.id ?? userEmail} project={project} ozAccount={ozCfg?.clientId} products={products} loaded={loaded} />}
-        {activeTab === "rnp" && <RnpOverview userEmail={userEmail} ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} wbOrdersMeta={wbOrdersMeta} wbOrdSumMeta={wbOrdSumMeta} purchaseBatches={purchaseBatches} onOpen={(id, options) => { setCardUnitOpen(!!options?.unit); setCardModal(id); }} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} productAbc={productAbcState?.value} comments={rnpComments} onSaveComment={setRnpCommentForMarket} bloggerDB={rnpBloggerOptions} onSaveDayEntries={canSaveRnpDayEntries ? commitRnpDayEntries : undefined} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
+        {activeTab === "rnp" && <RnpOverview refreshTransit={refreshTransit} wbWay={wbWay} userEmail={userEmail} ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={products} statuses={statuses} wbOrders={wbOrders} wbOrdersMeta={wbOrdersMeta} wbOrdSumMeta={wbOrdSumMeta} purchaseBatches={purchaseBatches} onOpen={(id, options) => { setCardUnitOpen(!!options?.unit); setCardModal(id); }} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} productAbc={productAbcState?.value} comments={rnpComments} onSaveComment={setRnpCommentForMarket} bloggerDB={rnpBloggerOptions} onSaveDayEntries={canSaveRnpDayEntries ? commitRnpDayEntries : undefined} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />}
 
         {activeTab === "strategy" && blockEl("strategy")}
 
@@ -3450,7 +3467,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
             key={cp.id + ":" + cardUnitOpen}
             initialUnitOpen={cardUnitOpen}
             calculatorDraftOwner={userEmail}
-            renderRnp={(onClose) => (<RnpOverview userEmail={userEmail} singleProduct onClose={onClose} ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={[withConst(cp)]} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={() => {}} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} productAbc={productAbcState?.value} comments={rnpComments} onSaveComment={setRnpCommentForMarket} bloggerDB={rnpBloggerOptions} onSaveDayEntries={canSaveRnpDayEntries ? commitRnpDayEntries : undefined} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />)}
+            renderRnp={(onClose) => (<RnpOverview refreshTransit={refreshTransit} wbWay={wbWay} userEmail={userEmail} singleProduct onClose={onClose} ozAd={ozAd} ozData={ozData} ozLoading={ozLoading} ozMsg={ozMsg} onRefreshOz={fetchOz} project={project} products={[withConst(cp)]} statuses={statuses} wbOrders={wbOrders} purchaseBatches={purchaseBatches} onOpen={() => {}} onOpenCalculator={(id, anchor, marketplace) => setCardCalculator(previous => previous?.id === id && previous.marketplace === marketplace ? null : {id, anchor, marketplace})} onOpenPopup={(pid, task, dateKey) => setGanttModal({ productId: pid, mode: "popup", task, dateKey })} onOpenDB={(pid, task) => setGanttModal({ productId: pid, mode: "db", task })} onSetCell={(pid, k, v) => setRnpCell(pid, k, v)} onSetFlag={(pid, f, v) => setRnpFlag(pid, f, v)} productAbc={productAbcState?.value} comments={rnpComments} onSaveComment={setRnpCommentForMarket} bloggerDB={rnpBloggerOptions} onSaveDayEntries={canSaveRnpDayEntries ? commitRnpDayEntries : undefined} onSetFunds={(pid, f) => setRnpFunds(pid, f)} />)}
             onCloseExpanded={() => setCardCalculator(null)}
             project={project}
             msData={msData} msReady={!!(msCfg && msCfg.token)} msLoading={msLoading} onFetchMs={() => { fetchMs(); }} ozStockData={ozData} wbWayData={wbWay}
@@ -10134,7 +10151,7 @@ function closingPriceTitle(market, snapshot, price) {
   return [title, ...details.map(({value,variants}) => formatPrice(value) + (variants?.length ? " — " + variants.join(", ") : ""))].join("\n");
 }
 
-function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, wbOrdersMeta = {}, wbOrdSumMeta = {}, purchaseBatches = [], onOpen, onOpenCalculator, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetFunds, productAbc, comments, onSaveComment, bloggerDB = [], onSaveDayEntries, onClose }) {
+function RnpOverview({ refreshTransit, wbWay, singleProduct = false, userEmail, ozAd, ozData, ozLoading, ozMsg, onRefreshOz, project, products = [], statuses = [], wbOrders = {}, wbOrdersMeta = {}, wbOrdSumMeta = {}, purchaseBatches = [], onOpen, onOpenCalculator, onOpenPopup, onOpenDB, onSetCell, onSetFlag, onSetFunds, productAbc, comments, onSaveComment, bloggerDB = [], onSaveDayEntries, onClose }) {
   const [marketplace, setMarketplace] = useState(() => {
     const saved = lsGet(project + ":rnp.marketplace", "wb");
     return ["wb", "ozon", "ym"].includes(saved) ? saved : "wb";
@@ -10171,6 +10188,8 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
     { id: "totalStock", label: "Общий остаток", kind: "totalStock" },
     { id: "stock", label: "Остаток МП", kind: "stock" },
     { id: "ownStock", label: "Наш склад (FBS)", kind: "stock" },
+    { id: "toClient", label: "До клиента", kind: "transit" },
+    { id: "fromClient", label: "От клиента", kind: "transit" },
     { id: "inventoryCost", label: "Себестоимость", kind: "inventoryCost" },
     { id: "rating", label: "Рейтинг", kind: "rating" },
     { id: "logistics", label: "Средняя логистика", kind: "logistics" },
@@ -10322,12 +10341,22 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
   const redemptionWindow = RNP_REDEMPTION_WINDOW;
   const [redemption, setRedemption] = useState({});
   const [stockError, setStockError] = useState("");
+  const needsTransit=marketplace!=="ym" && (visibleRowIds.has("toClient") || visibleRowIds.has("fromClient")) && dayList.some(d=>d.key===todayISO);
+  const refreshRef=useRef(refreshTransit);
+  useEffect(()=>{refreshRef.current=refreshTransit;},[refreshTransit]);
+  useEffect(()=>{
+    if(!needsTransit)return;
+    const refresh=()=>{if(!document.hidden)refreshRef.current?.(marketplace);};
+    refresh();
+    const timer=setInterval(refresh,300000);
+    return ()=>clearInterval(timer);
+  },[needsTransit,marketplace,project]);
   const stockScope = `${project}:${marketplace}:${iso(start)}:${iso(end)}`;
   useEffect(() => {
     const controller = new AbortController();
     setStockError("");
     const load = (source) => fetch(`/api/stock-history?${new URLSearchParams({
-      project, marketplace: source, from: iso(start), to: iso(end),
+      project, marketplace: source, ...(marketplace==="ozon"?{transit:"1"}:{}), from: iso(start), to: iso(end),
       ...(!singleProduct && marketplace === source && groupDay >= iso(start) && groupPriceFrom < iso(start) ? {priceFrom: groupPriceFrom} : {}),
     })}`, {credentials: "include", signal: controller.signal})
       .then(async (response) => { const data = await response.json(); if (!response.ok) throw new Error(data.error || "Не удалось загрузить историю остатков"); return data; });
@@ -10338,7 +10367,7 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
     };
     load(marketplace === "ym" ? "ozon" : marketplace)
       .then(data => accept({
-        days: data.days || {}, priceDays: data.priceDays || {}, logisticsDays: data.logisticsDays || {},
+        days: data.days || {}, transitDays: data.transitDays || {}, priceDays: data.priceDays || {}, logisticsDays: data.logisticsDays || {},
         ...(marketplace !== "wb" ? {ownDays: data.days || {}} : {}),
       }))
       .catch(() => { if (!controller.signal.aborted) setStockError("История остатков временно недоступна"); });
@@ -10857,6 +10886,19 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
                             <DataCell day={d.key} item={item} known={known} report={report} error={accrualHistory.error}
                               expanded={expanded} popupId={accrualPopupId} onOpen={open} />}
                         </td>;
+                      }
+                      if (t.kind === "transit") {
+                        const history=stockHistory.scope===stockScope ? stockHistory : null;
+                        const archive=marketplace==="ym"
+                          ? (project==="droprise" && ymHistory.scope===ymScope ? ymHistory.transitDays?.[d.key] : null)
+                          : history?.transitDays?.[d.key];
+                        const result=d.key>todayISO ? null : transitValue({day:d.key,market:marketplace,
+                          code:String(p.code||"").split("_")[0],nm:marketplace==="wb"?wbStockId(p):null,
+                          direction:t.id==="toClient"?"to":"from",archive,ozData,wbWay});
+                        const title=result ? t.label+" · "+result.value+" шт. · "+new Date(result.at).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})+" МСК" : "Нет снимка на эту дату";
+                        return <td key={d.key} title={title} style={{padding:0,height:27,textAlign:"center",fontWeight:600,fontSize:12,
+                          borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),
+                          borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{result?.value?.toLocaleString("ru-RU") ?? "—"}</td>;
                       }
                       if (t.kind === "totalStock") {
                         const own = stockDay(p, d.key, true);

@@ -10,6 +10,7 @@ import pg from 'pg';
 import nodemailer from 'nodemailer';
 import {createApp} from './app.mjs';
 import {isMcpPath} from './ai-mcp-http.mjs';
+import {startTransit} from './wb-transit.mjs';
 import {startStockHistory} from './stock-history.mjs';
 import {startInventoryHistory} from './inventory-cost.mjs';
 import {startYandexStock} from './direct-stock.mjs';
@@ -73,6 +74,7 @@ if(process.env.APP_READ_ONLY!=='true') {
   await pool.query(await readFile(new URL('./sql/'+file,import.meta.url),'utf8'));
 }
 const stopStockHistory=await startStockHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'&&process.env.STOCK_HISTORY_ENABLED!=='false'});
+const stopTransit=process.env.APP_READ_ONLY!=='true'&&process.env.STOCK_HISTORY_ENABLED!=='false'?startTransit(pool,loadFunction):()=>{};
 const stopYandexStock=process.env.APP_READ_ONLY!=='true'&&process.env.STOCK_HISTORY_ENABLED!=='false'?startYandexStock(pool):()=>{};
 const stopRatingHistory=process.env.APP_READ_ONLY!=='true'?startRatingHistory(pool):()=>{};
 const stopAdvertisingHistory=process.env.APP_READ_ONLY!=='true'&&process.env.AD_HISTORY_ENABLED!=='false'?startAdvertisingHistory(pool):()=>{};
@@ -88,4 +90,4 @@ const stopRedemptionHistory=await startRedemptionHistory(pool,{enabled:process.e
 const stopOzonOctoberSalesBackfill=startOzonOctoberSalesBackfill(pool,{enabled:origin==='https://allplugs.ru'&&process.env.APP_READ_ONLY!=='true'});
 const stopOzonBuyoutHistory=await startOzonBuyoutHistory(pool,{enabled:process.env.APP_READ_ONLY!=='true'});
 const stopProductAbcReview=await startProductAbcReview(pool,{enabled:process.env.APP_READ_ONLY!=='true'});
-for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{clearInterval(timer);stopRoiForecasts();stopWbRnp();stopYandexRnp();stopBuyerPriceHistory();stopMarketAvailability();stopStockHistory();stopYandexStock();stopInventoryHistory();stopPriceHistory();stopLogisticsHistory();stopRedemptionHistory();stopOzonOctoberSalesBackfill();stopOzonBuyoutHistory();stopProductAbcReview();server.close(async()=>{await pool.end();process.exit(0);});});
+for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{clearInterval(timer);stopRoiForecasts();stopWbRnp();stopYandexRnp();stopBuyerPriceHistory();stopMarketAvailability();stopStockHistory();stopTransit();stopYandexStock();stopInventoryHistory();stopPriceHistory();stopLogisticsHistory();stopRedemptionHistory();stopOzonOctoberSalesBackfill();stopOzonBuyoutHistory();stopProductAbcReview();server.close(async()=>{await pool.end();process.exit(0);});});

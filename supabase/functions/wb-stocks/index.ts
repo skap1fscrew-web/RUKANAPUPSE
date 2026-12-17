@@ -75,9 +75,13 @@ async function collectReport(apiKey: string, today: string, stockType: "wb" | ""
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
-    const { apiKey } = await req.json();
+    const { apiKey, transitOnly } = await req.json();
     if (!apiKey) return json({ error: "нужен apiKey" }, 400);
     const today = new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10); // по Москве
+    if (transitOnly === true) {
+      const transit = await collectReport(apiKey, today, "");
+      return json({ v: 2, updatedAt: new Date().toISOString(), transit });
+    }
     const { items, byCode } = await collectReport(apiKey, today, "wb");
     // В пути учитываем обе схемы. Склад продавца берём отдельно из МойСклад.
     const allStocks = await collectReport(apiKey, today, "").catch(() => null);

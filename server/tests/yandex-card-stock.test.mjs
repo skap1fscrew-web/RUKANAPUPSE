@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createYandexCardStockLoader} from '../yandex-card-stock.mjs';
+import {createYandexCardStockLoader,yandexTransitSnapshot} from '../yandex-card-stock.mjs';
 import {YM_CAMPAIGNS, YM_CLIENT} from '../yandex-scope.mjs';
 
 const cfg = {apiKey: 'fixture', businessId: 321};
@@ -64,4 +64,12 @@ test('Запросы разных товаров используют один �
   assert.equal(calls.filter(path => path === '/v2/campaigns').length, 1);
   assert.equal(calls.filter(path => path.endsWith('/orders')).length, 2);
   assert.deepEqual([a.stock, a.to, a.from, b.stock, b.to], [8, 4, null, 0, 0]);
+});
+
+test('Снимок РНП агрегирует три магазина и исключает чужой кабинет',async()=>{
+ const snapshot=await yandexTransitSnapshot(cfg,fixture().fetcher);
+ assert.deepEqual(snapshot.to,{'01234':4});
+ assert.deepEqual(snapshot.from,{'01234':3});
+ assert.equal((await yandexTransitSnapshot(cfg,fixture({failReturns:true}).fetcher)).from,null);
+ await assert.rejects(yandexTransitSnapshot(cfg,fixture({foreign:true}).fetcher),/YM_OWNER_MISMATCH/);
 });

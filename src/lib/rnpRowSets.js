@@ -38,11 +38,17 @@ export function normalizeRnpRowSets(saved, groups, legacy) {
   const storedBase = savedSets.find(set => set?.id === RNP_BASE_SET);
   const {tree,used}=restore(Array.isArray(storedBase?.tree)?storedBase.tree:defaults);
   const newRows=new Set([...tasks.keys()].filter(id=>!used.has(id)));
+  const transit=["toClient","fromClient"];
+  function insertTransit(owner,id) {
+    const cost=owner.rows.indexOf("inventoryCost");
+    owner.rows.splice(cost<0?owner.rows.length:cost,0,id);
+  }
   for(const group of defaults) {
     if(newRows.has(group.id))tree.push({id:group.id,rows:[]});
     const owner=tree.find(node=>node.id===group.id);
     for(const id of group.rows.filter(key=>newRows.has(key))) {
       if(!owner)tree.push({id,rows:[]});
+      else if(transit.includes(id))insertTransit(owner,id);
       else if(id==="adCarts" && owner.rows.includes("adClicks"))owner.rows.splice(owner.rows.indexOf("adClicks")+1,0,id);
       else owner.rows.push(id);
     }
@@ -53,8 +59,10 @@ export function normalizeRnpRowSets(saved, groups, legacy) {
     tree.splice(tree.findIndex(node => node.id === "comment" || node.rows.includes("comment"))+1,0,row);
   }
   const visible = Array.isArray(storedBase?.visible)
-    ? known([...storedBase.visible,...migratedVisible.filter(id => newRows.has(id) && id !== "adCarts")]) : migratedVisible;
+    ? known([...storedBase.visible,...migratedVisible.filter(id => newRows.has(id) && id !== "adCarts" && !transit.includes(id))]) : migratedVisible;
   if (newRows.has("adCarts") && visible.includes("adClicks") && !visible.includes("adCarts")) visible.push("adCarts");
+  if(visible.includes("stock") && visible.includes("totalStock"))
+    for(const id of transit)if(newRows.has(id) && !visible.includes(id))visible.push(id);
   const base = {id:RNP_BASE_SET,name:"Базовый",tree,visible,
     expanded:expanded(storedBase?.expanded ?? legacy.expanded),
   };
@@ -66,6 +74,12 @@ export function normalizeRnpRowSets(saved, groups, legacy) {
     const custom={id:set.id,name:set.name.trim(),rows:known(set.rows)};
     if(Array.isArray(set.tree)){
       const customTree=restore(set.tree);
+      const stock=customTree.tree.find(node=>node.id==="totalStock");
+      if(stock)for(const id of transit)if(tasks.has(id)&&!customTree.used.has(id)){
+        insertTransit(stock,id);
+        customTree.used.add(id);
+        if(custom.rows.includes("totalStock")&&custom.rows.includes("stock")&&!custom.rows.includes(id))custom.rows.push(id);
+      }
       custom.tree=[...customTree.tree,...[...tasks.keys()].filter(id=>!customTree.used.has(id)).map(id=>({id,rows:[]}))];
       custom.expanded=expanded(set.expanded);
     }
