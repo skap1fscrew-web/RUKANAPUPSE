@@ -90,3 +90,17 @@ test("После удаления активного набора возвращ
   assert.deepEqual(profile.sets[1],empty);
   assert.deepEqual(getRnpTableGroups(profile.sets[1],catalog),[]);
 });
+
+test("Обработано добавляется после комментария один раз, личный выбор сохраняется", () => {
+  for (const market of ["wb","ozon","ym"]) {
+    const metrics=getRnpMetricGroups([...tasks,{id:"processed",label:"Обработано"}],[]);
+    const migrate=s=>normalizeRnpRowSets(s,metrics,normalizeRnpRowSettings(null,null,market));
+    const profile=migrate({sets:[{id:"base",tree:[{id:"comment"},{id:"orders"}],visible:["comment","orders"]},{id:"mine",name:"Мои",rows:["orders"]}]});
+    const [base,mine]=profile.sets;
+    assert.deepEqual(base.tree.slice(0,2).map(t=>t.id),["comment","processed"]);
+    assert.ok(base.visible.includes("processed"));
+    assert.deepEqual(mine.rows,["orders"]);
+    base.visible=["orders"];
+    assert.deepEqual(migrate(serialize(profile)).sets[0].visible,["orders"]);
+  }
+});

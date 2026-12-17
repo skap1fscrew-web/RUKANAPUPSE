@@ -47,6 +47,11 @@ export function normalizeRnpRowSets(saved, groups, legacy) {
       else owner.rows.push(id);
     }
   }
+  if (newRows.has("processed") || (!storedBase?.tree && tasks.has("processed"))) {
+    const index = tree.findIndex(node => node.id === "processed");
+    const [row] = tree.splice(index,1);
+    tree.splice(tree.findIndex(node => node.id === "comment" || node.rows.includes("comment"))+1,0,row);
+  }
   const visible = Array.isArray(storedBase?.visible)
     ? known([...storedBase.visible,...migratedVisible.filter(id => newRows.has(id) && id !== "adCarts")]) : migratedVisible;
   if (newRows.has("adCarts") && visible.includes("adClicks") && !visible.includes("adCarts")) visible.push("adCarts");

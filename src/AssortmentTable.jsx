@@ -4,6 +4,7 @@ import RnpTableScroll from './RnpTableScroll';
 import RnpMarketplaceSwitch from './RnpMarketplaceSwitch';
 import RnpProductGroups from './RnpProductGroups';
 import RnpRowSettings, { RnpGeneralSettings, RnpRowSetMenu } from './RnpRowSettings';
+import { RnpProcessed, processedKey, processedPrefix } from "./RnpProcessed";
 import { RNP_COMMENT_PREFIX, RnpCommentCell, RnpCommentEditor, rnpCommentKey } from './RnpComment';
 import { isRnpDayEntry, RnpDayEntries, RnpDayEntryCell } from './RnpDayEntries';
 import {rnpAdCarts,RNP_AUTOMATIC_ROWS,RNP_COMMENT_ROW,RNP_FINANCE_ROWS,RNP_STOCK_METRICS,RNP_OZON_ACCRUALS,RNP_OZON_SALES_PRICE,RNP_OZON_TAX,RNP_OZON_PROFIT,RNP_OZON_ROI,RNP_REDEMPTION_WINDOW,getRnpMetricGroups,normalizeRnpRowSettings} from './lib/rnpRowSettings';
@@ -1397,7 +1398,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
           .filter(([key, value]) => key.startsWith(BATCH_ARCHIVE_PREFIX) && typeof value === "string")
           .map(([key, value]) => [key.slice(BATCH_ARCHIVE_PREFIX.length), value])));
         setRnpComments(Object.fromEntries(Object.entries(settings)
-          .filter(([key, value]) => key.startsWith(RNP_COMMENT_PREFIX) && typeof value === "string")));
+          .filter(([key, value]) => (key.startsWith(RNP_COMMENT_PREFIX) || key.startsWith(processedPrefix)) && typeof value === "string")));
         // Задачи: из таблицы jobs, если там есть строки; иначе фолбэк на старый блоб settings.jobs (до миграции).
         const loadedJobs = (Array.isArray(jobRows) && jobRows.length) ? jobRows : (Array.isArray(settings.jobs) ? settings.jobs : []);
         syncedJobsRef.current = {}; loadedJobs.forEach((j) => { if (j && j.id) syncedJobsRef.current[j.id] = JSON.stringify(j); });
@@ -1752,7 +1753,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         else if (key.startsWith(BATCH_ARCHIVE_PREFIX) && typeof value === "string") {
           setBatchArchive((current) => ({ ...current, [key.slice(BATCH_ARCHIVE_PREFIX.length)]: value }));
         }
-        else if (key.startsWith(RNP_COMMENT_PREFIX) && typeof value === "string") {
+        else if ((key.startsWith(RNP_COMMENT_PREFIX) || key.startsWith(processedPrefix)) && typeof value === "string") {
           setRnpComments(current => ({ ...current, [key]: value }));
         }
         else if (key === "bloggerDB") setBloggerDB(value);
@@ -1972,8 +1973,14 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const restoreFunction = (id) => setDuties((d0) => ({ ...d0, functions: d0.functions.map((f) => { if (f.id !== id) return f; const { deletedAt, deletedBy, ...rest } = f; return { ...rest, areaId: d0.areas.some((a) => a.id === rest.areaId) ? rest.areaId : null }; }) }));
   const purgeFunctions = (ids) => setDuties((d0) => ({ ...d0, functions: d0.functions.filter((f) => !ids.includes(f.id)) }));
   const openTrash = (sec) => { setTrashSec(sec); setTrashOpen(true); };
-  const saveRnpComment = async (marketplace, id, day, value) => {
-    const key = rnpCommentKey(marketplace, id, day);
+  const saveRnpComment = async (marketplace, id, day, value, processed = false) => {
+    const key = (processed ? processedKey : rnpCommentKey)(marketplace, id, day);
+    if (processed && value) {
+      const email = userEmail?.toLowerCase();
+      const author = profiles.find(p => email && p.email?.toLowerCase() === email)?.name || KNOWN_LOGINS[email] || email?.split("@")[0];
+      if (!author) throw new Error("Не определён автор отметки");
+      value = author + " · " + value;
+    }
     const { error } = await upsertSetting(key, value);
     if (error) throw error;
     syncedRef.current.settings[key] = stableJson(value);
@@ -10153,6 +10160,7 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
   const hasFinancialRows = marketplace === "ozon" || marketplace === "wb";
   const metricGroups = useMemo(() => getRnpMetricGroups([
     { id: RNP_COMMENT_ROW, label: "Комментарий", kind: "comment" },
+    { id: "processed", label: "Обработано", kind: "processed" },
     ...(hasFinancialRows ? [
       { id:RNP_OZON_ACCRUALS, label:"Начисления", kind:"ozonAccruals" },
       { id:RNP_OZON_SALES_PRICE, label:"Ср. цена продаж", kind:"ozonSalesPrice" },
@@ -10814,11 +10822,14 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
                             }} />
                         </td>;
                       }
-                      if (t.id === RNP_COMMENT_ROW) {
-                        const key = rnpCommentKey(marketplace, p.id, d.key);
+                      if (t.id === RNP_COMMENT_ROW || t.id === "processed") {
+                        const processed = t.id === "processed";
+                        const key = (processed ? processedKey : rnpCommentKey)(marketplace, p.id, d.key);
                         const todayBorder = d.key === todayISO;
                         return <td key={d.key} style={{padding:0,height:27,borderBottom:"1px solid #E0E3EA",
                           borderLeft:"1px solid " + (todayBorder ? "#1E2023" : "#E0E3EA"),borderRight:todayBorder ? "1px solid #1E2023" : undefined}}>
+                          {processed ? <RnpProcessed key={key} day={d.key} value={comments[key]}
+                            onSave={onSaveComment && userEmail ? value => onSaveComment(marketplace,p.id,d.key,value,true) : undefined} /> :
                           <RnpCommentCell day={d.key} text={comments[key] ?? ""} editable={Boolean(onSaveComment)}
                             expanded={activeComment?.key === key} popupId={commentPopupId}
                             onOpen={anchor => {
@@ -10826,7 +10837,7 @@ function RnpOverview({ singleProduct = false, userEmail, ozAd, ozData, ozLoading
                               setCommentSelection(current => current?.anchor === anchor ? null : {
                                 anchor, key, day: d.key, productId: p.id, scope: commentScope,
                               });
-                            }} />
+                            }} />}
                         </td>;
                       }
                       if (RNP_FINANCE_ROWS.includes(t.id)) {

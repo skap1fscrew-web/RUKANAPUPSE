@@ -24,6 +24,7 @@ const definitions = [
   primaryGroups[0],
   [...RNP_FINANCE_ROWS, "sales"],
   [RNP_COMMENT_ROW],
+  ["processed"],
   ...primaryGroups.slice(2),
   ["roiForecast", "logistics", "redemptionForecast"],
   [...promotion, "rating"],
@@ -40,12 +41,14 @@ export function normalizeRnpRowSettings(saved, legacyRows, marketplace) {
   const visible = list(saved?.visible, !legacy || usesLegacyDefaults ? [...defaultRows] : legacy);
   if (visible.includes("adClicks") && !visible.includes("adCarts") && saved?.cartRowVersion !== 1) visible.push("adCarts");
   if (saved?.commentRowVersion !== 1 && !visible.includes(RNP_COMMENT_ROW)) visible.push(RNP_COMMENT_ROW);
+  if (saved?.processedRowVersion !== 1 && !visible.includes("processed")) visible.push("processed");
   if (marketplace === "wb" && saved?.wbFinancialRowsVersion !== 1) {
     for (const id of RNP_FINANCE_ROWS) if (!visible.includes(id)) visible.push(id);
   }
   return {
     visible,
     commentRowVersion: 1,
+    processedRowVersion: 1,
     cartRowVersion: 1,
     ...(marketplace === "wb" ? {wbFinancialRowsVersion:1} : {}),
     hiddenGroups: list(saved?.hiddenGroups),
