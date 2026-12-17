@@ -3479,7 +3479,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         const cp = products.find((x) => x.id === cardModal);
         if (!cp) return null;
         return (
-          <CardTasksModal productAbc={productAbcState?.value}
+          <CardTasksModal
             key={cp.id + ":" + cardUnitOpen}
             initialUnitOpen={cardUnitOpen}
             calculatorDraftOwner={userEmail}
@@ -6685,12 +6685,7 @@ const CARD_DASHBOARDS = [
   ["sizes", "РАЗМЕРЫ"], ["stock", "ОСТАТКИ"], ["salesDynamics", "ДИНАМИКА"],
 ];
 
-function CardTasksModal({ productAbc, project, product, calculatorDraftOwner, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData: cachedMsData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, renderRnp, onCloseExpanded, onClose, initialUnitOpen = false }) {
-  const savedMarket = lsGet(project + ":rnp.marketplace", "wb");
-  const abcMarket = savedMarket === "ozon" || (savedMarket === "ym" && project === "droprise") ? savedMarket : "wb";
-  const report = productAbc?.markets?.[abcMarket];
-  const abc = report?.rows?.find(row => row.id === String(product.id));
-  const abcTitle = ({ozon:"Ozon", wb:"ВБ", ym:"ЯМ"})[abcMarket] + " · " + abcRowTitle(report,abc);
+function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], onCardAddTask, onOpenJob, onUpdateJob, statuses = [], onSetName, onSetTasks, onSizesSet, onSetOneSize, onSetOneLabel, onSetField, unitConst = {}, onSetUnitConst, productList, onCalEntry, onCalStart, onCalName, onCalCopyFrom, hiddenTasks, rnpStartDate, rnpDays, onSetRnpStartDate, onSetRnpDays, onSetRnpCell, onSetRnpEntries, onSetRnpFill, onSetRnpFlag, onToggleTask, rnpOrder = [], onSetRnpOrder, purchaseBatches = [], onSetBatchItemFields, onOpenPopup, onOpenDB, wbOrders, wbLoading, wbProgress, onFetchWb, rating = null, msData: cachedMsData = null, msReady = false, msLoading = false, onFetchMs, ozStockData = null, wbWayData = null, renderRnp, onCloseExpanded, onClose, initialUnitOpen = false }) {
   const linkCode = String(product.code ?? "").trim();
   const wbId = String(product.wb ?? "").trim();
   const [links,setLinks] = useState(null);
@@ -6945,7 +6940,7 @@ function CardTasksModal({ productAbc, project, product, calculatorDraftOwner, al
             onChange={(e) => onSetField("code", e.target.value)}
             placeholder="Код"
             style={{ fontWeight: 400, width: Math.max(String(product.code || "").length, 3) + 2.4 + "ch" }}
-            className="product-identity-code -ml-1.5 h-[var(--product-code-line-height)] max-w-full rounded-md border-0 bg-transparent px-1.5 py-0 outline-none transition placeholder:text-neutral-400 hover:bg-neutral-100 focus:bg-neutral-100 focus:ring-1 focus:ring-neutral-300"
+            className="product-identity-code -mb-[2px] -ml-1.5 h-[var(--product-code-line-height)] max-w-full rounded-md border-0 bg-transparent px-1.5 py-0 outline-none transition placeholder:text-neutral-400 hover:bg-neutral-100 focus:bg-neutral-100 focus:ring-1 focus:ring-neutral-300"
           />
           <input
             aria-label="Название товара"
@@ -6955,7 +6950,6 @@ function CardTasksModal({ productAbc, project, product, calculatorDraftOwner, al
             className="product-identity-name -ml-1.5 h-[var(--product-identity-line-height)] w-full max-w-2xl rounded-lg border-0 px-1.5 py-0 tracking-tight hover:bg-neutral-100 focus:outline-none focus:ring-2 focus:ring-orange-200"
           />
           <div className="relative mt-[.25em] flex flex-wrap items-center gap-1.5">
-            <ProductAbcBadge value={abc?.category} manual={abc?.manual} title={abcTitle} />
             <div className="sm:relative">
               <button type="button" aria-expanded={statusOpen} onClick={() => setStatusOpen((v) => !v)} className={PRODUCT_CARD_PILL} style={curStatus ? { background: curStatus.color + "1f", color: curStatus.color } : { background: "#f1f1f3", color: "#9a9a9a" }}>
                 {curStatus ? curStatus.name : "Без статуса"}
