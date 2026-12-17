@@ -6877,11 +6877,11 @@ function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], 
   const renderJobRow = (j) => {
     const isDone = stageOf(j) === "done";
     return (
-      <div key={j.id} className="group flex items-center gap-2 rounded-lg border border-neutral-100 px-2 py-1.5 hover:border-neutral-200">
-        <input type="checkbox" checked={isDone} onChange={() => toggleJob(j)} className="h-4 w-4 shrink-0 accent-green-600" />
+      <div key={j.id} className="group flex items-center gap-2 px-2.5 py-[9px]">
+        <input type="checkbox" checked={isDone} onChange={() => toggleJob(j)} className="h-4 w-4 shrink-0 accent-[#008568]" />
         {Array.isArray(j.files) && j.files.length > 0 && <Paperclip size={13} className="shrink-0 text-neutral-400" />}
-        <button onClick={() => onOpenJob && onOpenJob(j)} className="min-w-0 flex-1 truncate text-left text-sm hover:underline" style={isDone ? { textDecoration: "line-through", color: "#a3a3a3" } : { color: "#171717" }} title={j.title || "Без названия"}>{stripProdSuffix(j.title, product && product.name) || "Без названия"}</button>
-        {j.date && <span className="shrink-0 text-[11px] tabular-nums text-neutral-400">{fmtDM(j.date)}</span>}
+        <button onClick={() => onOpenJob && onOpenJob(j)} className="min-w-0 flex-1 truncate text-left text-sm hover:underline" style={isDone ? { textDecoration: "line-through", color: "#636877" } : { color: "#1E2023" }} title={j.title || "Без названия"}>{stripProdSuffix(j.title, product && product.name) || "Без названия"}</button>
+        {j.date && <span className="shrink-0 text-xs tabular-nums text-[#636877]">{fmtDM(j.date)}</span>}
       </div>
     );
   };
@@ -7029,13 +7029,13 @@ function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], 
             {card(
               "ЗАДАЧИ",
               <>
-                <div className="mb-2">
-                  <div className="mb-1 flex items-center justify-between text-xs text-neutral-400">
+                <div className="mb-3">
+                  <div className="mb-1.5 flex items-center justify-between text-xs font-semibold text-[#636877]">
                     <span>{jDone} из {jTotal}</span>
-                    <span>{jPct}%</span>
+                    <span className="rounded-md bg-[#E4F6EF] px-[7px] py-0.5 font-bold text-[#00795F]">{jPct}%</span>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-100">
-                    <div className="h-full rounded-full bg-green-500" style={{ width: jPct + "%" }} />
+                  <div className="h-[5px] w-full overflow-hidden rounded-full bg-[#E4F6EF]">
+                    <div className="h-full rounded-full bg-[#1BC990]" style={{ width: jPct + "%" }} />
                   </div>
                 </div>
                 <div className="space-y-1">
@@ -7044,24 +7044,24 @@ function CardTasksModal({ project, product, calculatorDraftOwner, allJobs = [], 
                   {jTotal > 0 && activeJobs.length === 0 && <div className="py-3 text-center text-xs text-neutral-400">Все задачи выполнены 🎉</div>}
                 </div>
                 {doneJobs.length > 0 && (
-                  <div className="mt-3 border-t border-neutral-100 pt-2">
-                    <button onClick={() => setShowDone((v) => !v)} className="flex w-full items-center gap-1.5 text-xs font-medium text-neutral-500 hover:text-neutral-700">
+                  <div className="mt-[5px]">
+                    <button onClick={() => setShowDone((v) => !v)} className="flex w-full items-center gap-2 py-[9px] text-xs font-semibold text-[#636877] hover:text-neutral-700">
                       {showDone ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                       Выполненные
-                      <span className="rounded-full bg-neutral-100 px-1.5 text-[11px] font-semibold text-neutral-500">{doneJobs.length}</span>
+                      <span className="rounded-md bg-[#F4F5F7] px-1.5 py-px font-bold">{doneJobs.length}</span>
                     </button>
                     {showDone && <div className="mt-2 space-y-1">{doneJobs.map((j) => renderJobRow(j))}</div>}
                   </div>
                 )}
-                <div className="mt-3 flex items-center gap-1.5">
+                <div className="mt-[5px] flex items-center gap-2">
                   <input
                     value={newText}
                     onChange={(e) => setNewText(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && addTask()}
                     placeholder="Новая задача по товару…"
-                    className="min-w-0 flex-1 rounded-[7px] border border-neutral-200 px-2.5 py-1.5 text-sm focus:border-neutral-400 focus:outline-none focus:ring-2 focus:ring-orange-200"
+                    className="min-w-0 flex-1 h-9 rounded-[9px] border-0 bg-[#F4F5F7] px-[11px] text-sm focus:outline-none focus:ring-2 focus:ring-neutral-300"
                   />
-                  <button onClick={addTask} disabled={!newText.trim()} className="rounded-lg inline-flex shrink-0 items-center bg-neutral-900 p-2 text-white hover:bg-neutral-800 disabled:opacity-40" title="Добавить"><Plus size={15} /></button>
+                  <button onClick={addTask} disabled={!newText.trim()} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] bg-[#1E2023] text-white enabled:hover:bg-neutral-700 disabled:cursor-not-allowed" title="Добавить"><Plus size={18} /></button>
                 </div>
               </>
             )}
