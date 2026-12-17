@@ -69,17 +69,29 @@ export function ymLogistics(days,code,from,to){
 }
 export async function refreshYandexRnp(pool,{fetcher=fetch,wait=pause,now=new Date()}={}){
  const today=historyDay(now),cfg=await read(pool,'ymCfg');if(!cfg?.apiKey)return;const sync=await read(pool,'ymRnpSync')||{},old=await read(pool,'ymOrderCache:v1');if(sync.nextAt && Date.now()<sync.nextAt && (sync.error || Date.now()-Date.parse(sync.checkedAt)<900000))return;
- try {
-  if(!sync.stockAt||Date.now()-sync.stockAt>=1800000){
-  verifyYmCampaigns(await request(cfg,'/v2/campaigns',null,{fetcher}),cfg);
-  const transit=await yandexTransitSnapshot(cfg,fetcher);
-  if(transit.to || transit.from)await save(pool,'ymTransit:'+historyDay(new Date(transit.at)),{...transit,clientId:YM_CLIENT});
-  const {collectYandexStock}=await import('./direct-stock.mjs');
-  const stock=await collectYandexStock(cfg,{fetcher});
-  await save(pool,'ymLiveStock',{...stock,day:today,clientId:YM_CLIENT,capturedAt:stamp()});
-  sync.stockAt=Date.now();
-  }
- } catch { console.warn('ym_transit_unavailable'); }
+ if(!sync.stockAt||Date.now()-sync.stockAt>=1800000){
+  try{
+   verifyYmCampaigns(await request(cfg,'/v2/campaigns',null,{fetcher}),cfg);
+   const {collectYandexStock}=await import('./direct-stock.mjs');
+   const stock=await collectYandexStock(cfg,{fetcher});
+   await save(pool,'ymLiveStock',{...stock,day:today,clientId:YM_CLIENT,capturedAt:stamp()});
+   sync.stockAt=Date.now();
+   delete sync.stockError;
+  }catch{sync.stockError='YM_STOCK_UNAVAILABLE'}
+ }
+ if(!sync.transitAt||Date.now()-sync.transitAt>=1800000){
+  try{
+   const transit=await yandexTransitSnapshot(cfg,fetcher);
+   if(transit.to || transit.from){
+    await save(pool,'ymTransit:'+historyDay(new Date(transit.at)),{...transit,clientId:YM_CLIENT});
+    sync.transitAt=Date.now();
+    delete sync.transitError;
+   }
+  }catch{sync.transitError='YM_TRANSIT_UNAVAILABLE'}
+ }
+ const products=(await pool.query('select id,data from droprise_products')).rows.filter(p=>p.data.code&&!p.data.deletedAt);
+ const codes=products.map(p=>p.data.code);
+ let priceOrders=old?.orders??[];
  try{let collected=[];if(!old?.complete){for(let start=shiftYm(today,-41);start<=today;start=shiftYm(start,28)){const end=shiftYm(start,27)>today?today:shiftYm(start,27);collected.push(...(await collectYmOrders(cfg,start,end,{fetcher,wait})).orders);}}else collected=(await collectYmOrders(cfg,shiftYm(today,-29),today,{fetcher,wait,updates:true})).orders;
   if(old?.complete && (old.clientId!==YM_CLIENT || old.campaignIds?.length!==3 ||
     !YM_CAMPAIGNS.every(id=>old.campaignIds.includes(id))))throw Error('YM_HISTORY_SCOPE');
@@ -97,14 +109,28 @@ export async function refreshYandexRnp(pool,{fetcher=fetch,wait=pause,now=new Da
   }
   const orders=mergeYmOrders(old?.orders||[],collected);
   await recoverYmDeliveries(pool,orders);
-  const coverageFrom=old?.coverageFrom||shiftYm(today,-41),products=(await pool.query('select id,data from droprise_products')).rows.filter(p=>p.data.code&&!p.data.deletedAt),codes=products.map(p=>p.data.code),days=aggregateYmDays(orders,codes,shiftYm(today,-44)<coverageFrom?coverageFrom:shiftYm(today,-44),today);await save(pool,'ymOrderCache:v1',{complete:true,orders,coverageFrom,deliveryVersion:1,checkedAt:stamp(),clientId:YM_CLIENT,campaignIds:YM_CAMPAIGNS});
+  const coverageFrom=old?.coverageFrom||shiftYm(today,-41);
+  priceOrders=orders;
+  const days=aggregateYmDays(orders,codes,shiftYm(today,-44)<coverageFrom?coverageFrom:shiftYm(today,-44),today);await save(pool,'ymOrderCache:v1',{complete:true,orders,coverageFrom,deliveryVersion:1,checkedAt:stamp(),clientId:YM_CLIENT,campaignIds:YM_CAMPAIGNS});
   for(const[day,value]of Object.entries(days)){
    const previous=await read(pool,'ymDay:'+day);
    if(isFrozenDay(day,today)&&previous?.complete)continue;
    for(const window of [7,28])value['forecast'+window]=shiftYm(day,-window)>=coverageFrom?Object.fromEntries(codes.map(code=>[code,ymRedemption(orders,code,shiftYm(day,-window),shiftYm(day,-1))])):{};await save(pool,'ymDay:'+day,{...value,checkedAt:stamp()});}
-  const cat=await read(pool,'ymCatalogue');if(!cat?.complete||cat.version!==2||Date.now()-Date.parse(cat.checkedAt)>30*60000){try{const catalogue=await collectYmCatalogue(cfg,{fetcher,wait,offerIds:[...codes,...orders.flatMap(o=>o.items.map(i=>i.shopSku)).filter(sku=>codes.includes(codeOf(sku))) ]});await save(pool,'ymCatalogue',catalogue);await save(pool,'ymPrices:'+today,catalogue);delete sync.catalogueError;}catch(e){sync.catalogueError=/^YM_[A-Z_0-9]+$/.test(e.message)?e.message:'YM_CATALOGUE_FAILED';}}
-  await save(pool,'ymRnpSync',{...sync,error:null,checkedAt:stamp(),nextAt:Date.now()+15*60000});
- }catch(e){await save(pool,'ymRnpSync',{...sync,error:/^YM_[A-Z_0-9]+$/.test(e.message)?e.message:'YM_COLLECTION_FAILED',nextAt:Date.now()+15*60000});}
+  sync.error=null;
+  sync.checkedAt=stamp();
+ }catch(e){sync.error=/^YM_[A-Z_0-9]+$/.test(e.message)?e.message:'YM_COLLECTION_FAILED'}
+ const cat=await read(pool,'ymCatalogue');
+ if(!cat?.complete||cat.version!==2||Date.now()-Date.parse(cat.checkedAt)>30*60000){
+  try{
+   const variants=priceOrders.flatMap(o=>o.items.map(i=>i.shopSku)).filter(sku=>codes.includes(codeOf(sku)));
+   const catalogue=await collectYmCatalogue(cfg,{fetcher,wait,offerIds:[...codes,...variants]});
+   if(!Object.keys(catalogue.items).length)throw Error('YM_EMPTY_CATALOGUE');
+   await save(pool,'ymCatalogue',catalogue);
+   await save(pool,'ymPrices:'+today,catalogue);
+   delete sync.catalogueError;
+  }catch(e){sync.catalogueError=/^YM_[A-Z_0-9]+$/.test(e.message)?e.message:'YM_CATALOGUE_FAILED'}
+ }
+ await save(pool,'ymRnpSync',{...sync,nextAt:Date.now()+15*60000});
 }
 const AD_REASON='Рекламные отчёты общего кабинета объединяют несколько ИП. Показы, клики и общие расходы не отнесены к Москвину; нули не подставляются.';
 
