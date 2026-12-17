@@ -88,6 +88,17 @@ export function usePurchaseBatches({ draftKey, read, save, enabled, onError }) {
   }
 
   useEffect(() => {
+    if (!isDirty() && !current.saving) return;
+    const warn = event => {
+      if (!isDirty() && !current.saving) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [batches]);
+
+  useEffect(() => {
     if (!enabled || !current.initialized || (!isDirty() && !current.receivedWhileSaving)) return;
     let retry;
     let cancelled = false;

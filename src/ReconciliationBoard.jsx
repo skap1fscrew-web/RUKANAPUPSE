@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, ChevronRight, Ellipsis, History, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { projectTables } from "./lib/cloud";
-import { supabase } from "./lib/supabase";
+import { timewebClient } from "./lib/timewebClient";
 
 const prefix = "reconciliation:";
 const problemStatuses = ["Открыта", "В работе", "Исправлено, ожидает проверки", "Решено", "Требует повторной проверки"];
@@ -48,14 +48,14 @@ export default function ReconciliationBoard({ people = [], userEmail, project = 
   async function refresh() {
     setLoading(true);
     setError("");
-    const { data, error: failure } = await supabase.from(table).select("key,value,updated_at").like("key", prefix + "%");
+    const { data, error: failure } = await timewebClient.from(table).select("key,value,updated_at").like("key", prefix + "%");
     if (failure) setError("Не удалось загрузить сверки: " + failure.message);
     else setRecords(Object.fromEntries((data || []).map((row) => [row.key, row])));
     setLoading(false);
   }
   useEffect(() => {
     refresh();
-    const channel = supabase.channel("reconciliation-board-" + project).on("postgres_changes", { event: "*", schema: "public", table }, ({ new: row, old, eventType }) => {
+    const channel = timewebClient.channel("reconciliation-board-" + project).on("postgres_changes", { event: "*", schema: "public", table }, ({ new: row, old, eventType }) => {
       const key = row?.key || old?.key;
       if (!key?.startsWith(prefix)) return;
       setRecords((current) => {
@@ -65,7 +65,7 @@ export default function ReconciliationBoard({ people = [], userEmail, project = 
         return next;
       });
     }).subscribe();
-    return () => { supabase.removeChannel(channel); };
+    return () => { timewebClient.removeChannel(channel); };
   }, []);
 
   // Each problem has its own record. A version check prevents overwriting another employee's changes.
@@ -74,8 +74,8 @@ export default function ReconciliationBoard({ people = [], userEmail, project = 
     setError("");
     const row = { key, value, updated_at: new Date().toISOString() };
     const request = previous
-      ? supabase.from(table).update(row).eq("key", key).eq("updated_at", previous.updated_at).select()
-      : supabase.from(table).insert(row).select();
+      ? timewebClient.from(table).update(row).eq("key", key).eq("updated_at", previous.updated_at).select()
+      : timewebClient.from(table).insert(row).select();
     const { data, error: failure } = await request;
     setSaving(false);
     if (failure || !data?.length) {

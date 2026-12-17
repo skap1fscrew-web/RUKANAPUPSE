@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 import {taxEntities,taxRegimes,validTaxMonth,validTaxRate} from '../server/tax-entities.mjs';
 import {historyDay} from './lib/historyPolicy';
-import {supabase} from './lib/supabase';
+import {timewebClient} from './lib/timewebClient';
 
 const blank = {regime:'',rate:'',vatRate:''};
 const fieldClass = 'h-9 min-w-0 w-full rounded-lg border border-[#DCE1E8] bg-white px-2 text-sm text-[#1E2023] [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:text-base';
@@ -46,7 +46,7 @@ function MonthlyTaxForm({month,readOnly,onSaving}) {
   const [loadError,setLoadError] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    supabase.loadTaxSettings(month,controller.signal).then(result => {
+    timewebClient.loadTaxSettings(month,controller.signal).then(result => {
       if (!controller.signal.aborted) setSaved(result);
     }).catch(error => {
       if (controller.signal.aborted) return;
@@ -82,7 +82,7 @@ function MonthlyTaxForm({month,readOnly,onSaving}) {
     onSaving(true);
     setMessage('');
     try {
-      const result = await supabase.saveTaxSettings(month,changes);
+      const result = await timewebClient.saveTaxSettings(month,changes);
       setSaved(previous=>({...previous,...result}));
       setDraft({});
       window.dispatchEvent(new Event('ozon-rnp-tax-saved'));

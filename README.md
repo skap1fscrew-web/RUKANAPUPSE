@@ -49,7 +49,7 @@ AllPlugs. Последняя себестоимость берётся из ис
 
 ```sh
 npm ci
-VITE_DATA_PROVIDER=timeweb npm run build
+npm run build
 npm --prefix server ci
 npm --prefix server run build
 ```

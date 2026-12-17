@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
-import { invokeFunction } from "./lib/supabase";
+import { invokeFunction } from "./lib/timewebClient";
 import "./TelegramBloggerForm.css";
 
 const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone:"Europe/Moscow" }).format(new Date());

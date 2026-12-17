@@ -1,31 +1,20 @@
+import { watchWriteMode } from "./lib/writeMode.js";
 import { useState, useEffect, useMemo, useRef } from "react";
-import { supabase, isTimeweb } from "./lib/supabase";
+import { timewebClient } from "./lib/timewebClient";
 import { createProjectCloud } from "./lib/cloud";
 import AssortmentTable from "./AssortmentTable";
 import PinnedTask from "./PinnedTask";
 
 export default function App() {
-  const [serverReadOnly, setServerReadOnly] = useState(isTimeweb ? null : false);
-  useEffect(() => {
-    if (!isTimeweb) return;
-    let active = true;
-    fetch('/api/app-config').then((response) => {
-      if (!response.ok) throw new Error('Не удалось проверить режим сервиса');
-      return response.json();
-    }).then((config) => {
-      if (active) setServerReadOnly(config.readOnly === true);
-    }).catch(() => {
-      if (active) setServerReadOnly(null);
-    });
-    return () => { active = false; };
-  }, []);
+  const [serverReadOnly, setServerReadOnly] = useState(null);
+  useEffect(() => watchWriteMode(setServerReadOnly), []);
   const [session, setSession] = useState(undefined);
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
+    timewebClient.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data: sub } = timewebClient.auth.onAuthStateChange((_e, s) => setSession(s));
     return () => sub.subscription.unsubscribe();
   }, []);
-  if (isTimeweb && new URLSearchParams(window.location.search).has("reset")) return <PasswordReset />;
+  if (new URLSearchParams(window.location.search).has("reset")) return <PasswordReset />;
   if (session === undefined) return <div className="flex min-h-screen items-center justify-center text-neutral-400">Загрузка…</div>;
   if (!session) return <Login />;
   return <Workspace key={session.user.id || session.user.email} userEmail={session.user.email} serverReadOnly={serverReadOnly} />;
@@ -70,9 +59,9 @@ function Workspace({ userEmail, serverReadOnly }) {
   return (
     <>
       <AssortmentTable key={project} initialTab={projectTab} project={project} onProjectChange={changeProject} userEmail={userEmail}
-        onSignOut={() => supabase.auth.signOut()} serverReadOnly={serverReadOnly} projectCloud={clouds[project]} taskBoardRef={isTimeweb ? taskBoard : undefined}
+        onSignOut={() => timewebClient.auth.signOut()} serverReadOnly={serverReadOnly} projectCloud={clouds[project]} taskBoardRef={taskBoard}
         pinnedTaskId={pinnedTask?.project === project ? pinnedTask.id : undefined} onMinimizePinnedTask={() => setExpanded(false)}
-        onTogglePinnedTask={isTimeweb ? togglePinnedTask : undefined} />
+        onTogglePinnedTask={togglePinnedTask} />
       {pinnedTask && (
         <PinnedTask key={pinnedTask.project + ":" + pinnedTask.id} ref={taskDock} task={pinnedTask}
           cloud={clouds[pinnedTask.project]} userEmail={userEmail} serverReadOnly={serverReadOnly} expanded={expanded}
@@ -99,7 +88,7 @@ function Login() {
     const e = email.trim();
     if (!e || !password) { setErr("Введите e-mail и пароль."); return; }
     setBusy(true); setErr(""); setInfo("");
-    const { error } = await supabase.auth.signInWithPassword({ email: e, password });
+    const { error } = await timewebClient.auth.signInWithPassword({ email: e, password });
     setBusy(false);
     if (error) {
       if (/invalid login credentials/i.test(error.message)) setErr("Неверный e-mail или пароль.");
@@ -111,7 +100,7 @@ function Login() {
     const e = email.trim();
     if (!e) { setErr("Введите e-mail, на который придёт ссылка для сброса."); return; }
     setBusy(true); setErr(""); setInfo("");
-    const { error } = await supabase.auth.resetPasswordForEmail(e, { redirectTo: window.location.origin });
+    const { error } = await timewebClient.auth.resetPasswordForEmail(e, { redirectTo: window.location.origin });
     setBusy(false);
     if (error) setErr(error.message);
     else setInfo(`Ссылка для сброса пароля отправлена на ${e}.`);
@@ -184,7 +173,7 @@ function PasswordReset() {
   const [busy, setBusy] = useState(false);
   async function save(event) {
     event.preventDefault(); setBusy(true); setError("");
-    try { await supabase.confirmReset(new URLSearchParams(window.location.search).get("reset"), password); window.location.replace(window.location.pathname); }
+    try { await timewebClient.confirmReset(new URLSearchParams(window.location.search).get("reset"), password); window.location.replace(window.location.pathname); }
     catch (e) { setError(e.message); } finally { setBusy(false); }
   }
   return <div className="flex min-h-screen items-center justify-center bg-neutral-100 p-4"><form onSubmit={save} className="w-full max-w-sm rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm"><h1 className="text-lg font-semibold">Новый пароль</h1><input aria-label="Новый пароль" type="password" autoComplete="new-password" minLength={10} required value={password} onChange={e=>setPassword(e.target.value)} placeholder="Не менее 10 символов" className="mt-4 w-full rounded-lg border border-neutral-200 px-3 py-2" />{error && <p className="mt-2 text-sm text-red-600">{error}</p>}<button disabled={busy} className="mt-3 w-full rounded-lg bg-neutral-900 px-3 py-2 text-white disabled:opacity-60">{busy ? "Сохраняем…" : "Сохранить пароль"}</button></form></div>;

@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from "react";
 import {ArrowRight, ChevronDown, ChevronRight, Columns3, GripVertical, Package, Pause, Pin, RefreshCw, X} from "lucide-react";
-import {supabase} from "./lib/supabase";
+import {timewebClient} from "./lib/timewebClient";
 
 const markets = {ozon: "Ozon", wb: "WB", ym: "Яндекс Маркет"};
 export const ABC_CATEGORIES = ["A", "B", "C"];
@@ -50,7 +50,7 @@ export function useProductAbc(project, enabled) {
     }
     void load();
     const timer = setInterval(load, 60_000);
-    const channel = supabase.channel("product-abc:" + project)
+    const channel = timewebClient.channel("product-abc:" + project)
       .on("postgres_changes", {event: "UPDATE", schema: "app_private", table: "product_abc_review", filter: "project=eq." + project}, () => {
         if (controller.signal.aborted) return;
         if (loading) reloadPending = true;
@@ -59,7 +59,7 @@ export function useProductAbc(project, enabled) {
     return () => {
       controller.abort();
       clearInterval(timer);
-      void supabase.removeChannel(channel);
+      void timewebClient.removeChannel(channel);
     };
   }, [project, enabled, attempt]);
   const reload = () => retry(value => value + 1);
@@ -77,8 +77,8 @@ export function useProductAbc(project, enabled) {
   return [
     state?.project === project ? state : null,
     reload,
-    (id, action) => save(supabase.decideProductAbc(project, id, action)),
-    (id, market, category) => save(supabase.saveManualProductAbc(project, id, market, category)),
+    (id, action) => save(timewebClient.decideProductAbc(project, id, action)),
+    (id, market, category) => save(timewebClient.saveManualProductAbc(project, id, market, category)),
   ];
 }
 

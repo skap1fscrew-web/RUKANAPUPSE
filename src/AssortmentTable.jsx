@@ -25,7 +25,7 @@ import OzonFinanceJournal from "./OzonFinanceJournal";
 import { yandexEconomics } from "./lib/yandexEconomics";
 import {mergeMetricSetting, historyCutoff, historyDay} from "./lib/historyPolicy";
 import { createPortal } from "react-dom";
-import { invokeFunction, isTimeweb } from "./lib/supabase";
+import { invokeFunction } from "./lib/timewebClient";
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useId, startTransition, memo, Fragment } from "react";
 import ReconciliationBoard from "./ReconciliationBoard";
 import OzonMiniCalculator from "./OzonMiniCalculator";
@@ -1341,7 +1341,6 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
   const dirtyJobsRef = useRef(new Set()); // id задач с несохранённой локальной правкой
   const pendingJobsKey = projectStorageKey("rnp-pending-jobs");
   const persistPendingJobs = () => {
-    if (!isTimeweb) return;
     const upserts = {}, deletes = [];
     for (const [id, value] of Object.entries(desiredJobsRef.current)) {
       if (syncedJobsRef.current[id] !== value) upserts[id] = JSON.parse(value);
@@ -1396,7 +1395,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     try { localStorage.setItem(projectStorageKey("rnp-ui"), JSON.stringify({ enabled, activeTab, hiddenTasks, rnpOrder, hiddenCols, productsView, tileSize })); } catch {}
   }, [enabled, activeTab, hiddenTasks, rnpOrder, hiddenCols, productsView, tileSize]);
 
-  // загрузка из Supabase
+  // загрузка из Timeweb
   useEffect(() => {
     (async () => {
       try {
@@ -1420,7 +1419,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         const loadedJobs = (Array.isArray(jobRows) && jobRows.length) ? jobRows : (Array.isArray(settings.jobs) ? settings.jobs : []);
         syncedJobsRef.current = {}; loadedJobs.forEach((j) => { if (j && j.id) syncedJobsRef.current[j.id] = JSON.stringify(j); });
         let pending = null;
-        if (isTimeweb) try { pending = JSON.parse(localStorage.getItem(pendingJobsKey) || "null"); } catch {}
+        try { pending = JSON.parse(localStorage.getItem(pendingJobsKey) || "null"); } catch {}
         const pendingUpserts = pending?.upserts && typeof pending.upserts === "object" ? pending.upserts : {};
         const pendingDeletes = new Set(Array.isArray(pending?.deletes) ? pending.deletes : []);
         const mergedJobs = loadedJobs.filter((j) => j?.id && !pendingDeletes.has(j.id) && !(j.id in pendingUpserts));
@@ -1743,7 +1742,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
         if (dirtyRef.current.settings.has(key)) return;
         // Защита: не даём входящему пустому/обрезанному значению затереть непустой
         // локальный список. Это ловит и эхо старого состояния, и усечённый realtime —
-        // Supabase присылает value=null, когда запись больше лимита (крупные таблицы,
+        // например, при получении value=null (крупные таблицы,
         // например комиссии ВБ на тысячи предметов).
         const liveLists = listSettingsRef.current;
         if (key in liveLists) {
@@ -10086,7 +10085,7 @@ function nodeIsDone(n) { return (n.checklist && n.checklist.length) ? n.checklis
 // Обёртка: список карт-стратегий + переключатель. Новая карта создаётся по выбранному шаблону.
 // ---- Вкладка «РНП»: данные РНП из карточек по всем товарам (дни × строки) ----
 function SummaryTab({ ozData, userId, project, ozAccount, products, loaded }) {
-  if (loaded && isTimeweb) {
+  if (loaded) {
     return <OzonFinanceJournal ozData={ozData} key={`${project}:${ozAccount}:${userId}`} userId={userId} project={project} accountId={ozAccount} products={products} />;
   }
   return <section className="rounded-2xl bg-white px-4 py-3 text-[#1E2024]">

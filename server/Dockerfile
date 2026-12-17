@@ -7,7 +7,6 @@ RUN npm ci --ignore-scripts
 COPY server/package.json server/package-lock.json ./server/
 RUN npm --prefix server ci --ignore-scripts
 COPY . .
-ENV VITE_DATA_PROVIDER=timeweb
 RUN npm run build && npm --prefix server run build && npm --prefix server prune --omit=dev --ignore-scripts
 FROM node:22-bookworm-slim
 ENV NODE_ENV=production PORT=3000

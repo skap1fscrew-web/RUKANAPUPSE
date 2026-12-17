@@ -2,7 +2,7 @@ import {useEffect,useRef,useState,useId} from 'react';
 import {wbEconomics} from './lib/wbEconomics';
 import {taxEntities,taxRegimes} from '../server/tax-entities.mjs';
 import {historyDay} from './lib/historyPolicy';
-import {isTimeweb,supabase} from './lib/supabase';
+import {timewebClient} from './lib/timewebClient';
 import {useCalculatorDraft} from './lib/useCalculatorDraft';
 import {useRnpCalculatorRefresh} from './lib/useRnpCalculatorRefresh';
 import CalculatorFrame, {CalculatorDetailsToggle, CalculatorField, CalculatorParameters, CalculatorResults, CalculatorTargets, calculatorFieldSource} from './CalculatorFrame';
@@ -20,7 +20,7 @@ function useWbTaxRate(project,enabled){
    controller?.abort();
    const request=new AbortController();
    controller=request;
-   supabase.loadTaxSettings(month,request.signal).then(result=>{
+   timewebClient.loadTaxSettings(month,request.signal).then(result=>{
     if(request.signal.aborted)return;
     const rates=result?.[owner.id];
     const hint=[owner.name,month].join(' · ');
@@ -46,7 +46,7 @@ function useWbTaxRate(project,enabled){
 }
 
 export default function WbMiniCalculator({project,product,draftKey,anchor,onClose,embedded=false,manualOnly=false,initialDetails=false}){
- const useConfiguredTax=!manualOnly&&isTimeweb;
+ const useConfiguredTax=!manualOnly;
  const configuredTax=useWbTaxRate(project,useConfiguredTax);
  const calculator=useCalculatorDraft(
   () => manualOnly ? {wbLogisticsMode:'manual'} : {
