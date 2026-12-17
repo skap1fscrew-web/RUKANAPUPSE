@@ -22,7 +22,7 @@ export async function registerSource(db,project,market,account,source) {
 }
 
 // Сначала оперативные даты, затем просроченные месяцы и еженедельные проверки.
-export async function financePlan(db,stream,now=new Date(),{current=false,buyouts=false}={}) {
+export async function financePlan(db,stream,now=new Date(),{current=false,buyouts=false,ym=false}={}) {
   const today=historyDay(now);
   const last=Number(today.slice(8))>=10?prior(today):prior(prior(today));
   const latest=(await db.query(`select max(month)::text as month from app_private.finance_months
@@ -43,7 +43,16 @@ export async function financePlan(db,stream,now=new Date(),{current=false,buyout
     }
     if(!row?.checked_at || row.issue || Date.parse(row.checked_at)<threshold) due.add(day);
   };
-  if(current) consider(today,now.getTime()-7200000+1);
+  if(current) consider(today,now.getTime()-(ym?3600000:7200000)+1);
+  if(ym){
+    // Буст, комиссии и доставка находятся в одном файле Маркета.
+    const realization=stream.includes('/realization-');
+    const recent=realization?prior(today):shift(today,-45);
+    for(let d=shift(today,-1);d>='2026-09-01';d=shift(d,-1)){
+      const hours=d<recent?24*7:realization?6:3;
+      consider(d,now.getTime()-hours*3600000);
+    }
+  }
   const midnight=Date.parse(today+'T00:00:00+03:00');
   const weekly=midnight-6*86400000;
   const daily=buyouts?30:14;
@@ -65,7 +74,7 @@ export async function financePlan(db,stream,now=new Date(),{current=false,buyout
     where stream=$1 and status='discrepancy' and issues=0 and month<$2`,[stream,shift(today,-90)]);
   for(const {month} of disputed.rows)
     for(const day of calendar(month,shift(next(month),-1))) consider(day,weekly);
-  return [...due];
+  return [...due].filter(day=>!ym || day>="2026-09-01");
 }
 
 // Один непрерывный диапазон без пропусков. Не запрашиваем соседние полные дни повторно.

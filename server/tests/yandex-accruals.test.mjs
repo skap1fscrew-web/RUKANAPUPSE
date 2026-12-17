@@ -50,3 +50,16 @@ test('Поздняя отмена исправляет только заказы
   reconcileYmOrders(cache,days,d,d);
   assert.deepEqual([item.orders,item.orderSum,item.sales,item.logistics],[0,null,2,42]);
 });
+
+import {attachYmDeliveryDates,extendYmOrders} from '../yandex-rnp.mjs';
+test('Восстанавливаем доставку возврата только по одному дню и магазину',()=>{
+ const campaign=YM_CAMPAIGNS[1], make=id=>({campaignId:campaign,id,status:'RETURNED',creationDate:'2026-09-10'});
+ const orders=['1','2','3'].map(make);
+ const sale=(id,day,c=campaign)=>({campaign:String(c),day,operations:{[JSON.stringify(['sold/'+id+'/sku',0])]:[]}});
+ attachYmDeliveryDates(orders,[sale(1,'2026-09-11'),sale(2,'2026-09-11',YM_CAMPAIGNS[0]),sale(3,'2026-09-11'),sale(3,'2026-09-12')]);
+ assert.deepEqual(orders.map(o=>o.deliveredAt),['2026-09-11',undefined,undefined]);
+});
+test('Загрузка архива ЯМ не продвигает границу при ошибке API',async()=>{
+ const pool={query:async(sql,[key])=>{assert.match(sql,/^select/);return {rows:[{value:key==='ymCfg'?{businessId:1}:{complete:true,clientId:YM_CLIENT,campaignIds:YM_CAMPAIGNS,coverageFrom:'2026-10-22'}}]}}};
+ await assert.rejects(extendYmOrders(pool,{fetcher:async()=>new Response('',{status:500})}),/YM_HTTP_500/);
+});

@@ -68,16 +68,42 @@ export function ymLogistics(days,code,from,to){
  return {value:!missing&&units>0&&cents>=0?cents/100/units:null,units,days:count,from,to,basis:'Полная стоимость доставки до зачёта баллов Маркета, по датам оказания услуг; единицы заказа/SKU не дублируются',...(missing?{reason:'Есть начисления логистики без количества единиц'}:{})};
 }
 export async function refreshYandexRnp(pool,{fetcher=fetch,wait=pause,now=new Date()}={}){
- const today=historyDay(now),cfg=await read(pool,'ymCfg');if(!cfg?.apiKey)return;const sync=await read(pool,'ymRnpSync')||{},old=await read(pool,'ymOrderCache:v1');if(sync.nextAt&&Date.now()<sync.nextAt)return;
+ const today=historyDay(now),cfg=await read(pool,'ymCfg');if(!cfg?.apiKey)return;const sync=await read(pool,'ymRnpSync')||{},old=await read(pool,'ymOrderCache:v1');if(sync.nextAt && Date.now()<sync.nextAt && (sync.error || Date.now()-Date.parse(sync.checkedAt)<900000))return;
  try {
+  if(!sync.stockAt||Date.now()-sync.stockAt>=1800000){
+  verifyYmCampaigns(await request(cfg,'/v2/campaigns',null,{fetcher}),cfg);
   const transit=await yandexTransitSnapshot(cfg,fetcher);
   if(transit.to || transit.from)await save(pool,'ymTransit:'+historyDay(new Date(transit.at)),{...transit,clientId:YM_CLIENT});
+  const {collectYandexStock}=await import('./direct-stock.mjs');
+  const stock=await collectYandexStock(cfg,{fetcher});
+  await save(pool,'ymLiveStock',{...stock,day:today,clientId:YM_CLIENT,capturedAt:stamp()});
+  sync.stockAt=Date.now();
+  }
  } catch { console.warn('ym_transit_unavailable'); }
- try{let collected=[];if(!old?.complete){for(let start=shiftYm(today,-41);start<=today;start=shiftYm(start,28)){const end=shiftYm(start,27)>today?today:shiftYm(start,27);collected.push(...(await collectYmOrders(cfg,start,end,{fetcher,wait})).orders);}}else collected=(await collectYmOrders(cfg,shiftYm(today,-7),today,{fetcher,wait,updates:true})).orders;
-  const orders=mergeYmOrders(old?.orders||[],collected),coverageFrom=old?.coverageFrom||shiftYm(today,-41),products=(await pool.query('select id,data from droprise_products')).rows.filter(p=>p.data.code&&!p.data.deletedAt),codes=products.map(p=>p.data.code),days=aggregateYmDays(orders,codes,shiftYm(today,-41),today);await save(pool,'ymOrderCache:v1',{complete:true,orders,coverageFrom,checkedAt:stamp(),clientId:YM_CLIENT,campaignIds:YM_CAMPAIGNS});
-  for(const[day,value]of Object.entries(days)){for(const window of [7,28])value['forecast'+window]=shiftYm(day,-window)>=coverageFrom?Object.fromEntries(codes.map(code=>[code,ymRedemption(orders,code,shiftYm(day,-window),shiftYm(day,-1))])):{};const previous=await read(pool,'ymDay:'+day);if(isFrozenDay(day,today)&&previous?.complete)continue;await save(pool,'ymDay:'+day,{...value,checkedAt:stamp()});}
-  const cat=await read(pool,'ymCatalogue');if(!cat?.complete||cat.version!==2||Date.now()-Date.parse(cat.checkedAt)>6*3600000){try{await save(pool,'ymCatalogue',await collectYmCatalogue(cfg,{fetcher,wait,offerIds:[...codes,...orders.flatMap(o=>o.items.map(i=>i.shopSku)).filter(sku=>codes.includes(codeOf(sku)))]}));delete sync.catalogueError;}catch(e){sync.catalogueError=/^YM_[A-Z_0-9]+$/.test(e.message)?e.message:'YM_CATALOGUE_FAILED';}}
-  await save(pool,'ymRnpSync',{...sync,error:null,checkedAt:stamp(),nextAt:Date.now()+2*3600000});
+ try{let collected=[];if(!old?.complete){for(let start=shiftYm(today,-41);start<=today;start=shiftYm(start,28)){const end=shiftYm(start,27)>today?today:shiftYm(start,27);collected.push(...(await collectYmOrders(cfg,start,end,{fetcher,wait})).orders);}}else collected=(await collectYmOrders(cfg,shiftYm(today,-29),today,{fetcher,wait,updates:true})).orders;
+  if(old?.complete && (old.clientId!==YM_CLIENT || old.campaignIds?.length!==3 ||
+    !YM_CAMPAIGNS.every(id=>old.campaignIds.includes(id))))throw Error('YM_HISTORY_SCOPE');
+  if(old?.complete && sync.checkedAt && (!sync.reviewAt||Date.now()-sync.reviewAt>=1800000)){
+   const start=shiftYm(today,-44)<old.coverageFrom?old.coverageFrom:shiftYm(today,-44);
+   const end=shiftYm(today,-30);
+   if(start<=end){
+    try{
+     const review=await collectYmOrders(cfg,start,end,{fetcher,wait});
+     collected=[...review.orders,...collected];
+     sync.reviewAt=Date.now();
+     delete sync.reviewError;
+    }catch{sync.reviewError='YM_REVIEW_FAILED'}
+   }
+  }
+  const orders=mergeYmOrders(old?.orders||[],collected);
+  await recoverYmDeliveries(pool,orders);
+  const coverageFrom=old?.coverageFrom||shiftYm(today,-41),products=(await pool.query('select id,data from droprise_products')).rows.filter(p=>p.data.code&&!p.data.deletedAt),codes=products.map(p=>p.data.code),days=aggregateYmDays(orders,codes,shiftYm(today,-44)<coverageFrom?coverageFrom:shiftYm(today,-44),today);await save(pool,'ymOrderCache:v1',{complete:true,orders,coverageFrom,deliveryVersion:1,checkedAt:stamp(),clientId:YM_CLIENT,campaignIds:YM_CAMPAIGNS});
+  for(const[day,value]of Object.entries(days)){
+   const previous=await read(pool,'ymDay:'+day);
+   if(isFrozenDay(day,today)&&previous?.complete)continue;
+   for(const window of [7,28])value['forecast'+window]=shiftYm(day,-window)>=coverageFrom?Object.fromEntries(codes.map(code=>[code,ymRedemption(orders,code,shiftYm(day,-window),shiftYm(day,-1))])):{};await save(pool,'ymDay:'+day,{...value,checkedAt:stamp()});}
+  const cat=await read(pool,'ymCatalogue');if(!cat?.complete||cat.version!==2||Date.now()-Date.parse(cat.checkedAt)>30*60000){try{const catalogue=await collectYmCatalogue(cfg,{fetcher,wait,offerIds:[...codes,...orders.flatMap(o=>o.items.map(i=>i.shopSku)).filter(sku=>codes.includes(codeOf(sku))) ]});await save(pool,'ymCatalogue',catalogue);await save(pool,'ymPrices:'+today,catalogue);delete sync.catalogueError;}catch(e){sync.catalogueError=/^YM_[A-Z_0-9]+$/.test(e.message)?e.message:'YM_CATALOGUE_FAILED';}}
+  await save(pool,'ymRnpSync',{...sync,error:null,checkedAt:stamp(),nextAt:Date.now()+15*60000});
  }catch(e){await save(pool,'ymRnpSync',{...sync,error:/^YM_[A-Z_0-9]+$/.test(e.message)?e.message:'YM_COLLECTION_FAILED',nextAt:Date.now()+15*60000});}
 }
 const AD_REASON='Рекламные отчёты общего кабинета объединяют несколько ИП. Показы, клики и общие расходы не отнесены к Москвину; нули не подставляются.';
@@ -89,10 +115,10 @@ export function yandexRoi({product,item,cost,logistics,day,today}){
  const result=yandexEconomics(inputs);if(!missing.length&&!result.valid)missing.push('Проверьте параметры калькулятора ЯМ');return {roi:missing.length?null:result.roi,profit:missing.length?null:result.profit,estimated:true,missing,inputs:Object.fromEntries(['priceYm','sppYm','cost','commissionYm','drrYm','acquiringYm','taxRateYm','logisticsManualYm'].map(k=>[k,inputs[k]])),logistics};
 }
 export async function loadYandexRnp(pool,from,to,window=7){
- const today=historyDay(),rows=(await pool.query("select key,value from droprise_settings where key like 'ymLogisticsDay:%' or key like 'ymDay:%' or key like 'directYmStock:%' or key like 'ymTransit:%' or key like 'inventoryCost:%' or key in ('ymOrderCache:v1','ymRnpSync','ymCatalogue','unitConst','marketAvailability','ymLogisticsSync')")).rows,values=Object.fromEntries(rows.map(x=>[x.key,x.value])),days={},allDays=overlayYandexLogistics(Object.fromEntries(rows.filter(x=>x.key.startsWith('ymDay:')).map(x=>[x.key.slice(6),x.value])),Object.fromEntries(rows.filter(x=>x.key.startsWith('ymLogisticsDay:')).map(x=>[x.key.slice(15),x.value])));
+ const today=historyDay(),rows=(await pool.query("select key,value from droprise_settings where key like 'ymLogisticsDay:%' or key like 'ymDay:%' or key like 'directYmStock:%' or key like 'ymTransit:%' or key like 'inventoryCost:%' or key in ('ymOrderCache:v1','ymRnpSync','ymLiveStock','ymCatalogue','unitConst','marketAvailability','ymLogisticsSync')")).rows,values=Object.fromEntries(rows.map(x=>[x.key,x.value])),days={},allDays=overlayYandexLogistics(Object.fromEntries(rows.filter(x=>x.key.startsWith('ymDay:')).map(x=>[x.key.slice(6),x.value])),Object.fromEntries(rows.filter(x=>x.key.startsWith('ymLogisticsDay:')).map(x=>[x.key.slice(15),x.value])));
  const products=(await pool.query("select id,data from droprise_products where coalesce(data->>'deletedAt','')=''")).rows;const audit=(await pool.query("select id,created_at,table_name,row_key,old_value from app_private.audit where (table_name='droprise_products' or (table_name='droprise_settings' and row_key='unitConst')) and created_at >= '2026-12-01T21:00:00Z' order by created_at,id")).rows;
  reconcileYmOrders(values["ymOrderCache:v1"],allDays,from,to);
- for(let day=from;day<=to&&day<=today;day=shiftYm(day,1)){const row=allDays[day];if(!row)continue;const {forecast7,forecast28,...base}=row;const stock=values['directYmStock:'+day];days[day]={...base,stock:stock?.clientId&&stock.clientId!==YM_CLIENT?null:stock,forecast:row['forecast'+window]||{},advertisingReason:AD_REASON,roi:{}};if(day>='2026-12-01')for(const p of products){const old=audit.find(a=>a.table_name==='droprise_products'&&a.row_key===p.id&&Date.parse(a.created_at)>=Date.parse(day+'T21:00:00Z')),product=old?old.old_value?.data:p.data;if(!product||product.deletedAt)continue;const oldUnit=audit.find(a=>a.table_name==='droprise_settings'&&a.row_key==='unitConst'&&Date.parse(a.created_at)>=Date.parse(day+'T21:00:00Z')),unit=(oldUnit?oldUnit.old_value?.value:values.unitConst)||{},c=values['inventoryCost:'+day];days[day].roi[p.data.code]=yandexRoi({product:{...product,acquiringYm:product.acquiringYm??'1.6',taxRateYm:product.taxRateYm??unit.tax??'8'},item:row.items?.[p.data.code],cost:c?.version===2&&(day<'2026-12-01'||c.direct)?c.items?.[p.data.code]:null,logistics:ymLogistics(allDays,p.data.code,shiftYm(day,-14),shiftYm(day,-1)),day,today});}}
+ for(let day=from;day<=to&&day<=today;day=shiftYm(day,1)){const row=allDays[day];if(!row)continue;const {forecast7,forecast28,...base}=row;const stock=values['directYmStock:'+day]??(day===today&&values.ymLiveStock?.day===day?values.ymLiveStock:null);days[day]={...base,stock:stock?.clientId&&stock.clientId!==YM_CLIENT?null:stock,forecast:row['forecast'+window]||{},advertisingReason:AD_REASON,roi:{}};if(day>='2026-12-01')for(const p of products){const old=audit.find(a=>a.table_name==='droprise_products'&&a.row_key===p.id&&Date.parse(a.created_at)>=Date.parse(day+'T21:00:00Z')),product=old?old.old_value?.data:p.data;if(!product||product.deletedAt)continue;const oldUnit=audit.find(a=>a.table_name==='droprise_settings'&&a.row_key==='unitConst'&&Date.parse(a.created_at)>=Date.parse(day+'T21:00:00Z')),unit=(oldUnit?oldUnit.old_value?.value:values.unitConst)||{},c=values['inventoryCost:'+day];days[day].roi[p.data.code]=yandexRoi({product:{...product,acquiringYm:product.acquiringYm??'1.6',taxRateYm:product.taxRateYm??unit.tax??'8'},item:row.items?.[p.data.code],cost:c?.version===2&&(day<'2026-12-01'||c.direct)?c.items?.[p.data.code]:null,logistics:ymLogistics(allDays,p.data.code,shiftYm(day,-14),shiftYm(day,-1)),day,today});}}
  await addYmRealization(pool,from,to,days,{countsOnly:true});
  const discovered=values.marketAvailability?.ym,fullCatalogue=discovered?.clientId===YM_CLIENT&&!discovered.error&&discovered.catalogueVersion===1&&Date.parse(discovered.checkedAt)>=Date.parse(values.ymCatalogue?.checkedAt||'1970-01-01')?{checkedAt:discovered.checkedAt,items:discovered.items}:null;
  const transitDays={};
@@ -112,26 +138,91 @@ export async function loadYandexCalculatorContext(pool,code,{today=historyDay()}
  const costKey=Object.keys(values).filter(k=>k.startsWith('inventoryCost:')&&k.slice(14)<=today&&values[k]?.version===2&&(k<'inventoryCost:2026-12-01'||values[k]?.direct)&&values[k]?.items?.[code]?.average!=null).sort().at(-1),c=values[costKey]?.items?.[code];
  return {from,to,price,commission,cost:{value:c?.average??null,day:costKey?.slice(14),uncertain:c?.uncertain!==false},spp:{value:before>0?(before-after)/before*100:null,days:count},drr:{value:null,reason:AD_REASON},logistics:ymLogistics(days,code,from,to)};
 }
-export function startYandexRnp(pool){let running=false;const tick=async()=>{if(running)return;running=true;let c;try{c=await pool.connect();if(!(await c.query('select pg_try_advisory_lock(74380932) locked')).rows[0].locked)return;await refreshYandexRnp(pool);await refreshYandexLogistics(pool);await refreshRealization(pool);}catch{console.error('yandex_rnp_failed');}finally{if(c){await c.query('select pg_advisory_unlock(74380932)').catch(()=>{});c.release();}running=false;}};void tick();const timer=setInterval(()=>void tick(),60000);timer.unref();return()=>clearInterval(timer);}
+export function startYandexRnp(pool){let running=false;const tick=async()=>{if(running)return;running=true;let c;try{c=await pool.connect();if(!(await c.query('select pg_try_advisory_lock(74380932) locked')).rows[0].locked)return;await refreshYandexRnp(pool);await refreshYandexLogistics(pool);await refreshRealization(pool);
+ const retry=await read(pool,'ymBackfillRetry');
+ if(!(retry?.nextAt>Date.now()))try{await extendYmOrders(pool)}catch(e){
+  await save(pool,'ymBackfillRetry',{nextAt:Date.now()+900000,error:/^YM_[A-Z_0-9]+$/.test(e.message)?e.message:'YM_BACKFILL_FAILED'});
+ }}catch{console.error('yandex_rnp_failed');}finally{if(c){await c.query('select pg_advisory_unlock(74380932)').catch(()=>{});c.release();}running=false;}};void tick();const timer=setInterval(()=>void tick(),60000);timer.unref();return()=>clearInterval(timer);}
 
 // Поздние отмены меняют заказы, но не закрытые снимки логистики и прогнозов.
 export function reconcileYmOrders(cache,days,from,to) {
  if(!cache?.complete || cache.clientId!==YM_CLIENT || !Array.isArray(cache.campaignIds) ||
     cache.campaignIds.length!==YM_CAMPAIGNS.length || !YM_CAMPAIGNS.every(id=>cache.campaignIds.includes(id)) ||
     !Array.isArray(cache.orders) || !cache.orders.length || !cache.coverageFrom || !Number.isFinite(Date.parse(cache.checkedAt))) return;
- const codes=[...new Set(Object.values(days).flatMap(d=>Object.keys(d.items??{})))];
+ const codes=[...new Set([...Object.values(days).flatMap(d=>Object.keys(d.items??{})),...cache.orders.flatMap(o=>o.items.map(i=>codeOf(i.shopSku)))].filter(Boolean))];
  const rebuilt=aggregateYmDays(cache.orders,codes,from,to);
  for(const [day,row] of Object.entries(days)){
    if(!rebuilt[day] || day<cache.coverageFrom || day>historyDay(new Date(cache.checkedAt)) ||
-      !row?.complete || !row.items || row.dateBasis!=='order-created' || Date.parse(row.checkedAt)>Date.parse(cache.checkedAt))continue;
+      !row?.complete || !row.items || row.dateBasis!=='order-created' || Date.parse(row.checkedAt)>Date.parse(cache.checkedAt) && !row.historyImport)continue;
    for(const [code,fresh] of Object.entries(rebuilt[day].items)){
-     if(fresh.orders && !Object.hasOwn(row.items,code))row.items[code]={sales:0,salesCents:0};
+     if((fresh.orders||fresh.sales) && !Object.hasOwn(row.items,code))row.items[code]={sales:0,salesCents:0};
    }
    for(const [code,item] of Object.entries(row.items)){
      const fresh=rebuilt[day].items[code];
+     if(cache.deliveryVersion===1){
+       item.sales=fresh?.sales??0;
+       item.salesCents=fresh?.salesCents??(item.sales?null:0);
+     }
      for(const key of ['orders','orderSumCents','buyerSumCents','priceUnits','priceMissing'])item[key]=fresh?.[key]??0;
      for(const key of ['orderSum','priceBefore','priceAfter','discount'])item[key]=fresh?.[key]??null;
    }
    row.ordersCheckedAt=cache.checkedAt;
  }
+}
+
+// Первый заказ по договору Москвина — 08.09.2026. Сохраняем месяц целиком.
+export const YM_HISTORY_START='2026-09-01';
+export async function extendYmOrders(pool,{fetcher=fetch,wait=pause,now=new Date()}={}){
+ const old=await read(pool,'ymOrderCache:v1');
+ if(!old?.complete || !old.coverageFrom || old.coverageFrom<=YM_HISTORY_START)return;
+ if(old.clientId!==YM_CLIENT || old.campaignIds?.length!==3 ||
+    !YM_CAMPAIGNS.every(id=>old.campaignIds.includes(id)))throw Error('YM_HISTORY_SCOPE');
+ const cfg=await read(pool,'ymCfg');
+ const from=[YM_HISTORY_START,shiftYm(old.coverageFrom,-28)].sort().pop();
+ const to=shiftYm(old.coverageFrom,-1);
+ const incoming=(await collectYmOrders(cfg,from,to,{fetcher,wait})).orders;
+ const orders=mergeYmOrders(old.orders,incoming);
+ await recoverYmDeliveries(pool,orders);
+ const codes=[...new Set(orders.flatMap(o=>o.items.map(i=>codeOf(i.shopSku))).filter(Boolean))];
+ const days=aggregateYmDays(orders,codes,from,to);
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  const current=await read(client,'ymCfg');
+  if(Number(current.businessId)!==Number(cfg.businessId))throw Error('YM_HISTORY_SCOPE');
+  for(const [day,row] of Object.entries(days)){
+   const previous=await read(client,'ymDay:'+day);
+   if(previous?.complete)continue;
+   for(const w of [7,28])if(shiftYm(day,-w)>=from)
+    row['forecast'+w]=Object.fromEntries(codes.map(code=>[code,ymRedemption(orders,code,shiftYm(day,-w),shiftYm(day,-1))]));
+   await save(client,'ymDay:'+day,{...row,historyImport:true,checkedAt:now.toISOString()});
+  }
+  await save(client,'ymOrderCache:v1',{...old,orders,coverageFrom:from,historyCheckedAt:now.toISOString()});
+  await client.query('COMMIT');
+  return {from,to,added:orders.length-old.orders.length};
+ }catch(e){await client.query('ROLLBACK');throw e}finally{client.release()}
+}
+
+// Возврат меняет statusUpdateDate. Первичную доставку берём из строки продажи этого заказа.
+export function attachYmDeliveryDates(orders,rows){
+ const index=new Map(orders.filter(o=>o.status==='RETURNED'&&!o.deliveredAt)
+   .map(o=>[o.campaignId+'/'+o.id,o]));
+ const dates=new Map();
+ for(const {campaign,day,operations} of rows){
+  for(const key of Object.keys(operations??{})){
+   const [kind,id]= (key.startsWith('[')?JSON.parse(key)[0]:key).split('/');
+   const order=index.get(campaign+'/'+id);
+   if(kind!=='sold'||!order||day<order.creationDate.slice(0,10))continue;
+   if(!dates.has(order))dates.set(order,new Set());
+   dates.get(order).add(day);
+  }
+ }
+ for(const [order,set] of dates)if(set.size===1)order.deliveredAt=[...set][0];
+}
+export async function recoverYmDeliveries(pool,orders){
+ if(!orders.some(o=>o.status==='RETURNED'&&!o.deliveredAt))return;
+ const {rows}=await pool.query(`select split_part(stream,'-',2) campaign,day::text,operations
+   from app_private.finance_days where stream=any($1::text[]) and issue is null and checked_at is not null`,
+   [YM_CAMPAIGNS.map(id=>'droprise/ym/'+YM_CLIENT+'/realization-'+id)]);
+ attachYmDeliveryDates(orders,rows);
 }

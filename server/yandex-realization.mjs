@@ -61,7 +61,7 @@ export async function refreshRealization(pool,{fetcher=fetch,now=new Date()}={})
       const requests=[];
       for(const campaignId of YM_CAMPAIGNS) {
         const stream=await registerSource(pool,'droprise','ym',YM_CLIENT,'realization-'+campaignId);
-        const plan=await financePlan(pool,stream,now);
+        const plan=await financePlan(pool,stream,now,{ym:true});
         for(const month of new Set(plan.map(day=>day.slice(0,7)))) requests.push({month,campaignId});
       }
       requests.sort((a,b)=>b.month.localeCompare(a.month));

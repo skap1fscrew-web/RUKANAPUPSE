@@ -118,10 +118,10 @@ export async function refreshYandexLogistics(pool,{fetcher=fetch,now=new Date()}
    const planned=[];
    for(const source of ['logistics','services']){
     const stream=await registerSource(pool,'droprise','ym',YM_CLIENT,source);
-    planned.push(...await financePlan(pool,stream,now,{current:true}));
+    planned.push(...await financePlan(pool,stream,now,{current:true,ym:true}));
    }
    const range=batch(planned,28);
-   if(!range)return;
+   if(!range)return save(pool,key,{...sync,nextAt:ms+5*60000});
    const {from,to}=range;
    verifyYmCampaigns(await call('/v2/campaigns'),cfg);
    const response=await call('/v2/reports/united-marketplace-services/generate?format=JSON&language=RU',{businessId:cfg.businessId,campaignIds:YM_CAMPAIGNS,dateFrom:from,dateTo:to});
@@ -164,5 +164,5 @@ export async function refreshYandexLogistics(pool,{fetcher=fetch,now=new Date()}
    }
    await save(client,key,{error:null,pending:null,from:job.from,to:job.to,reportId:job.id,servicesChecked:!!Object.keys(services).length,checkedAt:now.toISOString(),nextAt:Math.max(ms+60000,(job.started??ms)+125000)});await client.query('COMMIT');
   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
- }catch(e){await save(pool,key,{...sync,error:/^YM_[A-Z_0-9]+$/.test(e.message)?e.message:'YM_LOGISTICS_FAILED',nextAt:ms+15*60000});}
+ }catch(e){await save(pool,key,{...sync,...(sync.pending&&ms-sync.pending.started>3600000?{pending:null}:{}),error:/^YM_[A-Z_0-9]+$/.test(e.message)?e.message:'YM_LOGISTICS_FAILED',nextAt:ms+15*60000});}
 }
