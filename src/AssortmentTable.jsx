@@ -1,3 +1,4 @@
+import {useActualRedemption,actualPercent,actualFormula} from "./lib/useActualRedemption";
 import TaskProductPicker from "./TaskProductPicker";
 import ProductAbc, {ABC_CATEGORIES, ProductAbcBadge, ProductAbcMarketSwitch, abcRowTitle, hasAbcReport, useProductAbc} from "./ProductAbc";
 import RnpTableScroll from './RnpTableScroll';
@@ -10209,13 +10210,14 @@ function RnpOverview({ plans = {}, onSavePlan, refreshTransit, wbWay, singleProd
     { id: "rating", label: "Рейтинг", kind: "rating" },
     { id: "logistics", label: "Средняя логистика", kind: "logistics" },
     { id: "roiForecast", label: "ROI прогноз", kind: "roiForecast" },
+    ...(marketplace==="ozon"?[{id:"actualRedemption",label:"% выкупа факт",kind:"actualRedemption"}]:[]),
     { id: "redemptionForecast", label: "% выкупа прогноз", kind: "forecast" },
     { id: "adViews", label: "Показы РК", kind: "adFunnel" },
     { id: "adClicks", label: "Клики РК", kind: "adFunnel" },
     ...(hasFinancialRows ? [{ id: "adCarts", label: "Корзины РК", kind: "adFunnel" }] : []),
     { id: "adCtr", label: "CTR", kind: "adFunnel" },
     ...RNP_TASKS.filter(task => task.id !== "promo"),
-  ], []), [hasFinancialRows]);
+  ], []), [hasFinancialRows,marketplace]);
   const rowCatalog = useMemo(() => getRnpRowCatalog(metricGroups), [metricGroups]);
   const legacyRowsKey = `${project}:${marketplace}:rnp.rowSettings.v1`;
   const rowSetsKey = `${project}:${marketplace}:rnp.rowSets.v1:${encodeURIComponent(userEmail?.trim().toLowerCase() ?? "")}`;
@@ -10423,6 +10425,7 @@ function RnpOverview({ plans = {}, onSavePlan, refreshTransit, wbWay, singleProd
     const load=()=>fetch(`/api/buyer-price-history?${new URLSearchParams({project,from:iso(start),to:iso(end)})}`,{credentials:"include",signal:controller.signal}).then(async r=>{if(!r.ok)throw Error("buyer prices");return r.json();}).then(data=>setBuyerHistory({scope:stockScope,...data})).catch(()=>{});
     void load();const timer=setInterval(load,60000);return()=>{controller.abort();clearInterval(timer);};
   },[stockScope]);
+  const actualReport=useActualRedemption(project,iso(start),iso(end),marketplace==="ozon");
   const redemptionScope = `${stockScope}:${redemptionWindow}`;
   useEffect(() => {
     const controller = new AbortController();
@@ -10967,6 +10970,13 @@ function RnpOverview({ plans = {}, onSavePlan, refreshTransit, wbWay, singleProd
                         const cost=history?.items?.[p.code];
                         const title=cost ? `${history.source}. Остаток ${cost.quantity} шт. ${cost.reason || (history.direct ? "Перемещения и приёмка ещё не подтверждены" : "Восстановленные учётные остатки: фактическое наличие площадок не подтверждено")}. Рассчитано ${new Date(history.calculatedAt).toLocaleString("ru-RU")}. ${cost.layers?.map(x=>`${x.moment}: ${x.quantity} шт. × ${x.price.toFixed(2)} ₽, приёмка ${x.receipt}`).join("; ") || ""}` : "Нет расчёта или положительного остатка на дату";
                         return <td key={d.key} data-uncertain={cost?.average!=null?"true":undefined} title={title} style={{background: "#fff", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>{cost?.average!=null?Math.round(cost.average).toLocaleString("ru-RU"):"—"}</td>;
+                      }
+                      if (t.id === "actualRedemption") {
+                        const day=actualReport?.days?.[d.key], item=day?.items?.[p.code];
+                        return <td key={d.key} title={day?.complete&&!item?"Нет выкупов и отказов":actualFormula(item)}
+                          style={{padding:0,height:27,textAlign:"center",fontWeight:600,fontSize:12,color:item?.percent!=null?"#00785D":"#636877",background:item?.percent!=null?"#E5F6F0":"#fff",borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>
+                          {actualPercent(item)}
+                        </td>;
                       }
                       if (t.id === "redemptionForecast") {
                         const forecast = d.key <= todayISO && marketplace === "ozon" && redemption.scope === redemptionScope ? redemption.days?.[d.key] : null;

@@ -22,7 +22,7 @@ export const RNP_AUTOMATIC_ROWS = [
 ];
 const definitions = [
   primaryGroups[0],
-  [...RNP_FINANCE_ROWS, "sales"],
+  [...RNP_FINANCE_ROWS, "sales", "actualRedemption"],
   [RNP_COMMENT_ROW],
   ["processed"],
   ...primaryGroups.slice(2),
@@ -44,6 +44,7 @@ export function normalizeRnpRowSettings(saved, legacyRows, marketplace) {
   if(visible.includes("stock") && visible.includes("totalStock") && saved?.transitVersion!==1)
     for(const id of ["toClient","fromClient"])if(!visible.includes(id))visible.push(id);
   if (saved?.processedRowVersion !== 1 && !visible.includes("processed")) visible.push("processed");
+  if (marketplace==="ozon" && visible.includes("sales") && !visible.includes("actualRedemption") && !saved?.actualRedemptionVersion) visible.push("actualRedemption");
   if (marketplace === "wb" && saved?.wbFinancialRowsVersion !== 1) {
     for (const id of RNP_FINANCE_ROWS) if (!visible.includes(id)) visible.push(id);
   }
@@ -53,6 +54,7 @@ export function normalizeRnpRowSettings(saved, legacyRows, marketplace) {
     transitVersion: 1,
     processedRowVersion: 1,
     cartRowVersion: 1,
+    ...(marketplace==="ozon"?{actualRedemptionVersion:1}:{}),
     ...(marketplace === "wb" ? {wbFinancialRowsVersion:1} : {}),
     hiddenGroups: list(saved?.hiddenGroups),
     order: list(saved?.order),

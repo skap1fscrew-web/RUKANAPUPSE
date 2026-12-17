@@ -63,6 +63,18 @@ export function normalizeRnpRowSets(saved, groups, legacy) {
   if (newRows.has("adCarts") && visible.includes("adClicks") && !visible.includes("adCarts")) visible.push("adCarts");
   if(visible.includes("stock") && visible.includes("totalStock"))
     for(const id of transit)if(newRows.has(id) && !visible.includes(id))visible.push(id);
+  function placeActual(nodes, ids) {
+    const id="actualRedemption";
+    for(const node of nodes)node.rows=node.rows.filter(key=>key!==id);
+    const at=nodes.findIndex(node=>node.id===id);
+    if(at>=0)nodes.splice(at,1);
+    const owner=nodes.find(node=>node.rows.includes("sales"));
+    const sale=nodes.findIndex(node=>node.id==="sales");
+    if(owner)owner.rows.splice(owner.rows.indexOf("sales")+1,0,id);
+    else nodes.splice(sale<0?nodes.length:sale+1,0,{id,rows:[]});
+    if(ids.includes("sales")&&!ids.includes(id))ids.push(id);
+  }
+  if(newRows.has("actualRedemption"))placeActual(tree,visible);
   const base = {id:RNP_BASE_SET,name:"Базовый",tree,visible,
     expanded:expanded(storedBase?.expanded ?? legacy.expanded),
   };
@@ -81,8 +93,11 @@ export function normalizeRnpRowSets(saved, groups, legacy) {
         if(custom.rows.includes("totalStock")&&custom.rows.includes("stock")&&!custom.rows.includes(id))custom.rows.push(id);
       }
       custom.tree=[...customTree.tree,...[...tasks.keys()].filter(id=>!customTree.used.has(id)).map(id=>({id,rows:[]}))];
+      if(tasks.has("actualRedemption")&&!customTree.used.has("actualRedemption"))placeActual(custom.tree,custom.rows);
       custom.expanded=expanded(set.expanded);
     }
+    if(!custom.tree && tasks.has("actualRedemption") && custom.rows.includes("sales") && !custom.rows.includes("actualRedemption"))
+      custom.rows.splice(custom.rows.indexOf("sales")+1,0,"actualRedemption");
     sets.push(custom);
   }
   return {activeId:usedIds.has(saved?.activeId) ? saved.activeId : base.id,sets};

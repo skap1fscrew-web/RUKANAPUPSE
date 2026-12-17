@@ -104,3 +104,17 @@ test("Обработано добавляется после комментар�
     assert.deepEqual(migrate(serialize(profile)).sets[0].visible,["orders"]);
   }
 });
+
+test('Факт Ozon идёт за выкупами и сохраняет отключение в личном наборе',()=>{
+  const metrics=getRnpMetricGroups(['ozonRoi','sales','actualRedemption','redemptionForecast'].map(id=>({id,label:id})),[]);
+  const legacy=normalizeRnpRowSettings({visible:['sales','redemptionForecast']},null,'ozon');
+  const profile=normalizeRnpRowSets({activeId:'own',sets:[{
+    id:'own',name:'Личный',rows:['sales','redemptionForecast'],
+    tree:[{id:'sales',rows:[]},{id:'redemptionForecast',rows:[]}]
+  }]},metrics,legacy);
+  const own=getActiveRnpRowSet(profile);
+  assert.deepEqual(own.tree.slice(0,3).map(n=>n.id),['sales','actualRedemption','redemptionForecast']);
+  assert.ok(own.rows.includes('actualRedemption'));
+  own.rows=own.rows.filter(id=>id!=='actualRedemption');
+  assert.ok(!getActiveRnpRowSet(normalizeRnpRowSets(profile,metrics,legacy)).rows.includes('actualRedemption'));
+});

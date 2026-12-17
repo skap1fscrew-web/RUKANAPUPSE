@@ -1,3 +1,5 @@
+import {summarize as summarizeRedemption} from "../server/actual-redemption.mjs";
+import {useActualRedemption,actualPercent,actualReason,actualFormula} from "./lib/useActualRedemption";
 import {ozonOrderStats} from "./lib/ozonOrderStats";
 import {orderTile} from "./lib/summaryChart";
 import {marketSummary} from "./lib/marketSummary";
@@ -92,7 +94,7 @@ const ozonDashboards=[
   ["realization",ozonLabels.realization],["returns","Возвраты"],
   ["marketplaceBuyouts","Выкупы маркетплейсом"],["logistics",ozonLabels.logistics],
   ["adSpend",ozonLabels.adSpend],["adRatio",ozonLabels.adRatio],["penalties",ozonLabels.penalties],
-  ["tax",taxTitle],
+  ["tax",taxTitle],["actualRedemption","% выкупа · факт"],
 ];
 const dashboardLabels=Object.fromEntries([...ozonDashboards,...journalOptions]);
 const fixedOptions=[["statistics","График и заказанные товары"]];
@@ -362,7 +364,20 @@ function ProductBreakdownTile({report,byCode,refund,...props}) {
   </BreakdownTile>;
 }
 
-function Efficiency({market,metric,scope,visible,ads,orders,onSelect,report,byCode}) {
+function ActualRedemptionTile({item,...props}) {
+  const reason=actualReason(item);
+  return <BreakdownTile {...props} Icon={Percent} palette="bg-[#E5F6F0] text-[#00785D]"
+    show={!!item} incomplete={!!reason} value={actualPercent(item)}
+    caption={reason||undefined} badge={!reason ? item.net+" из "+item.decisions+" шт." : undefined}>
+    {item && <div className="py-2.5">
+      {[["Выкупили",item.sold],["Отказались при вручении",item.refused],["Вернули после покупки",item.returned]].map(([label,n])=>
+        <div key={label} className="flex justify-between gap-2 py-1"><span>{label}</span><b>{n} шт.</b></div>)}
+      <div className="mt-1 border-t pt-2 text-[#626879]">{actualFormula(item)}</div>
+    </div>}
+  </BreakdownTile>;
+}
+
+function Efficiency({actual,market,metric,scope,visible,ads,orders,onSelect,report,byCode}) {
   const [expanded,setExpanded]=useState(null);
   if(!visible.length)return null;
   const stats={
@@ -440,6 +455,7 @@ function Efficiency({market,metric,scope,visible,ads,orders,onSelect,report,byCo
     <dl className="grid grid-cols-2 gap-2 [&>:last-child:nth-child(odd)]:col-span-full">
       {visible.map(([id,label],index)=>{
         const detail={index,label,report,open:expanded===id,onToggle:()=>setExpanded(expanded===id?null:id)};
+        if(id==="actualRedemption")return <ActualRedemptionTile key={id} {...detail} item={actual}/>;
         if(id==="tax")return <TaxTile key={id} {...detail}/>;
         if(id==="marketplaceBuyouts"||id==="returns")
           return <ProductBreakdownTile key={id} {...detail} refund={id==="returns"} byCode={byCode}/>;
@@ -790,6 +806,8 @@ function MarketJournal({ozData,project,accountId,products,userId,market,setMarke
     current.report.market===market&&current.report.project===project&&current.report.from===period.from&&current.report.to===period.to)?current.report:null;
   const history=ozon&&response?.report&&String(response.report.accountId)===String(accountId)?response.report:null;
   const codes=useMemo(()=>new Set(selected),[selected]);
+  const actualReport=useActualRedemption(project,period.from,period.to,ozon&&!unavailable&&isVisible("actualRedemption"),retry);
+  const actual=useMemo(()=>!actualReport?null:codes.size?summarizeRedemption(actualReport.days,codes):actualReport.total,[actualReport,codes]);
   const selectionKey=JSON.stringify([...codes]);
   // Общие операции по-прежнему относятся ко всему кабинету, даже при выборе артикула.
   const fullReport=useMemo(()=>ozon?rawReport:marketSummary(rawReport),[rawReport,ozon]);
@@ -868,7 +886,7 @@ function MarketJournal({ozData,project,accountId,products,userId,market,setMarke
     {report&&<div className="min-w-0 px-3 pb-4 pt-1 sm:px-4">
       <div className={showStats?"grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,1.04fr)_minmax(0,1fr)]":"min-w-0"}>
         <div className="min-w-0">
-          <Efficiency key={"tiles:"+responseKey+":"+selectionKey} market={market} report={report} byCode={byCode}
+          <Efficiency actual={actual} key={"tiles:"+responseKey+":"+selectionKey} market={market} report={report} byCode={byCode}
             visible={orderedTiles.slice(0,dashboards.length).filter(([id])=>isVisible(id)&&(id!=="orders"||stats))}
             orders={stats&&orderTile(stats,orderHistory,market)} onSelect={showStats?id=>setChartIds([id]):null} metric={metric} ads={ads}
             scope={codes.size===1?`товара ${selected[0]}`:codes.size?"выбранных товаров":"кабинета"}/>
