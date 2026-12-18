@@ -1,9 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight, RefreshCw, SlidersHorizontal, X } from "lucide-react";
 import "./OzonMiniCalculator.css";
 
+export const CalculatorHeaderSlot = createContext(null);
+
 export default function CalculatorFrame({ embedded, title, label = title, product, anchor, onClose, expanded, parameters, refreshState, children }) {
+  const headerSlot = useContext(CalculatorHeaderSlot);
   const panel = useRef(null);
   const [position, setPosition] = useState({ left: 8, top: 8, maxHeight: 600, width: 318, stacked: false });
   const close = () => {
@@ -88,14 +91,14 @@ export default function CalculatorFrame({ embedded, title, label = title, produc
           {refreshState.loadingMessage || refreshState.message}
         </div>}
       </>}
-      {embedded && refreshState && <div className="flex items-center justify-end gap-2 mt-2">
+      {embedded && refreshState && headerSlot && createPortal(<div className="flex items-center justify-end gap-2">
         <span role="status" className="text-xs text-[#636877]" title={refreshState.hint}>{refreshState.loadingMessage || refreshState.message}</span>
         <button type="button" className="oz-mini-icon" aria-label="Обновить из РНП"
           title={refreshState.disabled ? "У товара нет артикула" : "Обновить из РНП с заменой ручных значений"}
           onClick={refreshState.refresh} disabled={refreshState.loading || refreshState.disabled}>
           <RefreshCw size={14} className={refreshState.loading ? "motion-safe:animate-spin" : undefined} />
         </button>
-      </div>}
+      </div>, headerSlot)}
       {children}
     </div>
     {parameters}
