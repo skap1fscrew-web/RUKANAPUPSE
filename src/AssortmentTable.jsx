@@ -1281,7 +1281,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
     if (!c.clientId || !c.apiKey) return;
     const updatedAt = ozData?.stockSnapshotAt;
     const stale = !updatedAt || Date.now() - Date.parse(updatedAt) > 30 * 60 * 1000;
-    if (stale && Date.now() - ozTriedRef.current > 5 * 60 * 1000) { ozTriedRef.current = Date.now(); fetchOz(); }
+    if (new Date().getUTCHours() !== 20 && stale && Date.now() - ozTriedRef.current > 5 * 60 * 1000) { ozTriedRef.current = Date.now(); fetchOz(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cardModal, loaded, ozData, ozCfg]);
   const refreshTransit = market => {
@@ -1292,7 +1292,7 @@ export default function AssortmentTable({ userEmail = null, onSignOut, project =
       wayTriedRef.current=now;
       fetchWbWay();
     }
-    if(market==="ozon" && !ozLoading && ozCfg?.apiKey && ozCfg.clientId && stale(ozData?.stockSnapshotAt) && now-ozTriedRef.current>300000){
+    if(market==="ozon" && new Date(now).getUTCHours()!==20 && !ozLoading && ozCfg?.apiKey && ozCfg.clientId && stale(ozData?.stockSnapshotAt) && now-ozTriedRef.current>300000){
       ozTriedRef.current=now;
       fetchOz(true);
     }

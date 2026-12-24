@@ -63,7 +63,10 @@ test('Ozon сохраняет наиболее поздний успешный �
    return {rows:[]};
   },
  });
- await take('20:40:00');
+ for(const minute of ['00','10','20','30','40']){
+  await take('20:'+minute+':00');
+  assert.equal(captured.get('droprise:ozon').toISOString(),'2026-12-05T20:'+minute+':00.000Z');
+ }
  assert.deepEqual([...captured.keys()].sort(),['droprise:ozon','melori:ozon']);
  await take('20:50:00');
  await take('20:59:00');
@@ -108,4 +111,13 @@ test('Медленный кабинет не блокирует другие, е
  assert.deepEqual(errors,[['droprise:ozon:2026-12-02','STOCK_DAY_ENDED']]);
  assert.equal(writes.length,3);
  assert.ok(writes.every(row=>row[5].toISOString()==='2026-12-02T20:59:01.000Z'));
+});
+
+test('Ozon учитывает Retry-After больше минуты и увеличивает паузу после повторного ограничения',async()=>{
+ const waits=[];
+ await assert.rejects(collectStocks('ozon',{},{
+  pause:async ms=>waits.push(ms),
+  fetcher:async()=>new Response(null,{status:429,headers:{'retry-after':waits.length?'1':'85'}})
+ }),/HTTP_429/);
+ assert.deepEqual(waits,[85000,40000]);
 });

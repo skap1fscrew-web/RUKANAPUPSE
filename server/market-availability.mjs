@@ -83,13 +83,14 @@ export async function collectWbAvailability(tokens,products,snapshot,{fetcher=fe
  const discovered=cards.map(card=>({code:baseCode(card.vendorCode),offerId:card.vendorCode,wb:String(card.nmID),market:'wb',state:stateOf(card).state,name:card.title,image:card.photos?.[0]?.big||card.photos?.[0]?.c516x688}));
  return {checkedAt:stamp(),catalogueVersion:1,discovered,stockCapturedAt:snapshot?.captured_at,items,warning:!fboComplete||!fbsComplete?'Часть остатков WB недоступна; неподтверждённые товары помечены отдельно':null,definition:'Карточка присутствует в активном каталоге WB и есть остаток FBW/FBS; региональные ограничения витрины не проверяются'};
 }
-export async function refreshMarketAvailability(pool,project,{fetcher=fetch,pause=wait}={}){
+export async function refreshMarketAvailability(pool,project,{fetcher=fetch,pause=wait,deferOzon=false}={}){
  const table=tableFor(project),productTable=project==='melori'?'products':'droprise_products';
  const products=(await pool.query(`select data from ${productTable}`)).rows.map(x=>x.data).filter(p=>p?.code&&!p.deletedAt);
  const previous=await read(pool,table,'marketAvailability')||{},result={...previous,version:1};
  const cfg=await read(pool,table,'ozCfg'),tokens=await pool.query(`select value from ${table} where key in ('wbAdKey','wbApiKey')`);
  const snapshot=(await pool.query("select captured_at,payload from app_private.stock_snapshots where project=$1 and marketplace='wb' order by snapshot_day desc limit 1",[project])).rows[0];
  for(const market of ['ozon','wb',...(project==='droprise'?['ym']:[])]){
+  if(deferOzon&&market==='ozon')continue;
   const old=previous[market];const sameAccount=market!=='ozon'||old?.accountId===String(cfg?.clientId);
   if(sameAccount&&old?.catalogueVersion===1&&old?.checkedAt&&Date.now()-Date.parse(old.checkedAt)<6*3600000)continue;
   if(old?.nextAttemptAt&&Date.now()<old.nextAttemptAt)continue;
@@ -102,6 +103,7 @@ export async function refreshMarketAvailability(pool,project,{fetcher=fetch,paus
  await save(pool,table,'marketProductImport',{...imported,checkedAt:stamp()});return result;
 }
 export function startMarketAvailability(pool){
- let running=false;const tick=async()=>{if(running)return;running=true;let c;try{c=await pool.connect();if(!(await c.query('select pg_try_advisory_lock(74380922) as locked')).rows[0].locked)return;try{for(const project of ['melori','droprise'])await refreshMarketAvailability(pool,project);}finally{await c.query('select pg_advisory_unlock(74380922)');}}catch{console.error('market_availability_failed');}finally{c?.release();running=false;}};
+ // Не запускать фоновые запросы каталога во время закрытия остатков.
+ let running=false;const tick=async()=>{if(running)return;running=true;let c;try{c=await pool.connect();if(!(await c.query('select pg_try_advisory_lock(74380922) as locked')).rows[0].locked)return;try{for(const project of ['melori','droprise'])await refreshMarketAvailability(pool,project,{deferOzon:new Date().getUTCHours()===20});}finally{await c.query('select pg_advisory_unlock(74380922)');}}catch{console.error('market_availability_failed');}finally{c?.release();running=false;}};
  void tick();const timer=setInterval(()=>void tick(),15*60000);timer.unref();return()=>clearInterval(timer);
 }

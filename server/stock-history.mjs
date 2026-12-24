@@ -11,7 +11,21 @@ export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep,s
    const response=await fetcher((marketplace==='ozon'?'https://api-seller.ozon.ru':'https://seller-analytics-api.wildberries.ru')+path,{
     method:'POST',headers:marketplace==='ozon'?{'Client-Id':String(cfg.clientId),'Api-Key':cfg.apiKey,'Content-Type':'application/json'}:{Authorization:cfg.apiKey,'Content-Type':'application/json'},
     body:JSON.stringify(body),signal:signal?AbortSignal.any([signal,timeout]):timeout});
-   if((response.status===429||response.status>=500)&&attempt<2){await pause(Math.min(60000,Math.max(20000,Number(response.headers.get('retry-after')||20)*1000)),signal);continue;}
+   if((response.status===429||response.status>=500)&&attempt<2){
+    if(marketplace==='wb'){
+     await pause(Math.min(60000,Math.max(20000,Number(response.headers.get('retry-after')||20)*1000)),signal);
+     continue;
+    }
+    const retry=response.headers.get('retry-after');
+    const wait=retry && !Number.isFinite(Number(retry)) ? Date.parse(retry)-Date.now() : Number(retry)*1000;
+    const ms=Math.max(20000*(attempt+1),Number.isFinite(wait)?wait:0);
+    if(ms>600000)throw Error('HTTP_'+response.status);
+    try{await pause(ms,signal);}catch(error){
+     if(signal?.aborted)throw Error('HTTP_'+response.status);
+     throw error;
+    }
+    continue;
+   }
    if(!response.ok)throw new Error('HTTP_'+response.status);
    return response.json();
   }
@@ -59,14 +73,14 @@ export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep,s
    if(!batch.includes(row.sku)||seen.has(identity))throw new Error('OZON_DUPLICATE_OR_UNKNOWN_STOCK');
    seen.add(identity);rows.push(row);
   }
-  if(i+100<all.length)await pause(1100,signal);
+  if(i+100<all.length)await pause(2500,signal);
  }
  return {v:1,source:'v1/analytics/stocks',products,rows,scope:'Ozon warehouse analytics plus product stock totals. Totals and warehouse rows overlap; do not sum them. Seller FBS stocks are not additional physical stock.'};
 }
 export const isStockClosingTime=(now=new Date())=>now.getUTCHours()===20&&now.getUTCMinutes()===59;
 export const stockClosingDeadline=day=>Date.parse(day+'T21:00:00Z');
-export const ozonBackupStart=day=>day+'T20:40:00Z';
-const backupDeadlines={40:'20:50:00Z',50:'20:59:00Z'};
+export const ozonBackupStart=day=>day+'T20:00:00Z';
+const backupDeadlines={0:'20:10:00Z',10:'20:20:00Z',20:'20:30:00Z',30:'20:40:00Z',40:'20:50:00Z',50:'20:59:00Z'};
 const isOzonBackupTime=now=>now.getUTCHours()===20&&Object.hasOwn(backupDeadlines,now.getUTCMinutes());
 export async function runStockHistory(pool,{clock=()=>new Date(),logger=console,collector=collectStocks}={}) {
  const now=clock();
@@ -74,7 +88,7 @@ export async function runStockHistory(pool,{clock=()=>new Date(),logger=console,
  if(!closing&&!isOzonBackupTime(now))return;
  const day=moscowDay(now);
  const minute=now.getUTCMinutes();
- const captureFrom=day+'T20:'+minute+':00Z';
+ const captureFrom=day+'T20:'+String(minute).padStart(2,'0')+':00Z';
  const deadline=closing?stockClosingDeadline(day):Date.parse(day+'T'+backupDeadlines[minute]);
  const signal=AbortSignal.timeout(Math.max(0,deadline-now.getTime()));
  const connection=await pool.connect();
@@ -104,7 +118,7 @@ export async function runStockHistory(pool,{clock=()=>new Date(),logger=console,
      logger.info('stock_snapshot_saved',{project,marketplace,rows:payload.rows.length});
     }catch(error){
      // Не сохранять тексты API-ответов и секреты в журнал.
-     const code=signal.aborted?'STOCK_DAY_ENDED':/^(HTTP_\d{3}|MISSING_CREDENTIALS|WB_[A-Z_]+|OZON_[A-Z_]+|STOCK_DAY_ENDED)$/.test(error.message)?error.message:'COLLECTION_FAILED';
+     const code=signal.aborted&&!/^HTTP_\d{3}$/.test(error.message)?'STOCK_DAY_ENDED':/^(HTTP_\d{3}|MISSING_CREDENTIALS|WB_[A-Z_]+|OZON_[A-Z_]+|STOCK_DAY_ENDED)$/.test(error.message)?error.message:'COLLECTION_FAILED';
      await connection.query("update app_private.stock_snapshot_attempts set status='error',finished_at=now(),error_code=$2 where id=$1",[attempt,code]);
      logger.error('stock_snapshot_failed',{project,marketplace,code});
     }

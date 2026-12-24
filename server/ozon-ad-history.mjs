@@ -201,6 +201,7 @@ export async function advertisingTick(pool,project){
  await save(pool,table,'ozAdSync',state);
 }
 export function startAdvertisingHistory(pool){
- let running=false;const tick=async()=>{if(running)return;running=true;let client;try{client=await pool.connect();if(!(await client.query('select pg_try_advisory_lock(74380921) as locked')).rows[0].locked)return;try{for(const project of ['droprise','melori'])await advertisingTick(pool,project);}finally{await client.query('select pg_advisory_unlock(74380921)');}}catch{console.error('advertising_history_failed');}finally{client?.release();running=false;}};
+ // Не запускать фоновые запросы каталога во время закрытия остатков.
+ let running=false;const tick=async()=>{if(running||new Date().getUTCHours()===20)return;running=true;let client;try{client=await pool.connect();if(!(await client.query('select pg_try_advisory_lock(74380921) as locked')).rows[0].locked)return;try{for(const project of ['droprise','melori'])await advertisingTick(pool,project);}finally{await client.query('select pg_advisory_unlock(74380921)');}}catch{console.error('advertising_history_failed');}finally{client?.release();running=false;}};
  void tick();const timer=setInterval(()=>void tick(),60000);timer.unref();return()=>clearInterval(timer);
 }

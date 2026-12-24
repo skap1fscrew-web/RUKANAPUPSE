@@ -41,7 +41,7 @@ export async function inspectInventoryNight(db, day) {
   const closeUntil = Date.parse(day + 'T21:00:00Z');
   const snapshots = (await db.query(`select project,marketplace,captured_at,payload->>'source' as source
     from app_private.stock_snapshots where snapshot_day=$1`,[day])).rows;
-  const attempts = (await db.query(`select distinct on (project,marketplace) project,marketplace,status,error_code
+  const attempts = (await db.query(`select project,marketplace,status,error_code,started_at
     from app_private.stock_snapshot_attempts where snapshot_day=$1
     order by project,marketplace,started_at desc,id desc`,[day])).rows;
   const issues = [];
@@ -59,15 +59,26 @@ export async function inspectInventoryNight(db, day) {
       const time = Date.parse(snapshot?.captured_at);
       const minTime = source === 'ozon' && snapshot?.source === 'v1/analytics/stocks'
         ? Date.parse(ozonBackupStart(day)) : closeFrom;
-      const attempt = attempts.find(row => row.project === project.id && row.marketplace === source);
+      const history = attempts.filter(row => row.project === project.id && row.marketplace === source);
+      const attempt = history[0];
+      if (source === 'ozon') {
+        const failed = history.filter(row => row.status !== 'ok' && row.started_at).reverse();
+        const groups = new Map();
+        for (const row of failed) {
+          const reason = describeAttempt(row);
+          if (!groups.has(reason)) groups.set(reason, []);
+          groups.get(reason).push(new Date(row.started_at).toLocaleTimeString('ru-RU',{timeZone:'Europe/Moscow'}));
+        }
+        for (const [reason,times] of groups) notes.push('Ozon · ' + times.join(', ') + ' МСК — ' + reason + '.');
+      }
       if (!(time >= minTime && time < closeUntil)) {
         missing.push(sourceNames[source]);
         const ymFailure = settings.directYmStockFailure;
         const ymReason = ymFailure?.day === day && describeError(ymFailure.code);
         const reason = source === 'ym' ? (ymReason || 'FBY-снимок за 23:59 отсутствует в базе') : describeAttempt(attempt);
-        notes.push(sourceNames[source] + ' — ' + reason + '.');
+        notes.push(sourceNames[source] + ' — ' + (source === 'ozon' && attempt?.started_at ? 'нет сохранённого снимка' : reason) + '.');
       } else if (time < closeFrom) {
-        notes.push('Ozon — сохранён резервный снимок на ' + stamp(time) + ' МСК. Финальный снимок: ' + describeAttempt(attempt) + '.');
+        notes.push('Ozon — сохранён резервный снимок на ' + stamp(time) + ' МСК. ' + (attempt?.started_at ? 'Финальный снимок отсутствует.' : 'Финальный снимок: ' + describeAttempt(attempt) + '.'));
       }
     }
     const ownFailed = !result?.ownWarehouse && !result?.stock?.own;
