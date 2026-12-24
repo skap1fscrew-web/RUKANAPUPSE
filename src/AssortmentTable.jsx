@@ -10490,6 +10490,7 @@ function RnpOverview({ plans = {}, onSavePlan, refreshTransit, wbWay, singleProd
       if(confirmedValue==null)return {};
     }
     if (confirmedValue == null && historical) return {value:historical.stock?.[own ? "own" : marketplace]?.[String(p.code)],uncertain:true,capturedAt:historical.calculatedAt,source:historical.source};
+    if (!own && snapshot?.turnover) return {value:confirmedValue,source:snapshot.source,capturedAt:snapshot.capturedAt};
     const preliminary = snapshot?.capturedAt && Date.parse(snapshot.capturedAt) < Date.parse(day + "T20:59:00Z");
     const source = preliminary ? (snapshot.source || "Резервный снимок API") + " на " + new Date(snapshot.capturedAt).toLocaleTimeString("ru-RU", {timeZone:"Europe/Moscow", hour:"2-digit", minute:"2-digit"}) + " МСК" : undefined;
     return {value: own ? snapshot?.ownItems?.[key]?.quantity : snapshot?.items?.[key], reserved: snapshot?.ownItems?.[key]?.reserved, available: snapshot?.ownItems?.[key]?.available, capturedAt: snapshot?.capturedAt, uncertain:preliminary, source};
@@ -11042,7 +11043,7 @@ function RnpOverview({ plans = {}, onSavePlan, refreshTransit, wbWay, singleProd
                         const own = t.id === "ownStock";
                         const {value, reserved, available, capturedAt, uncertain, source} = stockDay(p, d.key, own);
                         if(uncertain) return <td key={d.key} data-uncertain="true" title={`${source}. Неподтверждённое значение на ${d.key}. ${reserved == null && own ? "Наш склад восстановлен по физическому складу МоегоСклада; это не доступность FBS." : ""}`} style={{padding:0,height:27,textAlign:"center",fontWeight:600,borderBottom:"1px solid #E0E3EA",borderLeft:"1px solid "+(d.key===todayISO?"#1E2023":"#E0E3EA"),borderRight:d.key===todayISO?"1px solid #1E2023":undefined}}>{value==null?"—":Number(value).toLocaleString("ru-RU")}</td>;
-                        const title = (!own && stockError) || (value == null ? "Нет сохранённого снимка для товара на эту дату" : (own ? `Наш физический склад проекта: ${value} шт. ${source||"МойСклад"}. Состояние на ${new Date(capturedAt).toLocaleString("ru-RU")}` : `Доступно на складах ${marketplace === "wb" ? "WB" : "Ozon"}, шт. Снимок ${new Date(capturedAt).toLocaleString("ru-RU")}`));
+                        const title = (!own && stockError) || (value == null ? "Нет сохранённого снимка для товара на эту дату" : (own ? `Наш физический склад проекта: ${value} шт. ${source||"МойСклад"}. Состояние на ${new Date(capturedAt).toLocaleString("ru-RU")}` : source || `Доступно на складах ${marketplace === "wb" ? "WB" : "Ozon"}, шт. Снимок ${new Date(capturedAt).toLocaleString("ru-RU")}`));
                         return <td key={d.key} title={title} style={{background: value == null ? "#fff" : "#EDF0F4", color: "#636877", textAlign: "center", fontWeight: 600, fontSize: 12, height: 27, padding: 0, borderBottom: "1px solid #E0E3EA", borderLeft: "1px solid " + (d.key === todayISO ? "#1E2023" : "#E0E3EA"), borderRight: d.key === todayISO ? "1px solid #1E2023" : undefined}}>{value == null ? "—" : Number(value).toLocaleString("ru-RU")}</td>;
                       }
                       if (t.kind === "adFunnel") {

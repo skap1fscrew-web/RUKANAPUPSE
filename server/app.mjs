@@ -330,6 +330,10 @@ export function createApp({pool,origin,secure=true,serviceKey,readOnly=false,aiE
      const capturedDays=new Set(snapshots.map(snapshot=>snapshot.snapshot_day));
      for(const {key,value} of archive){
       const day=key.slice(prefix.length),capturedAt=value?.capturedAt;
+      if(value?.source==='ozon-turnover'&&!capturedDays.has(day)&&validDate(day)&&value.periodEnd===day+'T23:59:59.999+03:00'&&Date.parse(value.periodEnd)<Date.now()&&value.availableByCode){
+       snapshots.push({snapshot_day:day,captured_at:value.periodEnd,payload:value});
+       continue;
+      }
       const observed=Date.parse(capturedAt);
       if(!capturedDays.has(day)&&validDate(day)&&value?.source==='oz-sum-archive'&&value.availableByCode
        &&observed>=Date.parse(day+'T00:00:00+03:00')&&observed<Date.parse(day+'T20:59:00Z')){
