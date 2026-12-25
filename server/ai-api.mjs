@@ -6,6 +6,7 @@ import {readMetrics} from './ai-metrics.mjs';
 import {readList} from './ai-lists.mjs';
 
 const filters = {
+  costs:['code','limit','offset'],
   products:['code','limit','offset'], tasks:['limit','offset'], purchases:['code','limit','offset'],
   stocks:['market','day','code','limit','offset'],
   summary:['market','from','to','code'], rnp:['market','from','to','code'], ads:['market','from','to','code'],
@@ -72,7 +73,7 @@ export function createAnalyticsApi(pool,logger) {
       if (++entry.count>30) throw new ApiError(429,'До 30 запросов в минуту');
       query=parameters(url,resource,grant);
       const {project,market,code,day,from,to}=query;
-      const result=from ? await readMetrics(db,resource,query,grant.scopes) : await readList(db,resource,query,grant.email);
+      const result=from ? await readMetrics(db,resource,query,grant.scopes) : await readList(db,resource,query,grant.email,grant.scopes);
       const response=json({project,market,code,day,from,to,...result});
       status=200;
       return response;

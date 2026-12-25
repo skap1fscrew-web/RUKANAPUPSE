@@ -44,3 +44,13 @@ test('MCP · фильтрация инструментов, ответы при 
     assert.doesNotMatch(JSON.stringify(result),/HIDDEN/);
   }
 });
+
+test('MCP · цены только по отдельному разрешению',async()=>{
+  const params={name:'allplugs_costs',arguments:{code:'06279'}};
+  assert.equal((await analyticsTools(context).call(params)).isError,true);
+  const result=await analyticsTools({...context,scopes:['costs'],read:async path=>{
+    assert.equal(path,'/api/ai/costs?project=droprise&code=06279');
+    return Response.json({project:context.project,items:[]});
+  }}).call(params);
+  assert.ok(!result.isError);
+});

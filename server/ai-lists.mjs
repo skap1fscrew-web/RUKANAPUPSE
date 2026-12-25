@@ -31,10 +31,11 @@ async function ownTasks(db,prefix,email,{limit,offset}) {
   return tasks.rows.map(row=>({id:row.id,title:row.title,date:row.date,stage:stageOf(row)}));
 }
 
-async function purchases(db,prefix,{code,limit,offset}) {
+async function purchases(db,prefix,{code,limit,offset},prices) {
   const {rows}=await db.query(`
     select left(batch->>'name',120) as batch,left(batch->>'status',40) as status,
            product.data->>'code' as code, item->>'qty' as qty
+           ${prices?",item->>'priceCny' as cny":""}
     from public.${prefix}settings s
     cross join lateral jsonb_array_elements(s.value) with ordinality b(batch,bi)
     cross join lateral jsonb_array_elements(batch->'items') with ordinality i(item,ii)
@@ -46,7 +47,7 @@ async function purchases(db,prefix,{code,limit,offset}) {
         where a.key='purchaseBatchArchive:'||(batch->>'id') and jsonb_typeof(a.value)='string' and a.value<>'""'::jsonb)
     order by bi,ii limit $2 offset $3
   `,[code??null,limit+1,offset]);
-  return rows.map(({qty,...row})=>({...row,units:/^\d+$/.test(qty)&&Number.isSafeInteger(+qty)?+qty:null}));
+  return rows.map(({qty,cny,...row})=>({...row,...(prices?{purchasePriceCny:amount(cny)}:{}),units:/^\d+$/.test(qty)&&Number.isSafeInteger(+qty)?+qty:null}));
 }
 
 async function stocks(db,prefix,query) {
@@ -87,11 +88,12 @@ async function stocks(db,prefix,query) {
   return {capturedAt,measure,unmapped,...page(items,query)};
 }
 
-export async function readList(db,resource,query,email) {
+export async function readList(db,resource,query,email,scopes=[]) {
   const prefix=query.project==='droprise'?'droprise_':'';
+  if (resource==='costs') return costs(db,prefix,query);
   if (resource==='stocks') return stocks(db,prefix,query);
   if (resource==='tasks') return page(await ownTasks(db,prefix,email,query),query);
-  if (resource==='purchases') return page(await purchases(db,prefix,query),query);
+  if (resource==='purchases') return page(await purchases(db,prefix,query,scopes.includes('costs')),query);
   const {code,limit,offset}=query;
   const {rows}=await db.query(`
     select data->>'code' as code,left(data->>'name',180) as name
@@ -99,4 +101,31 @@ export async function readList(db,resource,query,email) {
       and ($1::text is null or data->>'code'=$1)
     order by data->>'code',id limit $2 offset $3`,[code??null,limit+1,offset]);
   return page(rows,query);
+}
+
+function amount(value) {
+  if(typeof value==='string' && /^\d+([.,]\d+)?$/.test(value.trim())) value=Number(value.replace(',','.'));
+  return Number.isFinite(value)&&value>=0 ? Math.round(value*100)/100 : null;
+}
+
+async function costs(db,prefix,query) {
+  const {code,limit,offset}=query;
+  const {rows}=await db.query(`
+    with snapshot as (
+      select value from public.${prefix}settings
+      where key like 'inventoryCost:____-__-__' and key='inventoryCost:'||(value->>'day')
+        and value @> '{"version":2,"direct":true}'::jsonb
+      order by key desc limit 1
+    )
+    select p.data->>'code' as code,p.data#>>'{purchase,priceCny}' as cny,
+      s.value->>'day' as day,s.value->'items'->(p.data->>'code') as item
+    from public.${prefix}products p left join snapshot s on true
+    where nullif(p.data->>'deletedAt','') is null and nullif(p.data->>'code','') is not null
+      and ($1::text is null or p.data->>'code'=$1)
+    order by p.data->>'code',p.id limit $2 offset $3`,[code??null,limit+1,offset]);
+  return {costDay:rows[0]?.day??null,preliminary:true,...page(rows.map(({code,cny,item})=>{
+    const receipt=item?.layers?.[0];
+    return {code,unitCostRub:item?.reason?null:amount(item?.average),purchasePriceCny:amount(cny),
+      latestReceiptPriceRub:amount(receipt?.price),receiptDay:receipt?.moment?.slice(0,10)??null};
+  }),query)};
 }

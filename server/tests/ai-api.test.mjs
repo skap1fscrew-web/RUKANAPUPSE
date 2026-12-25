@@ -42,7 +42,7 @@ before(async()=>{
   await db.query('insert into jobs values ($1,$2)',['m1',JSON.stringify({title:'HIDDEN',assignee:'p1'})]);
   await setting('profiles',[{id:'p2',email}]); // локальная запись не подменяет общий профиль
   await setting('purchaseBatches',[{id:'b1',name:'Декабрь',status:'draft',payments:['HIDDEN'],
-    items:[{productId:'10000000-0000-0000-0000-000000000001',qty:'7',priceCny:'HIDDEN'}]},
+    items:[{productId:'10000000-0000-0000-0000-000000000001',qty:'7',priceCny:'22.5',link:'HIDDEN'}]},
     {id:'b2',name:'HIDDEN',items:[{qty:10}]}]);
   await setting('purchaseBatchArchive:b2','2026');
 });
@@ -113,6 +113,8 @@ test('Задачи только своего профиля, закупки бе
   }
   await db.query("update settings set value=$1 where key='profiles'",[JSON.stringify(profiles)]);
   const batches=await get('purchases?project=droprise&code=001',key);
+  const priced=await get('purchases?project=droprise&code=001',await grant(['purchases','costs']));
+  assert.equal(priced.items[0].purchasePriceCny,22.5);
   assert.deepEqual(batches.items,[{batch:'Декабрь',status:'draft',code:'001',units:7}]);
 });
 
@@ -204,4 +206,16 @@ test('Ozon · заказ и выкуп раздельно, без записи �
   assert.deepEqual(Object.keys(ad.totals),['adSpend']);
   assert.equal(ad.days.length,1);
   assert.equal((await db.query('select * from app_private.ozon_sale_costs')).rows.length,0);
+});
+
+test('Себестоимость и закупочная цена требуют отдельного права',async()=>{
+  await db.exec(await readFile(new URL('../sql/015-ai-costs.sql',import.meta.url),'utf8'));
+  const path='costs?project=droprise&code=06279';
+  assert.equal((await call(path,await grant(['products','purchases']))).status,403);
+  const key=await grant(['costs']);
+  assert.equal((await call('costs?project=melori',key)).status,403);
+  await db.exec(`insert into droprise_products values(gen_random_uuid(),'{"code":"06279","purchase":{"priceCny":"23,5","link":"HIDDEN"}}')`);
+  assert.equal((await get(path,key)).items[0].unitCostRub,null);
+  await setting('inventoryCost:2026-12-23',{day:'2026-12-23',direct:true,version:2,items:{'06279':{average:825.126,layers:[{price:800,receipt:'HIDDEN',moment:'2026-12-20 09:00:00'}]}}});
+  assert.deepEqual((await get(path,key)).items,[{code:'06279',unitCostRub:825.13,purchasePriceCny:23.5,latestReceiptPriceRub:800,receiptDay:'2026-12-20'}]);
 });

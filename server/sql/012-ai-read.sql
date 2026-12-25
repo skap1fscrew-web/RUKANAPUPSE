@@ -6,7 +6,7 @@ create table if not exists app_private.ai_read_grants (
   project text not null check (project in ('droprise','melori')),
   markets text[] not null check (markets <@ array['ozon','wb','ym']),
   scopes text[] not null check (cardinality(scopes)>0 and scopes <@
-    array['products','summary','rnp','ads','profit','stocks','purchases','tasks']),
+    array['products','summary','rnp','ads','profit','stocks','purchases','tasks','costs']),
   created_at timestamptz not null default now(),
   expires_at timestamptz not null,
   revoked_at timestamptz,

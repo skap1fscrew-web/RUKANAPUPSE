@@ -14,7 +14,7 @@ const bound=`s.grant_id=g.id and s.permissions=${permissions} and s.expires_at>n
   and s.scope='analytics:read' and ${active}`;
 const grants='app_private.ai_read_grants g join app_private.users u on u.id=g.user_id';
 const stateOf=g=>sha(JSON.stringify(g.permissions));
-const labels={products:'Товары',stocks:'Остатки',purchases:'Закупки',tasks:'Свои задачи',summary:'Сводка',rnp:'РНП',ads:'Реклама'};
+const labels={costs:'Себестоимость и закупочные цены',products:'Товары',stocks:'Остатки',purchases:'Закупки',tasks:'Свои задачи',summary:'Сводка',rnp:'РНП',ads:'Реклама'};
 
 function fields(params) {
   const values=Object.fromEntries(params);
