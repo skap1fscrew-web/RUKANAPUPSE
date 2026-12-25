@@ -3,7 +3,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {ozonProductDisplay} from './ozon-product-display.mjs';
 const sleep=(ms,signal)=>delay(ms,undefined,{signal});
 export const moscowDay=(now=new Date())=>new Date(now.getTime()+3*3600000).toISOString().slice(0,10);
-export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep,signal}={}) {
+export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep,signal,allowPartialAnalytics=false}={}) {
  const call=async(path,body)=>{
   for(let attempt=0;attempt<3;attempt++){
    signal?.throwIfAborted();
@@ -65,6 +65,7 @@ export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep,s
   if(i+100<ids.length)await pause(300,signal);
  }
  const rows=[],seen=new Set(),all=[...skus];
+ try {
  for(let i=0;i<all.length;i+=100){
   const batch=all.slice(i,i+100),data=await call('/v1/analytics/stocks',{skus:batch});
   if(!Array.isArray(data.items))throw new Error('OZON_INVALID_STOCKS');
@@ -75,7 +76,11 @@ export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep,s
   }
   if(i+100<all.length)await pause(2500,signal);
  }
- return {v:1,source:'v1/analytics/stocks',products,rows,scope:'Ozon warehouse analytics plus product stock totals. Totals and warehouse rows overlap; do not sum them. Seller FBS stocks are not additional physical stock.'};
+ } catch(error) {
+  if(!allowPartialAnalytics)throw error;
+  return {v:1,source:'v1/analytics/stocks',products,rows:[],analyticsComplete:false,analyticsError:String(error.message||'OZON_ANALYTICS_FAILED')};
+ }
+ return {v:1,analyticsComplete:true,source:'v1/analytics/stocks',products,rows,scope:'Ozon warehouse analytics plus product stock totals. Totals and warehouse rows overlap; do not sum them. Seller FBS stocks are not additional physical stock.'};
 }
 export const isStockClosingTime=(now=new Date())=>now.getUTCHours()===20&&now.getUTCMinutes()===59;
 export const stockClosingDeadline=day=>Date.parse(day+'T21:00:00Z');

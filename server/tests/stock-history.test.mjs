@@ -121,3 +121,17 @@ test('Ozon учитывает Retry-After больше минуты и увел�
  }),/HTTP_429/);
  assert.deepEqual(waits,[85000,40000]);
 });
+test('Ozon: сбой аналитики сохраняет каталог только при явном разрешении частичного ответа',async()=>{
+ const fetcher=async url=>{
+  if(url.endsWith('/v3/product/list'))return reply({result:{items:[{product_id:1}],total:1}});
+  if(url.endsWith('/v3/product/info/list'))return reply({items:[{id:1,offer_id:'001',sku:10,stocks:{stocks:[{source:'fbo',present:7,reserved:2}]}}]});
+  return new Response('{}',{status:429});
+ };
+ const options={fetcher,pause:async()=>{}};
+ await assert.rejects(collectStocks('ozon',{clientId:'1',apiKey:'test'},options),/HTTP_429/);
+ const result=await collectStocks('ozon',{clientId:'1',apiKey:'test'},{...options,allowPartialAnalytics:true});
+ assert.equal(result.analyticsComplete,false);
+ assert.equal(result.analyticsError,'HTTP_429');
+ assert.deepEqual(result.rows,[]);
+ assert.equal(result.products[0].stocks.stocks[0].present,7);
+});

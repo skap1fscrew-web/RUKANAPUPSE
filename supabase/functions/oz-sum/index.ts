@@ -168,7 +168,7 @@ serve(async (req) => {
     let stock: (Bag & { byWh: Record<string, number> }) | null = null;
     const stockOnHand: Record<string, number> = Object.create(null);
     try {
-      const report = await collectStocks("ozon", { clientId: H["Client-Id"], apiKey: H["Api-Key"] }, { signal: req.signal });
+      const report = await collectStocks("ozon", { clientId: H["Client-Id"], apiKey: H["Api-Key"] }, { signal: req.signal, allowPartialAnalytics: true });
       const available = { ...bag(), byWh: {} as Record<string, number> };
       for (const row of report.rows) {
         const quantity = row.available_stock_count;
@@ -181,8 +181,12 @@ serve(async (req) => {
         available.byWh[warehouse] = (available.byWh[warehouse] || 0) + quantity;
         addTo(available, String(row.name || row.offer_id).slice(0, 80), row.offer_id, quantity, price * quantity);
       }
-      stock = available;
-      stockCoverage.available = true;
+      if (report.analyticsComplete !== false) {
+        stock = available;
+        stockCoverage.available = true;
+      } else {
+        errors.push("Аналитика остатков Ozon недоступна: " + report.analyticsError);
+      }
 
       // present в каталоге включает резерв. Берём только FBO, без остатков продавца FBS.
       for (const item of report.products) {
