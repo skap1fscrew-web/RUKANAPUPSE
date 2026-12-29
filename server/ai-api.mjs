@@ -5,7 +5,10 @@ import {validOzonRnpAccrualRange} from './ozon-rnp-accruals.mjs';
 import {readMetrics} from './ai-metrics.mjs';
 import {readList} from './ai-lists.mjs';
 
+import {calculator} from './ai-calculator.mjs';
+import {limits,canCalculate} from './ai-calculator-fields.mjs';
 const filters = {
+  calculator:['code','market',...Object.keys(limits)],
   costs:['code','limit','offset'],
   products:['code','limit','offset'], tasks:['limit','offset'], purchases:['code','limit','offset'],
   stocks:['market','day','code','limit','offset'],
@@ -31,6 +34,18 @@ function parameters(url, resource, grant) {
     if (!grant.markets.includes(market) || (market==='ym' && project!=='droprise')) throw new ApiError(403,'Нет доступа');
   }
   if (code!==undefined && (!code.trim() || code!==code.trim() || code.length>100 || /[\x00-\x1f]/.test(code))) invalid();
+  if(resource==='calculator'){
+    if(!canCalculate(grant.scopes))throw new ApiError(403,'Нет доступа');
+    if(!code||['price','targetMargin','targetRoi'].filter(k=>params.has(k)).length>1)invalid();
+    const values={};
+    for(const [k,max] of Object.entries(limits))if(params.has(k)){
+      const raw=params.get(k);
+      if(!/^\d+(?:\.\d{1,8})?$/.test(raw)||+raw>max||(['price','cost'].includes(k)&&+raw===0))invalid();
+      if(market!=='ozon'&&['packaging','brand','stars'].includes(k))invalid();
+      values[k]=+raw;
+    }
+    return {project,market,code,params:values};
+  }
   if (keys.includes('from') && (!validOzonRnpAccrualRange(from,to) || to>historyDay() || from<'2000-01-01')) invalid();
   if (resource==='stocks' && (!validOzonRnpAccrualRange(day,day) || day>historyDay() || day<'2000-01-01')) invalid();
   return {project,market,code,from,to,day,limit:whole(limit,25,1,100),offset:whole(offset,0,0,100000)};
@@ -73,7 +88,7 @@ export function createAnalyticsApi(pool,logger) {
       if (++entry.count>30) throw new ApiError(429,'До 30 запросов в минуту');
       query=parameters(url,resource,grant);
       const {project,market,code,day,from,to}=query;
-      const result=from ? await readMetrics(db,resource,query,grant.scopes) : await readList(db,resource,query,grant.email,grant.scopes);
+      const result=resource==='calculator'?await calculator(db,query):from ? await readMetrics(db,resource,query,grant.scopes) : await readList(db,resource,query,grant.email,grant.scopes);
       const response=json({project,market,code,day,from,to,...result});
       status=200;
       return response;

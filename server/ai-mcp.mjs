@@ -1,4 +1,5 @@
 // Контекст передаёт доверенный процесс. Клиенту доступны только аргументы отчётов.
+import {limits,canCalculate} from './ai-calculator-fields.mjs';
 const date={type:'string',format:'date',description:'Дата по Москве, YYYY-MM-DD'};
 const code={type:'string',minLength:1,maxLength:100,description:'Артикул с ведущими нулями'};
 const page={limit:{type:'integer',minimum:1,maximum:100,default:25},offset:{type:'integer',minimum:0,maximum:100000}};
@@ -17,6 +18,9 @@ export function analyticsTools({project,markets,scopes,read}) {
       inputSchema:{type:'object',properties,required,additionalProperties:false},
       annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}});
   }
+  if(canCalculate(scopes))add('calculator','Плановый расчёт по РНП. Только чтение. Один из параметров: targetMargin (прибыль / цена до СПП, %), targetRoi (прибыль / себестоимость, %), price (цена до СПП, ₽). Без цели используется цена РНП. Цель в процентах, 15 означает 15%. Ответ — цена при указанных ставках, прибыль, ROI и маржа. Суммы cost, logistics, packaging в ₽ за единицу, остальные ставки в %. packaging, brand, stars только Ozon. Передавай замены параметров только по просьбе пользователя. При missing запроси недостающие данные. Не меняет цены.',{
+    market,code,...Object.fromEntries(Object.entries(limits).map(([k,maximum])=>[k,{type:'number',minimum:0,maximum}]))
+  },['market','code']);
   add('summary','Сводка и топ заказов в штуках за период. Суммы в рублях. Прибыль ЯМ оценочная.',period,range);
   add('rnp','Динамика показателей по дням из графика Сводки, без ручных планов.',period,range);
   add('ads','Рекламные расходы в рублях. На ЯМ только буст.',period,range);
@@ -34,7 +38,7 @@ export function analyticsTools({project,markets,scopes,read}) {
     for (const [k,v] of Object.entries(args)) {
       if (!Object.hasOwn(schema.properties,k)) return error('Неизвестный параметр');
       const field=schema.properties[k];
-      const valid=field.type==='integer'?Number.isInteger(v)&&v>=field.minimum&&v<=field.maximum:
+      const valid=field.type==='number'?Number.isFinite(v)&&v>=0&&v<=field.maximum:field.type==='integer'?Number.isInteger(v)&&v>=field.minimum&&v<=field.maximum:
         typeof v==='string' && v.length>0 && v.length<=100 && (!field.enum || field.enum.includes(v)) &&
         (!field.format || /^\d{4}-\d{2}-\d{2}$/.test(v));
       if (!valid) return error('Проверьте параметры');

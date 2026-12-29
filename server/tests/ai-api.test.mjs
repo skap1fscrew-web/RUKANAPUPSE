@@ -26,7 +26,7 @@ const get=async(path,key)=>{
 };
 const setting=(key,value)=>db.query('insert into droprise_settings values ($1,$2)',[key,JSON.stringify(value)]);
 before(async()=>{
-  for (const name of ['001-core','003-stock-history','006-logistics-history','008-buyer-price-history',
+  for (const name of ['001-core','003-stock-history','004-price-history','006-logistics-history','008-buyer-price-history',
     '009-ozon-sale-costs','010-ozon-buyout-days','012-ai-read','014-finance'])
     await db.exec(await readFile(new URL('../sql/'+name+'.sql',import.meta.url),'utf8'));
   await db.query('insert into allowed_emails values ($1)',[email]);
@@ -218,4 +218,19 @@ test('Себестоимость и закупочная цена требуют
   assert.equal((await get(path,key)).items[0].unitCostRub,null);
   await setting('inventoryCost:2026-12-23',{day:'2026-12-23',direct:true,version:2,items:{'06279':{average:825.126,layers:[{price:800,receipt:'HIDDEN',moment:'2026-12-20 09:00:00'}]}}});
   assert.deepEqual((await get(path,key)).items,[{code:'06279',unitCostRub:825.13,purchasePriceCny:23.5,latestReceiptPriceRub:800,receiptDay:'2026-12-20'}]);
+});
+
+test('Калькулятор доступен только с отдельным правом, проверяет проект, площадку и цель',async()=>{
+  await db.exec(await readFile(new URL('../sql/016-ai-calculator.sql',import.meta.url),'utf8'));
+  const scopes=['summary','profit','costs','ads'];
+  const path='calculator?project=droprise&code=06279&market=ozon';
+  assert.equal((await call(path,await grant(scopes,['ozon']))).status,403);
+  const key=await grant([...scopes,'calculator'],['ozon']);
+  assert.equal((await call(path.replace('ozon','wb'),key)).status,403);
+  assert.equal((await call(path.replace('droprise','melori'),key)).status,403);
+  for(const p of ['price=100&targetMargin=10','targetMargin=100','price=-1','targetRoi=NaN','cost=0'])
+    assert.equal((await call(path+'&'+p,key)).status,400);
+  const r=await get(path+'&targetMargin=20&commission=20&cost=500&logistics=100&spp=0&drr=0&tax=0&acquiring=0',key);
+  assert.equal(r.priceBeforeSppRub,1000);
+  assert.equal(r.profitRub,200);
 });

@@ -5,7 +5,8 @@ import pg from 'pg';
 import {secret,sha} from '../auth.mjs';
 
 export async function issueGrant(db,{email,project,scopes,markets,days}) {
-  const hasReport=scopes.some(s=>['summary','rnp','ads','stocks'].includes(s));
+  const hasReport=scopes.some(s=>['summary','rnp','ads','stocks','calculator'].includes(s));
+  if (scopes.includes('calculator')&&!['profit','costs','ads'].every(s=>scopes.includes(s)))throw Error('Для калькулятора нужны profit, costs, ads');
   if (!Number.isInteger(days) || days<1 || days>90 || !email || !['droprise','melori'].includes(project) ||
       hasReport!==Boolean(markets.length) ||
       (scopes.includes('profit') && !scopes.some(s=>s==='summary'||s==='rnp')))
