@@ -23,6 +23,8 @@ const reasons = {
   FAILED:'расчёт завершился ошибкой',
 };
 function describeError(code) {
+  const stage = /^OZON_(CATALOGUE|DETAILS|ANALYTICS)_(HTTP_\d{3}|COLLECTION_FAILED|STOCK_DAY_ENDED)$/.exec(code || '');
+  if (stage) return ({CATALOGUE:'/v3/product/list',DETAILS:'/v3/product/info/list',ANALYTICS:'/v1/analytics/stocks'})[stage[1]]+' · '+describeError(stage[2]);
   const http = /^(MS_|YM_)?HTTP_(\d{3})$/.exec(code || '');
   if (http) return (http[1] === 'MS_' ? 'МойСклад: ' : '') +
     (http[2] === '429' ? 'превышен лимит запросов API (HTTP 429)' : 'API вернул HTTP ' + http[2]);

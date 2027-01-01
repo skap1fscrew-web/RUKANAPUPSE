@@ -68,11 +68,11 @@ test('Сбой Telegram сохраняет возможность повторн
 test('Сохраняет причины всех попыток и показывает ранний резерв',async()=>{
  const {snapshots,attempts,db}=fixture();
  snapshots[0].captured_at=day+'T20:00:15Z';
- for(const [time,error_code] of [['20:59:59','STOCK_DAY_ENDED'],['20:50:01','HTTP_500'],['20:40:09','HTTP_429']]){
+ for(const [time,error_code] of [['20:59:59','STOCK_DAY_ENDED'],['20:50:01','HTTP_500'],['20:40:09','OZON_ANALYTICS_HTTP_429']]){
   attempts.push({project:'droprise',marketplace:'ozon',started_at:day+'T'+time+'Z',status:'error',error_code});
  }
  const text=(await inspectInventoryNight(db,day)).issues.join(' ');
- assert.match(text,/23:40:09.*429/);
+ assert.match(text,/23:40:09.*analytics.*429/);
  assert.match(text,/23:50:01.*500/);
  assert.match(text,/23:59:59.*окна/);
  assert.match(text,/резервный снимок на 23:00/);

@@ -3,22 +3,33 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {ozonProductDisplay} from './ozon-product-display.mjs';
 const sleep=(ms,signal)=>delay(ms,undefined,{signal});
 export const moscowDay=(now=new Date())=>new Date(now.getTime()+3*3600000).toISOString().slice(0,10);
-export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep,signal,allowPartialAnalytics=false}={}) {
- const call=async(path,body)=>{
-  for(let attempt=0;attempt<3;attempt++){
+export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep,signal,allowPartialAnalytics=false,closing=false,startDelayMs=0}={}) {
+ const final=closing&&marketplace==='ozon';
+ if(marketplace==='ozon'&&startDelayMs)await pause(startDelayMs,signal);
+ const retries=final?3:2;
+ const transient=[2000,5000,10000];
+ const request=async(path,body)=>{
+  for(let attempt=0;attempt<=retries;attempt++){
    signal?.throwIfAborted();
-   const timeout=AbortSignal.timeout(60000);
-   const response=await fetcher((marketplace==='ozon'?'https://api-seller.ozon.ru':'https://seller-analytics-api.wildberries.ru')+path,{
+   const timeout=AbortSignal.timeout(final?12000:60000);
+   let response;
+   try{response=await fetcher((marketplace==='ozon'?'https://api-seller.ozon.ru':'https://seller-analytics-api.wildberries.ru')+path,{
     method:'POST',headers:marketplace==='ozon'?{'Client-Id':String(cfg.clientId),'Api-Key':cfg.apiKey,'Content-Type':'application/json'}:{Authorization:cfg.apiKey,'Content-Type':'application/json'},
     body:JSON.stringify(body),signal:signal?AbortSignal.any([signal,timeout]):timeout});
-   if((response.status===429||response.status>=500)&&attempt<2){
+   }catch(error){
+    if(!final||attempt>=retries||signal?.aborted||!(timeout.aborted||error instanceof TypeError))throw error;
+    await pause(transient[attempt],signal);
+    continue;
+   }
+   if((response.status===429||response.status>=500)&&attempt<retries){
     if(marketplace==='wb'){
      await pause(Math.min(60000,Math.max(20000,Number(response.headers.get('retry-after')||20)*1000)),signal);
      continue;
     }
     const retry=response.headers.get('retry-after');
     const wait=retry && !Number.isFinite(Number(retry)) ? Date.parse(retry)-Date.now() : Number(retry)*1000;
-    const ms=Math.max(20000*(attempt+1),Number.isFinite(wait)?wait:0);
+    const backoff=final?(response.status===429?[7000,12000,18000]:transient)[attempt]:20000*(attempt+1);
+    const ms=Math.max(backoff,Number.isFinite(wait)?wait:0);
     if(ms>600000)throw Error('HTTP_'+response.status);
     try{await pause(ms,signal);}catch(error){
      if(signal?.aborted)throw Error('HTTP_'+response.status);
@@ -28,6 +39,14 @@ export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep,s
    }
    if(!response.ok)throw new Error('HTTP_'+response.status);
    return response.json();
+  }
+ };
+ const call=async(path,body)=>{
+  try{return await request(path,body);}
+  catch(error){
+   if(marketplace==='ozon'&&error instanceof Error)
+    error.stockStage=({'/v3/product/list':'CATALOGUE','/v3/product/info/list':'DETAILS','/v1/analytics/stocks':'ANALYTICS'})[path];
+   throw error;
   }
  };
  if(marketplace==='wb'){
@@ -85,7 +104,7 @@ export async function collectStocks(marketplace,cfg,{fetcher=fetch,pause=sleep,s
 export const isStockClosingTime=(now=new Date())=>now.getUTCHours()===20&&now.getUTCMinutes()===59;
 export const stockClosingDeadline=day=>Date.parse(day+'T21:00:00Z');
 export const ozonBackupStart=day=>day+'T20:00:00Z';
-const backupDeadlines={0:'20:10:00Z',10:'20:20:00Z',20:'20:30:00Z',30:'20:40:00Z',40:'20:50:00Z',50:'20:59:00Z'};
+const backupDeadlines={0:'20:10:00Z',10:'20:20:00Z',20:'20:30:00Z',30:'20:40:00Z',40:'20:50:00Z',50:'20:56:00Z',56:'20:59:00Z'};
 const isOzonBackupTime=now=>now.getUTCHours()===20&&Object.hasOwn(backupDeadlines,now.getUTCMinutes());
 export async function runStockHistory(pool,{clock=()=>new Date(),logger=console,collector=collectStocks}={}) {
  const now=clock();
@@ -112,7 +131,7 @@ export async function runStockHistory(pool,{clock=()=>new Date(),logger=console,
      if(!cfg?.apiKey||(marketplace==='ozon'&&!cfg.clientId))throw new Error('MISSING_CREDENTIALS');
      if(clock().getTime()>=deadline)throw new Error('STOCK_DAY_ENDED');
      let payload;
-     try{payload=await collector(marketplace,cfg,{signal});}catch(error){
+     try{payload=await collector(marketplace,cfg,{signal,closing,startDelayMs:marketplace==='ozon'&&project==='melori'?3000:0});}catch(error){
       if(marketplace==='wb'&&['HTTP_401','HTTP_403'].includes(error.message)&&settings.wbAdKey&&settings.wbAdKey!==cfg.apiKey)payload=await collector(marketplace,{apiKey:settings.wbAdKey},{signal});
       else throw error;
      }
@@ -123,7 +142,8 @@ export async function runStockHistory(pool,{clock=()=>new Date(),logger=console,
      logger.info('stock_snapshot_saved',{project,marketplace,rows:payload.rows.length});
     }catch(error){
      // Не сохранять тексты API-ответов и секреты в журнал.
-     const code=signal.aborted&&!/^HTTP_\d{3}$/.test(error.message)?'STOCK_DAY_ENDED':/^(HTTP_\d{3}|MISSING_CREDENTIALS|WB_[A-Z_]+|OZON_[A-Z_]+|STOCK_DAY_ENDED)$/.test(error.message)?error.message:'COLLECTION_FAILED';
+     let code=signal.aborted&&!/^HTTP_\d{3}$/.test(error.message)?'STOCK_DAY_ENDED':/^(HTTP_\d{3}|MISSING_CREDENTIALS|WB_[A-Z_]+|OZON_[A-Z_]+|STOCK_DAY_ENDED)$/.test(error.message)?error.message:'COLLECTION_FAILED';
+     if(marketplace==='ozon'&&['CATALOGUE','DETAILS','ANALYTICS'].includes(error.stockStage))code='OZON_'+error.stockStage+'_'+code;
      await connection.query("update app_private.stock_snapshot_attempts set status='error',finished_at=now(),error_code=$2 where id=$1",[attempt,code]);
      logger.error('stock_snapshot_failed',{project,marketplace,code});
     }

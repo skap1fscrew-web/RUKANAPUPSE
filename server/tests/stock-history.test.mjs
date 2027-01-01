@@ -69,8 +69,9 @@ test('Ozon сохраняет наиболее поздний успешный �
  }
  assert.deepEqual([...captured.keys()].sort(),['droprise:ozon','melori:ozon']);
  await take('20:50:00');
+ await take('20:56:00');
  await take('20:59:00');
- assert.equal(captured.get('droprise:ozon').toISOString(),'2026-12-05T20:50:00.000Z');
+ assert.equal(captured.get('droprise:ozon').toISOString(),'2026-12-05T20:56:00.000Z');
  assert.equal(captured.get('melori:ozon').toISOString(),'2026-12-05T20:59:00.000Z');
  assert.equal(captured.get('droprise:wb').toISOString(),'2026-12-05T20:59:00.000Z');
 });
@@ -134,4 +135,19 @@ test('Ozon: сбой аналитики сохраняет каталог тол
  assert.equal(result.analyticsError,'HTTP_429');
  assert.deepEqual(result.rows,[]);
  assert.equal(result.products[0].stocks.stocks[0].present,7);
+});
+test('Ozon в 23:59 успевает повторить запрос после двух 429 и 500',async()=>{
+ const waits=[],statuses=[429,429,500];
+ const result=await collectStocks('ozon',{}, {closing:true,startDelayMs:3000,pause:async ms=>waits.push(ms),
+  fetcher:async()=>statuses.length?new Response(null,{status:statuses.shift()}):reply({result:{total:0,items:[]}})});
+ assert.deepEqual(waits,[3000,7000,12000,10000]);
+ assert.equal(result.analyticsComplete,true);
+});
+test('Ozon не обходит Retry-After при завершении дня и сообщает этап',async()=>{
+ const ctrl=new AbortController(),waits=[];
+ await assert.rejects(collectStocks('ozon',{}, {closing:true,signal:ctrl.signal,
+  pause:async ms=>{waits.push(ms);ctrl.abort();ctrl.signal.throwIfAborted();},
+  fetcher:async()=>new Response(null,{status:429,headers:{'retry-after':'90'}})}),
+  {message:'HTTP_429',stockStage:'CATALOGUE'});
+ assert.deepEqual(waits,[90000]);
 });
